@@ -181,6 +181,36 @@ func (s *chaosStand) freshUplinkAgent(t *testing.T, victim string) chaosAgent {
 	return fresh
 }
 
+func (rec *uplinkRecord) pendingSeries(text string) string {
+	rec.Gateway = infoLabels(text, rec.Victim, "gateway")
+	rec.AnchorInfo = infoLabels(text, rec.Victim, "stand-anchor")
+	if rec.Gateway["state"] != "ok" || rec.AnchorInfo["state"] != "ok" {
+		return fmt.Sprintf("gateway %v, anchor %v", rec.Gateway, rec.AnchorInfo)
+	}
+	return rec.pendingPackets(text, false)
+}
+
+// The first classified peer burst and the two uplink bursts are scheduled
+// independently. Require all three counters on the same scrape before tc.
+func (rec *uplinkRecord) pendingPackets(text string, podNoSNAT bool) string {
+	for _, sel := range []map[string]string{
+		{"source_node": rec.Victim, "target": "gateway"},
+		{"source_node": rec.Victim, "target": "stand-anchor"},
+		{"source_node": rec.Victim, "peer_scope": "near"},
+	} {
+		family := "kconmon_ng_uplink_packets_sent_total"
+		if sel["peer_scope"] != "" {
+			family = "kconmon_ng_peer_packets_sent_total"
+		} else if podNoSNAT {
+			continue
+		}
+		if v, ok := metricValue(text, family, sel); !ok || !(v > 0) {
+			return fmt.Sprintf("%s%v: %v (present %v), want counted packets", family, sel, v, ok)
+		}
+	}
+	return ""
+}
+
 func standUplink(t *testing.T) {
 	e := uplinkFromEnv(t)
 	s := e.stand
@@ -256,16 +286,10 @@ func standUplink(t *testing.T) {
 	var text, why string
 	for {
 		text, err = s.agentMetricsText(agent.IP)
-		why = ""
-		switch {
-		case err != nil:
+		if err != nil {
 			why = err.Error()
-		default:
-			rec.Gateway = infoLabels(text, victim.Name, "gateway")
-			rec.AnchorInfo = infoLabels(text, victim.Name, "stand-anchor")
-			if rec.Gateway["state"] != "ok" || rec.AnchorInfo["state"] != "ok" {
-				why = fmt.Sprintf("gateway %v, anchor %v", rec.Gateway, rec.AnchorInfo)
-			}
+		} else {
+			why = rec.pendingSeries(text)
 		}
 		if why == "" || time.Now().After(deadline) {
 			break
@@ -281,25 +305,12 @@ func standUplink(t *testing.T) {
 		if !podNoSNAT {
 			t.Fatalf("uplink series on %s not ready within %v: %s", victim.Name, uplinkSeriesBudget, why)
 		}
+		if pending := rec.pendingPackets(text, true); pending != "" {
+			t.Fatalf("uplink series on %s not ready within %v: %s", victim.Name, uplinkSeriesBudget, pending)
+		}
 		t.Logf("uplink-limit %s pod: the anchor never answered a pod and the gateway is %v: hops past the node silent", s.cni, rec.Gateway)
 	} else if rec.Gateway["address"] != e.router {
 		t.Errorf("gateway of %s is %q, want the router %s (the first hop past the node)", victim.Name, rec.Gateway["address"], e.router)
-	}
-	for _, sel := range []map[string]string{
-		{"source_node": victim.Name, "target": "gateway"},
-		{"source_node": victim.Name, "target": "stand-anchor"},
-		{"source_node": victim.Name, "peer_scope": "near"},
-	} {
-		family := "kconmon_ng_uplink_packets_sent_total"
-		if sel["peer_scope"] != "" {
-			family = "kconmon_ng_peer_packets_sent_total"
-		}
-		if podNoSNAT && sel["target"] != "" {
-			continue
-		}
-		if v, ok := metricValue(text, family, sel); !ok || v <= 0 {
-			t.Errorf("%s%v: %v (present %v), want counted packets", family, sel, v, ok)
-		}
 	}
 
 	// The fault: 10% loss out of the worker's uplink. Everything the node sends crosses eth0: the
@@ -399,5 +410,35 @@ func standUplink(t *testing.T) {
 				t.Errorf("traces --text lacks %q:\n%s", want, out)
 			}
 		}
+	}
+}
+
+// A freshly Ready agent can publish both target states before it classifies a
+// peer as near. No partial scrape may arm the loss injection.
+func TestUplinkReadiness(t *testing.T) {
+	const targets = `kconmon_ng_uplink_target_info{source_node="w",target="gateway",state="ok"} 1
+kconmon_ng_uplink_target_info{source_node="w",target="stand-anchor",state="ok"} 1
+`
+	const gateway = "kconmon_ng_uplink_packets_sent_total{source_node=\"w\",target=\"gateway\"} 10\n"
+	const anchor = "kconmon_ng_uplink_packets_sent_total{source_node=\"w\",target=\"stand-anchor\"} 10\n"
+	const near = "kconmon_ng_peer_packets_sent_total{source_node=\"w\",peer_scope=\"near\"} "
+	rec := &uplinkRecord{Victim: "w"}
+	for _, partial := range []string{
+		targets + gateway + anchor,
+		targets + gateway + anchor + near + "0",
+		targets + gateway + anchor + strings.Replace(near, "near", "far", 1) + "5",
+		targets + gateway + near + "5",
+		targets + anchor + near + "5",
+		gateway + anchor + near + "5",
+	} {
+		if rec.pendingSeries(partial) == "" {
+			t.Errorf("accepted incomplete scrape %q", partial)
+		}
+	}
+	if rec.pendingPackets("", true) == "" || rec.pendingPackets(near+"5", true) != "" {
+		t.Error("without SNAT the near peer counter is still required")
+	}
+	if why := rec.pendingSeries(targets + gateway + anchor + near + "5"); why != "" {
+		t.Errorf("complete scrape rejected: %s", why)
 	}
 }
