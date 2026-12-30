@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import defaultdict
 
 import yaml
@@ -1866,10 +1867,12 @@ def rules_for(model, default, per_model):
 
 
 def _job(path, rules_path, engines, outdir, oracle="tolerance"):
+    started = time.perf_counter()
     sc = sim.Scenario.load(path)
     ruleset = RuleSet.load(rules_path)
     res = run_scenario(sc, ruleset, engines, outdir, oracle=oracle)
-    return path, sc.name, sc.model, sc.pending, expected_summary(sc), res
+    row = path, sc.name, sc.model, sc.pending, expected_summary(sc), res
+    return row, time.perf_counter() - started
 
 
 def select_profiles(files, slow, part):
@@ -1938,18 +1941,28 @@ def cmd_run(a):
             rules_path[f] = a.rules
         else:
             sys.exit(f"{f}: no rules for model {sc.model}: give --rules or --rules-for {sc.model}=PATH")
-    results = []
+    root = os.path.join(HERE, "scenarios")
+    results, timings = [], {}
+
+    def collect(future, isolated):
+        row, seconds = future.result()
+        results.append(row)
+        key = os.path.relpath(row[0], root).replace(os.sep, "/")
+        timings[key] = {"seconds": seconds, "serial": isolated}
+
     with concurrent.futures.ProcessPoolExecutor(max_workers=a.jobs) as ex:
         def submit(f):
             return ex.submit(_job, f, rules_path[f], engines, a.out, a.oracle)
 
+        started = time.perf_counter()
         for f in serial:
-            results.append(submit(f).result())
+            collect(submit(f), True)
+        split = time.perf_counter()
         futs = [submit(f) for f in parallel]
         for fut in concurrent.futures.as_completed(futs):
-            results.append(fut.result())
+            collect(fut, False)
+        finished = time.perf_counter()
     results.sort()
-    root = os.path.join(HERE, "scenarios")
     rows = []
     bad = 0
     counts = defaultdict(int)
@@ -1989,6 +2002,12 @@ def cmd_run(a):
                                         **({"sample_limit": r.sample_limit} if getattr(r, "sample_limit", None) else {}),
                                         **({"server_test": r.server_test} if getattr(r, "server_test", None) else {}),
                                         "test": r.path}) + "\n")
+        if server_checks and os.path.realpath(os.path.dirname(a.json)) == os.path.realpath(
+                os.path.join(server_checks, "evidence")) and os.path.basename(a.json) != "timings.json":
+            with open(os.path.join(server_checks, "evidence", "timings.json"), "w") as f:
+                json.dump({"serial_seconds": split - started, "parallel_seconds": finished - split,
+                           "profiles": timings}, f, indent=2, sort_keys=True)
+                f.write("\n")
     return 1 if bad else 0
 
 

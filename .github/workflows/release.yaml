@@ -13,8 +13,7 @@ permissions:
 jobs:
   ci:
     name: CI
-    # The called workflow declares a read-only Actions lookup for PRs.
-    # A tag push skips the lookup and always recomputes all alert episodes.
+    # CI reads the complete main matrix for this commit or recomputes it.
     permissions:
       contents: read
       actions: read

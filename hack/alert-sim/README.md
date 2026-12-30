@@ -55,9 +55,18 @@ Ties use the profile count, then the shard number. Both engines run on the
 same shard. New profiles have weight one and always run. The mutation
 runner still uses round-robin assignment.
 
-[Profile costs](profile-costs.json) are scheduling hints. To refresh them,
-measure the time between writing each Prometheus test and its vmalert
-counterpart on a full four-worker run. The December 2026 baseline uses
+[Profile costs](profile-costs.json) are scheduling hints. Each CI shard writes
+`timings.json` beside its episode report in `$ALERT_SIM_SERVER_TEST/evidence`.
+The `profiles` keys match the cost file, including the `.yaml` suffix and
+any `@profile`. Each worker measures `seconds` from loading the profile
+through both engines and any server replay, excluding queue time. A
+`serial` flag marks profiles that ran alone. The parent records wall time
+for each phase in `serial_seconds` and `parallel_seconds`, including
+worker startup and scheduling but excluding chart rendering. Parallel
+profiles overlap, so their durations do not add up to the phase time.
+
+The December 2026 baseline estimated cost from the time between writing
+the Prometheus and vmalert tests on a four-worker run. It uses
 one unit per 40 seconds and lists only profiles taking at least 120 seconds.
 Before rounding, multiply the isolated profiles' estimates by 2.6. This
 accounts for occupying all four worker slots and the different share of

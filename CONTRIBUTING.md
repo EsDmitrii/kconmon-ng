@@ -176,7 +176,20 @@ e2e/stand/remote.sh -F <ssh_config> <host> all <cni> <metrics> <event>...
 
 Helm Lint requires Chart checks and a complete alert matrix. Follow the [simulator CI instructions](hack/alert-sim/README.md#reproduce-the-ci-scenario-checks) to run a shard or the whole suite, including Prometheus server replays, exact P1 timings and the coverage check. Shard assignment uses measured costs, so use the same revision, shard count and flags as CI. When changing the pinned releases, check the hashes in `.github/actions/rule-tools/action.yml` and `hack/alert-sim/server_gate.py`.
 
-Pushes, manual runs and releases recompute the full matrix. On a pull request to main, [the base revision's verifier](hack/ci/alert_reuse.py) can reuse the complete matrix from a successful push of that exact base. Only regular files in the UI and top-level documentation allowlist qualify. The plan links the run in its summary. Changes to rules, tooling, dependencies or CI, missing proof and API failures all trigger a full run. Chart checks still run on the pull request.
+Manual CI runs always recompute the full matrix. For a pull request or a push
+to main, [the verifier](hack/ci/alert_reuse.py) compares the checkout directly
+to the commit of a successful full main run. Only ordinary files in the
+following set may differ.
+
+- Go sources under `api/`, `cmd/` and `internal/`
+- TypeScript, TSX, CSS and SVG under `web/src/` and `web/public/`, plus `web/index.html`
+- Top-level `README.md` and `CONTRIBUTING.md`
+
+An unrecognized change, symlink, submodule, incomplete history or API error
+triggers a full run. The search follows up to eight first parents from the
+checkout. A skipped matrix never counts as proof. The first run after
+the seven-day window expires recomputes all profiles. The other jobs, including
+Go tests and Chart checks, still run.
 
 The rules have their own tooling under `hack/`: `hack/alert-sim` replays scenarios (it has test-only events and knobs such as `controller_cut`, `iptables.established`, `cluster.lease_handback` and `cluster.dead_endpoint` that no chart value or metric mirrors), `hack/render-matrix` audits the renders, `hack/rules-test/lint.py` also checks that a record a rule or annotation reads is rendered in the same output, and `hack/rules-perf` benchmarks the live rule groups.
 
@@ -286,6 +299,17 @@ Link to site pages, not to `docs/*.md` paths. `RELEASE_NOTES.md` is included on 
 6. Address any review feedback.
 
 ## Release Process
+
+Wait for the CI push on main to succeed, then tag that exact commit. For seven days
+from the start of a full main run, the release workflow can reuse its alert matrix.
+The verifier requires a successful main push on the exact tagged commit. If
+that push reused results, the verifier independently checks the original
+full run and compares its inputs with the tag. It requires all 18 scenario jobs,
+their test steps and Helm Lint to have passed in the same attempt. An older or
+incomplete run, a different commit, a manual run or an API error cannot supply
+that proof. If proof is missing, CI runs the full matrix on the tag.
+All other CI jobs, including Chart checks, still run. The job summary links
+the main run when its results are used.
 
 Releases are created when tags matching `v*` are pushed. The release workflow runs CI, then builds binaries and images, pushes the images by digest and creates a draft GitHub release. E2E then runs on kind against those exact images: every leg, including one with `networkPolicy.enabled=true` that kindnet enforces, which asserts refused flows (a port the ingress rules do not name, an agent egress no rule names) as well as allowed ones and runs the chart's `helm test` under those policies, and any skipped test or a `-run` that matched nothing fails it. Only after E2E passes does the publish job push the Helm chart to GHCR, publish the draft release and, for the newest stable tag only, move `:latest` and the GitHub Latest badge and open the krew-index bump PR. A failed E2E leaves the versioned images with no chart, `:latest` or published release pointing at them. The publish and krew jobs run one at a time per repository, so two stable tags in flight cannot both count as newest. GitHub keeps one pending run per group: a third tag queued behind a pending publish cancels that pending one, and its publish job then needs a re-run.
 

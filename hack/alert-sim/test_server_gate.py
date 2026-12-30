@@ -43,15 +43,16 @@ class ServerGateTest(unittest.TestCase):
 
         class Job(Future):
             def result(self):
-                row = super().result()
+                row, seconds = super().result()
                 events.append(("finish", row[1]))
-                return row
+                return row, seconds
 
         def submit(fn, name, rules, engines, out, oracle):
             events.append(("start", name))
             job = Job()
             status = "ERROR" if name == names[1] else "PASS"
-            job.set_result((name, name, "3.0", False, "", {e: gen.EngineResult(e, status) for e in engines}))
+            row = (name, name, "3.0", False, "", {e: gen.EngineResult(e, status) for e in engines})
+            job.set_result((row, 2.5))
             return job
 
         with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, ALERT_SIM_SERVER_TEST=work), \
@@ -61,16 +62,35 @@ class ServerGateTest(unittest.TestCase):
                 patch.object(gen.sim.Scenario, "load", side_effect=scenario), \
                 patch.object(gen.concurrent.futures, "ProcessPoolExecutor") as pool, patch("builtins.print"):
             pool.return_value.__enter__.return_value.submit.side_effect = submit
-            report = Path(work) / "episodes.jsonl"
+            report = Path(work) / "evidence" / "episodes.jsonl"
+            report.parent.mkdir()
             args = SimpleNamespace(engines="prometheus,vmalert", scenarios=[], k="", exclude=[], slow=True,
                                    shard=slice(None), rules_for=[], rules="rules", chart=None, out=work,
                                    jobs=4, oracle="episodes", json=report, verbose=False)
-            self.assertEqual(gen.cmd_run(args), 1)
+            with patch("gen.time.perf_counter", side_effect=[10, 25, 30]):
+                self.assertEqual(gen.cmd_run(args), 1)
             rows = [json.loads(line) for line in report.read_text().splitlines()]
+            timings = json.loads((report.parent / "timings.json").read_text())
+            self.assertEqual(timings["serial_seconds"], 15)
+            self.assertEqual(timings["parallel_seconds"], 5)
+            self.assertEqual(timings["profiles"], {
+                os.path.relpath(n, Path(gen.HERE) / "scenarios"): {"seconds": 2.5, "serial": n in names[1:-1]}
+                for n in names})
+            self.assertTrue(all("seconds" not in row for row in rows))
         self.assertCountEqual([(r["name"], r["engine"]) for r in rows],
                               [(n, e) for n in names for e in ("prometheus", "vmalert")])
         self.assertEqual(events[:-4], [(event, name) for name in names[1:-1] for event in ("start", "finish")])
         self.assertEqual([event for event, _ in events[-4:]], ["start", "start", "finish", "finish"])
+
+    def test_worker_times_the_whole_profile(self):
+        path = "slow.yaml@60s"
+        sc = SimpleNamespace(name="slow", model="3.0", pending=False)
+        with patch.object(gen.sim.Scenario, "load", return_value=sc), patch.object(gen.RuleSet, "load"), \
+                patch.object(gen, "run_scenario", return_value={}), patch.object(gen, "expected_summary", return_value=""), \
+                patch("gen.time.perf_counter", side_effect=[7, 9.5]):
+            row, seconds = gen._job(path, "rules", ["prometheus", "vmalert"], "out", "episodes")
+        self.assertEqual(row, (path, "slow", "3.0", False, "", {}))
+        self.assertEqual(seconds, 2.5)
 
     def test_exact_cap_only(self):
         second = OBS.replace('Annotations:{}', 'Annotations:{},\n            1:\n'

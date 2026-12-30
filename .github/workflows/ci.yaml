@@ -105,7 +105,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -872,11 +872,14 @@ jobs:
       - name: Values the binaries refuse fail at install, and console config reaches config.yaml
         run: python3 hack/chart-render-check.py charts/kconmon-ng
 
-  # Only an ordinary UI/docs PR can reuse a successful, complete base run.
-  # Pushes, manual runs and tag releases always run the full matrix.
+  # A release still needs a successful main push at the tag's exact SHA.
+  # A manual dispatch always runs the full matrix.
   alert-plan:
     name: Verify previous alert results
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    if: >-
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -887,19 +890,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         continue-on-error: true
         with:
-          fetch-depth: 2
+          # Merge, base and up to eight first parents for the source run.
+          fetch-depth: 10
           persist-credentials: false
-      - name: Check the merge parents, changed paths and main push
+      - name: Match the candidate to a complete main push
         id: decide
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Never execute a script from the PR with the Actions token.
+          # A PR must always use the script from its base, never from its head.
+          revision="$BASE_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            revision="$GITHUB_SHA"
+          fi
           script="$RUNNER_TEMP/alert_reuse.py"
-          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
-             git show "$BASE_SHA:hack/ci/alert_reuse.py" > "$script" &&
-             verdict=$(python3 -I -B "$script") && [[ "$verdict" == true ]]; then
+          if [[ "$revision" =~ ^[0-9a-f]{40}$ ]] &&
+             git show "$revision:hack/ci/alert_reuse.py" > "$script" &&
+             verdict=$(timeout 65s python3 -I -B "$script") && [[ "$verdict" == true ]]; then
             echo 'verified=true' >> "$GITHUB_OUTPUT"
           else
             echo 'verified=false' >> "$GITHUB_OUTPUT"
@@ -912,14 +920,13 @@ jobs:
         run: |
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
-          echo "Alert matrix verified on [the exact main base]($url)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Alert matrix verified on [the matching main push]($url)." >> "$GITHUB_STEP_SUMMARY"
 
   alert-scenarios:
     name: Alert scenarios (${{ matrix.shard }})
     needs: alert-plan
     if: >-
-      !cancelled() && (github.event_name != 'pull_request' ||
-      needs.alert-plan.result != 'success' || needs.alert-plan.outputs.verified != 'true')
+      !cancelled() && (needs.alert-plan.result != 'success' || needs.alert-plan.outputs.verified != 'true')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -977,8 +984,15 @@ jobs:
         run: |
           test "${{ needs.chart-checks.result }}" = success
           if [[ "${{ needs.alert-scenarios.result }}" == skipped ]]; then
-            test "${{ github.event_name }}" = pull_request
-            test "${{ github.base_ref == 'main' }}" = true
+            if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+              test "$GITHUB_BASE_REF" = main
+            elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+              test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/ci.yaml@$GITHUB_REF"
+            else
+              test "$GITHUB_EVENT_NAME" = push
+              [[ "$GITHUB_REF" == refs/tags/v* ]]
+              test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/release.yaml@$GITHUB_REF"
+            fi
             test "${{ needs.alert-plan.result }}" = success
             test "${{ needs.alert-plan.outputs.verified }}" = true
           else
