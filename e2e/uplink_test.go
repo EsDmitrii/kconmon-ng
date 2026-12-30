@@ -154,6 +154,33 @@ func traceRecord(r model.TraceReport) uplinkTraceRecord {
 	return rec
 }
 
+// A peer disappearing during the rolling upgrade can start an episode and put
+// even a healthy anchor on its 15m cooldown. Start the fixed victim once after
+// all its peers have rolled. Never retry an injection or reset an active test.
+func (s *chaosStand) freshUplinkAgent(t *testing.T, victim string) chaosAgent {
+	t.Helper()
+	if _, err := s.kubectl("-n", standNamespace, "rollout", "status", "daemonset/"+standRelease+"-agent", "--timeout=80s"); err != nil {
+		t.Fatal(err)
+	}
+	agents, err := s.agents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := agents[victim]
+	if !old.Ready || old.Pod == "" || old.UID == "" {
+		t.Fatalf("no ready agent on %s after rollout: %+v", victim, old)
+	}
+	if _, err = s.kubectl("-n", standNamespace, "delete", "pod", old.Pod, "--wait=false"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := s.waitForAgentReplacement(victim, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("uplink setup on %s: replaced rollout pod %s with %s", victim, old.Pod, fresh.Pod)
+	return fresh
+}
+
 func standUplink(t *testing.T) {
 	e := uplinkFromEnv(t)
 	s := e.stand
@@ -172,14 +199,29 @@ func standUplink(t *testing.T) {
 		t.Logf("uplink record: %s", path)
 	}()
 
+	agent := s.freshUplinkAgent(t, victim.Name)
 	agents, err := s.agents()
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent, ok := agents[victim.Name]
-	if !ok || !agent.Ready {
-		t.Fatalf("no ready agent on %s: %+v", victim.Name, agent)
+	if current := agents[victim.Name]; current.UID != agent.UID || !current.Ready {
+		t.Fatalf("agent on %s changed after setup: %+v", victim.Name, current)
 	}
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		logs, logErr := s.kubectl("-n", standNamespace, "logs", agent.Pod, "-c", "agent")
+		if logErr != nil {
+			t.Logf("agent logs: %v", logErr)
+			return
+		}
+		for line := range strings.SplitSeq(logs, "\n") {
+			if strings.Contains(line, "episode trace") {
+				t.Logf("uplink onset %s: %s", rec.Onset.UTC(), line)
+			}
+		}
+	})
 	if (e.mode == "host") != (agent.IP == victim.IP) {
 		t.Fatalf("mode %s but the agent on %s has pod IP %s (node %s)", e.mode, victim.Name, agent.IP, victim.IP)
 	}
@@ -262,10 +304,10 @@ func standUplink(t *testing.T) {
 
 	// The fault: 10% loss out of the worker's uplink. Everything the node sends crosses eth0: the
 	// encapsulated pair traffic, the uplink bursts, the replies to its peers' probes.
+	rec.Onset = time.Now()
 	if _, err := s.nodeSh(victim.Name, "tc qdisc replace dev eth0 root netem loss "+uplinkLoss); err != nil {
 		t.Fatal(err)
 	}
-	rec.Onset = time.Now()
 	t.Cleanup(func() {
 		if _, err := s.nodeSh(victim.Name, "tc qdisc del dev eth0 root"); err != nil {
 			t.Errorf("restore eth0 on %s: %v", victim.Name, err)
@@ -280,7 +322,7 @@ func standUplink(t *testing.T) {
 		}
 		own = own[:0]
 		for _, r := range list {
-			if r.SourceNode == victim.Name && !r.Start.Before(rec.Onset.Add(-5*time.Second)) {
+			if r.SourceNode == victim.Name && !r.Start.Before(rec.Onset) {
 				own = append(own, r)
 			}
 		}

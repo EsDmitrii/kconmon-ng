@@ -141,6 +141,37 @@ func TestEpisodeTraceG1StartsWithinAMinuteOncePer15m(t *testing.T) {
 	}
 }
 
+// A peer failure during rollout can trace a healthy anchor before the uplink fault.
+// The anchor can then trigger a new peer trace while its own path is on cooldown.
+func TestEpisodeTraceAnchorTriggersPeerDuringCooldown(t *testing.T) {
+	r := newTraceRig(t, defaultTraceLimits())
+	anchor := traceTarget{Kind: traceKindAnchor, Name: "edge", Address: "192.0.2.1"}
+	old := peerTarget("n2", "10.0.0.2", peerScopeNear)
+	next := peerTarget("n3", "10.0.0.3", peerScopeNear)
+	r.tracer.observePackets(anchor, 10, 0)
+	r.tracer.observePackets(old, 10, 3)
+	r.finishAll()
+	first := r.ring.reports()
+	if len(first) != 2 || first[0].Destination.Kind != traceKindAnchor || first[0].Destination.Name != anchor.Name ||
+		first[0].Trigger.Kind != traceKindPeer || first[0].Trigger.Target != old.Name || first[1].Destination.Name != old.Name {
+		t.Fatalf("want the healthy anchor and the failing peer traced on peer loss, got %+v", first)
+	}
+
+	// Both slots are free, the old loss has expired, and one episode pick remains.
+	r.clock = r.clock.Add(4 * time.Minute)
+	r.tracer.observePackets(anchor, 10, 4)
+	if len(r.pending) != 0 {
+		t.Fatal("retraced the anchor inside its 15m cooldown")
+	}
+	r.tracer.observePackets(next, 10, 3)
+	r.finishAll()
+	reports := r.ring.reports()
+	if len(reports) != 3 || reports[2].Destination.Kind != traceKindPeer || reports[2].Destination.Name != next.Name ||
+		reports[2].Trigger.Kind != traceKindAnchor || reports[2].Trigger.Target != anchor.Name || !reports[2].Start.Equal(r.clock) {
+		t.Fatalf("want only a new peer trace triggered by the anchor, got %+v", reports)
+	}
+}
+
 // A 0.5% background loss on a pair never makes 3 lost packets and 2% in a minute: no trace (the
 // mutant "trigger on one lost packet" traces it every 15m).
 func TestEpisodeTraceBackgroundLossTracesNothing(t *testing.T) {

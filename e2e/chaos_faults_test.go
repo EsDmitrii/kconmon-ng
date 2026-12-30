@@ -1576,6 +1576,18 @@ func (s *chaosStand) recreateAgent(f *chaosFault, victim string) error {
 	if err != nil {
 		return err
 	}
+	a, err := s.waitForAgentReplacement(victim, agents[victim])
+	if err != nil {
+		return err
+	}
+	_, err = s.labelAgents()
+	f.act("new agent pod "+a.Pod+" ready, labelled", err)
+	return err
+}
+
+// waitForAgentReplacement waits for a new Ready pod on the same node. Only the
+// chaos cases need to relabel pods, which can itself change a Cilium identity.
+func (s *chaosStand) waitForAgentReplacement(victim string, old chaosAgent) (chaosAgent, error) {
 	deadline := time.Now().Add(3 * time.Minute)
 	for time.Now().Before(deadline) {
 		time.Sleep(3 * time.Second)
@@ -1583,13 +1595,11 @@ func (s *chaosStand) recreateAgent(f *chaosFault, victim string) error {
 		if err != nil {
 			continue
 		}
-		if a := agents[victim]; a.Pod != "" && a.Pod != old && a.Ready {
-			_, err := s.labelAgents()
-			f.act("new agent pod "+a.Pod+" ready, labelled", err)
-			return err
+		if a := agents[victim]; a.Pod != "" && a.Pod != old.Pod && a.UID != "" && a.UID != old.UID && a.Ready {
+			return a, nil
 		}
 	}
-	return fmt.Errorf("no ready agent pod replaced %s on %s within 3m", old, victim)
+	return chaosAgent{}, fmt.Errorf("no ready agent pod replaced %s on %s within 3m", old.Pod, victim)
 }
 
 // faultCrashLoop kills the victim's agent process each time it has run for runFor, without
