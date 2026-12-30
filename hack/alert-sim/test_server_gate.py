@@ -1,4 +1,6 @@
 """The server executor is opt-in. Only an unambiguous exhausted stock run reaches it."""
+from concurrent.futures import Future
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -29,6 +31,47 @@ Shadow 21 matched, 4 limited map[PairNetworkDown:1 kconmon:pair_loss:median15m:3
 
 
 class ServerGateTest(unittest.TestCase):
+    def test_large_replays_finish_before_other_workers_start(self):
+        names = ["small", "01-rollout-sparse125-pull-60s", "planned-reboots-13-cordoned@60s",
+                 "long-warmup", "long-incident", "other"]
+        events = []
+
+        def scenario(name):
+            warmup = 26 * 3600 if name == "long-warmup" else 3600
+            duration = 26 * 3600 if name == "long-incident" else 1800
+            return SimpleNamespace(name=name, model="3.0", t0=warmup, cluster=SimpleNamespace(duration=duration))
+
+        class Job(Future):
+            def result(self):
+                row = super().result()
+                events.append(("finish", row[1]))
+                return row
+
+        def submit(fn, name, rules, engines, out, oracle):
+            events.append(("start", name))
+            job = Job()
+            status = "ERROR" if name == names[1] else "PASS"
+            job.set_result((name, name, "3.0", False, "", {e: gen.EngineResult(e, status) for e in engines}))
+            return job
+
+        with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, ALERT_SIM_SERVER_TEST=work), \
+                patch.object(gen, "find_vmalert_tool", return_value="vmalert-tool"), \
+                patch.object(gen, "scenario_specs", return_value=names), \
+                patch.object(gen, "select_profiles", return_value=names), \
+                patch.object(gen.sim.Scenario, "load", side_effect=scenario), \
+                patch.object(gen.concurrent.futures, "ProcessPoolExecutor") as pool, patch("builtins.print"):
+            pool.return_value.__enter__.return_value.submit.side_effect = submit
+            report = Path(work) / "episodes.jsonl"
+            args = SimpleNamespace(engines="prometheus,vmalert", scenarios=[], k="", exclude=[], slow=True,
+                                   shard=slice(None), rules_for=[], rules="rules", chart=None, out=work,
+                                   jobs=4, oracle="episodes", json=report, verbose=False)
+            self.assertEqual(gen.cmd_run(args), 1)
+            rows = [json.loads(line) for line in report.read_text().splitlines()]
+        self.assertCountEqual([(r["name"], r["engine"]) for r in rows],
+                              [(n, e) for n in names for e in ("prometheus", "vmalert")])
+        self.assertEqual(events[:-4], [(event, name) for name in names[1:-1] for event in ("start", "finish")])
+        self.assertEqual([event for event, _ in events[-4:]], ["start", "start", "finish", "finish"])
+
     def test_exact_cap_only(self):
         second = OBS.replace('Annotations:{}', 'Annotations:{},\n            1:\n'
                              '              Labels:{alertname="NodeLost", node="n2"}\n              Annotations:{}')

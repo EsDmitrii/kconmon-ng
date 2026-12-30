@@ -174,7 +174,9 @@ e2e/stand/remote.sh -F <ssh_config> <host> all <cni> <metrics> <event>...
 
 #### Rule tooling
 
-The Helm Lint check requires Chart checks and all 16 alert scenario jobs. Follow the [simulator CI instructions](hack/alert-sim/README.md#reproduce-the-ci-scenario-checks) to run a shard or the whole suite, including the Prometheus server replay for large inputs, exact P1 timings and the coverage check. Profiles are assigned round-robin, so use the same revision and flags as CI. When changing the pinned releases, check the hashes in `.github/actions/rule-tools/action.yml` and `hack/alert-sim/server_gate.py`.
+Helm Lint requires Chart checks and a complete alert matrix. Follow the [simulator CI instructions](hack/alert-sim/README.md#reproduce-the-ci-scenario-checks) to run a shard or the whole suite, including Prometheus server replays, exact P1 timings and the coverage check. Shard assignment uses measured costs, so use the same revision, shard count and flags as CI. When changing the pinned releases, check the hashes in `.github/actions/rule-tools/action.yml` and `hack/alert-sim/server_gate.py`.
+
+Pushes, manual runs and releases recompute the full matrix. On a pull request to main, [the base revision's verifier](hack/ci/alert_reuse.py) can reuse the complete matrix from a successful push of that exact base. Only regular files in the UI and top-level documentation allowlist qualify. The plan links the run in its summary. Changes to rules, tooling, dependencies or CI, missing proof and API failures all trigger a full run. Chart checks still run on the pull request.
 
 The rules have their own tooling under `hack/`: `hack/alert-sim` replays scenarios (it has test-only events and knobs such as `controller_cut`, `iptables.established`, `cluster.lease_handback` and `cluster.dead_endpoint` that no chart value or metric mirrors), `hack/render-matrix` audits the renders, `hack/rules-test/lint.py` also checks that a record a rule or annotation reads is rendered in the same output, and `hack/rules-perf` benchmarks the live rule groups.
 

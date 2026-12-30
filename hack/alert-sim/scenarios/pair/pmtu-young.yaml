@@ -41,9 +41,12 @@ profiles:
     values: {serviceMonitor.enabled: true}
     timeline:
       - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    # At 3m30s the 15s VM samples also give exactly 36 failures over a floor of 360.
     expect:
-      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
-      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, engine: prometheus, strict_bounds: true, from: 7m30s, to: 23m}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, engine: vmalert, strict_bounds: true, from: 9m, to: 24m}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, engine: prometheus, strict_bounds: true, from: 7m30s, to: 23m}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, engine: vmalert, strict_bounds: true, from: 9m, to: 24m}
   zone-only-60s:
     cluster: {zones: 2, detail: zone-only, warmup: 6m, scrape: 60s, dedup: 60s, duration: 40m}
     values: {serviceMonitor.enabled: true}

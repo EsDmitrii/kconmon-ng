@@ -258,16 +258,16 @@ max_over_time({{ index . 1 }}[10m:{{ $t.evaluationInterval }}])
   expr: |-
     {{- /* Younger than 30m the window holds fewer probes than a full one: the denominator is floored at the last 10m's rate over 30m (a hung source's lower rate never raises it). Counts, not rates: vmalert divides a rate by the time its samples cover. */}}
     {{- $zi := printf "%s (increase(%s[30m]))" $zby $zf }}
-    {{- /* Scale each rate to a 30m count before summing. Summing small rates first can
-           round a 36/360 share just above 10% depending on the order of the sources. */}}
-    {{- $zden := printf "(%s + clamp_min(%s (rate(%s[10m]) * 1800) - %s, 0))" $zi $zby $zf $zi }}
-    {{- $z := printf "(%s (rate(%s[10m])) / %s (rate(%s[10m])) > %v or %s (increase(%s[30m])) / %s > %v and %s (increase(%s[30m])) >= 2 and %s (increase(%s[10m])) > 0) unless count by (source_zone, destination_zone) (%s_pmtu_results_total)" $zby $zfail $zby $zf (float64 .threshold) $zby $zfail $zden (float64 .sustainedThreshold) $zby $zfail $zby $zfail $.Values.config.metricsPrefix }}
+    {{- /* Scale before summing and round only the estimated probe count. At 15s resolution
+           the sum can still be 359.99999999999994, making 36 failures exceed a strict 10%. */}}
+    {{- $zden := printf "(%s+clamp_min(round(%s (rate(%s[10m])*1800), 1e-8)-%s, 0))" $zi $zby $zf $zi }}
+    {{- $zshare := printf "%s (rate(%s[10m]))/%s (rate(%s[10m]))" $zby $zfail $zby $zf }}
+    {{- $z := printf "(%s>%v or %s (increase(%s[30m]))/%s>%v and %s (increase(%s[30m]))>=2 and %s (increase(%s[10m]))>0) unless count by (source_zone, destination_zone) (%s_pmtu_results_total)" $zshare (float64 .threshold) $zby $zfail $zden (float64 .sustainedThreshold) $zby $zfail $zby $zfail $.Values.config.metricsPrefix }}
     {{- /* The pair record's clear from the zone counters; no record exists here to remember the full hole. */}}
     {{- /* The pair record's 30m memory with its guard per pair averaged over the zone pair: three failed
            probes of a pair's last 10m are this share of them. */}}
-    {{- $zshare := printf "%s (rate(%s[10m])) / %s (rate(%s[10m]))" $zby $zfail $zby $zf }}
-    {{- $zlong := printf "max_over_time((%s)[30m:%s]) >= 0.95 unless %s >= %v" $zshare $pt.evaluationInterval $zshare (divf (mul 3 (int64 (ceil (divf (include "kconmon-ng.durationNanos" $.Values.config.checkers.pmtu.interval | float64) 1000000.0)))) 600000.0) }}
-    {{- $zfixed := include "kconmon-ng.pmtu.fixed" (list $ $zfail $zf $zby "" (printf "max_over_time((%s (rate(%s[10m])) / %s (rate(%s[10m])))[10m:%s])" $zby $zfail $zby $zf $pt.evaluationInterval) $zlong) }}
+    {{- $zlong := printf "max_over_time((%s)[30m:%s])>=0.95 unless %s>=%v" $zshare $pt.evaluationInterval $zshare (divf (mul 3 (int64 (ceil (divf (include "kconmon-ng.durationNanos" $.Values.config.checkers.pmtu.interval | float64) 1000000.0)))) 600000.0) }}
+    {{- $zfixed := include "kconmon-ng.pmtu.fixed" (list $ $zfail $zf $zby "" (printf "max_over_time((%s)[10m:%s])" $zshare $pt.evaluationInterval) $zlong) }}
     {{- $z = printf "%s unless (%s)" $z $zfixed }}
     {{- if include "kconmon-ng.pmtu.pairs" $ }}{{ $z = printf "%s or %s" (include "kconmon-ng.pmtu.zones" $) $z }}{{ end }}
     {{- if $over }}{{ $z = printf "(%s) unless on () (%s)" $z $over }}{{ end }}

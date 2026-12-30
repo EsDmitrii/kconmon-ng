@@ -37,6 +37,7 @@ on:
       - "hack/rules-test/**"
       - "hack/rules-perf/**"
       - "hack/alert-sim/**"
+      - "hack/ci/**"
       - "hack/alerts-backtest/**"
       - "hack/*.py"
       - ".github/requirements-ci.txt"
@@ -82,6 +83,7 @@ on:
       - "hack/rules-test/**"
       - "hack/rules-perf/**"
       - "hack/alert-sim/**"
+      - "hack/ci/**"
       - "hack/alerts-backtest/**"
       - "hack/*.py"
       - ".github/requirements-ci.txt"
@@ -586,6 +588,7 @@ jobs:
 
       - name: Rule lint tests
         run: |
+          python3 -m unittest discover -s hack/ci -p 'test_*.py'
           python3 hack/rules-test/test_lint.py
           python3 hack/rules-test/test_budget_limits.py
           python3 hack/rules-perf/test_overlap.py
@@ -869,13 +872,60 @@ jobs:
       - name: Values the binaries refuse fail at install, and console config reaches config.yaml
         run: python3 hack/chart-render-check.py charts/kconmon-ng
 
+  # Only an ordinary UI/docs PR can reuse a successful, complete base run.
+  # Pushes, manual runs and tag releases always run the full matrix.
+  alert-plan:
+    name: Verify previous alert results
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      verified: ${{ steps.decide.outputs.verified }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        continue-on-error: true
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the merge parents, changed paths and main push
+        id: decide
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Never execute a script from the PR with the Actions token.
+          script="$RUNNER_TEMP/alert_reuse.py"
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+             git show "$BASE_SHA:hack/ci/alert_reuse.py" > "$script" &&
+             verdict=$(python3 -I -B "$script") && [[ "$verdict" == true ]]; then
+            echo 'verified=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'verified=false' >> "$GITHUB_OUTPUT"
+            echo 'Running the full alert matrix.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Link the verified base run
+        if: steps.decide.outputs.verified == 'true'
+        env:
+          RUN_ID: ${{ steps.decide.outputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          echo "Alert matrix verified on [the exact main base]($url)." >> "$GITHUB_STEP_SUMMARY"
+
   alert-scenarios:
     name: Alert scenarios (${{ matrix.shard }})
+    needs: alert-plan
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request' ||
+      needs.alert-plan.result != 'success' || needs.alert-plan.outputs.verified != 'true')
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        # Keep the verified base job inventory in hack/ci/alert_reuse.py in sync.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
@@ -891,6 +941,9 @@ jobs:
       - name: Alert scenarios in promtool and vmalert-tool
         env:
           GOMAXPROCS: "2"
+          # Limit GC overhead in the test engines with a per-process memory target.
+          GOGC: "300"
+          GOMEMLIMIT: 2GiB
           ALERT_SIM_SERVER_TEST: ${{ runner.temp }}/alert-server
           INDEX: ${{ strategy.job-index }}
           TOTAL: ${{ strategy.job-total }}
@@ -899,7 +952,7 @@ jobs:
           mkdir -p "$ALERT_SIM_SERVER_TEST/evidence"
           results="$ALERT_SIM_SERVER_TEST/evidence/episodes-$((INDEX + 1)).jsonl"
           failed=0
-          hack/alert-sim/run.sh --slow --oracle episodes --shard "$shard" --json "$results" || failed=1
+          hack/alert-sim/run.sh --slow --oracle episodes --shard "$shard" -j 4 --json "$results" || failed=1
           python3 hack/alert-sim/check_p1.py --shard "$shard" "$results" || failed=1
           python3 hack/alert-sim/check_matrix.py --shard "$shard" "$results" || failed=1
           exit "$failed"
@@ -916,11 +969,18 @@ jobs:
   # Preserve the required check even when a prerequisite fails or is skipped.
   helm-lint:
     name: Helm Lint
-    needs: [chart-checks, alert-scenarios]
+    needs: [chart-checks, alert-plan, alert-scenarios]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require chart checks and every scenario shard
+      - name: Require chart checks and a complete alert matrix
         run: |
           test "${{ needs.chart-checks.result }}" = success
-          test "${{ needs.alert-scenarios.result }}" = success
+          if [[ "${{ needs.alert-scenarios.result }}" == skipped ]]; then
+            test "${{ github.event_name }}" = pull_request
+            test "${{ github.base_ref == 'main' }}" = true
+            test "${{ needs.alert-plan.result }}" = success
+            test "${{ needs.alert-plan.outputs.verified }}" = true
+          else
+            test "${{ needs.alert-scenarios.result }}" = success
+          fi

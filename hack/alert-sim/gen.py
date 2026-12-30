@@ -42,7 +42,7 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sim  # noqa: E402
-from sharding import shard  # noqa: E402
+from sharding import profiles, shard  # noqa: E402
 
 ENGINES = ("prometheus", "vmalert")
 ENTRY_KEYS = {"alert", "labels", "from", "to", "annotations", "engine", "row", "direction",
@@ -1886,7 +1886,7 @@ def select_profiles(files, slow, part):
         sys.exit("scenario names must be unique (they name the generated files): " +
                  "; ".join(f"{n}: {', '.join(fs)}" for n, fs in sorted(dup.items())))
     # Validate names across shards before splitting. Both engines stay on the same worker.
-    selected = selected[part]
+    selected = profiles(selected, part)
     if not selected:
         sys.exit("no scenarios selected")
     return selected
@@ -1912,9 +1912,24 @@ def cmd_run(a):
     os.makedirs(a.out, exist_ok=True)
     # Each 3.0 scenario runs against a render of its own resolution, evaluation interval and checker
     # set when --chart is given; --rules-for 3.0=PATH or --rules alone pins one file for all.
+    # A full Prometheus replay and its shadow can exhaust the one-hour driver
+    # budget when they compete with the other workers on a small CI runner.
+    # Day-long histories also need the runner to themselves during the
+    # 30-minute stock tool runs. Warmup contributes to the same history.
+    # The stock run still decides whether a fixture qualifies for replay.
+    server_checks = a.oracle == "episodes" and "prometheus" in engines and os.environ.get("ALERT_SIM_SERVER_TEST")
+    exclusive = set()
+    if server_checks:
+        import server_gate
+        exclusive = server_gate.LARGE_FIXTURES.keys() | server_gate.LOSS_TICKS.keys()
     rules_path, cache = {}, {}
+    serial, parallel = [], []
     for f in selected:
         sc = sim.Scenario.load(f)
+        if sc.name in exclusive or (server_checks and sc.t0 + sc.cluster.duration >= 24 * 3600):
+            serial.append(f)
+        else:
+            parallel.append(f)
         if sc.model in per_model:
             rules_path[f] = per_model[sc.model]
         elif a.chart and sc.model == "3.0":
@@ -1925,7 +1940,12 @@ def cmd_run(a):
             sys.exit(f"{f}: no rules for model {sc.model}: give --rules or --rules-for {sc.model}=PATH")
     results = []
     with concurrent.futures.ProcessPoolExecutor(max_workers=a.jobs) as ex:
-        futs = [ex.submit(_job, f, rules_path[f], engines, a.out, a.oracle) for f in selected]
+        def submit(f):
+            return ex.submit(_job, f, rules_path[f], engines, a.out, a.oracle)
+
+        for f in serial:
+            results.append(submit(f).result())
+        futs = [submit(f) for f in parallel]
         for fut in concurrent.futures.as_completed(futs):
             results.append(fut.result())
     results.sort()
@@ -2136,7 +2156,7 @@ def main(argv=None):
             p.add_argument("--exclude", action="append", default=[], metavar="SUBSTR",
                            help="leave out scenario paths containing this substring (e.g. /rv- for the harvested probes)")
             p.add_argument("--shard", type=shard, default="1/1", metavar="K/N",
-                           help="run one of N round-robin shards of selected profiles (one-based)")
+                           help="run one of N cost-balanced shards of selected profiles (one-based)")
             p.add_argument("--slow", action="store_true", help="include scenarios tagged slow")
             p.add_argument("-v", "--verbose", action="store_true", help="print XFAIL details too")
             p.add_argument("--rules-for", action="append", default=[], metavar="MODEL=PATH",

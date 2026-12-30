@@ -30,6 +30,16 @@ class ReviewNotes(unittest.TestCase):
                 git.assert_called_once()
 
 
+class ReleaseManifests(unittest.TestCase):
+    def test_mutations_still_match_the_chart(self):
+        chart = Path(gate.CHART).resolve()
+        for task, _, mutant in mutall.jobs([]):
+            with self.subTest(task=task, mutant=mutant["id"]):
+                path = (Path(gate.ROOT) / mutant["file"]).resolve()
+                self.assertTrue(path.is_relative_to(chart), mutant["file"])
+                self.assertEqual(path.read_text().count(mutant["old"]), 1, mutant["file"])
+
+
 class Mutall(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

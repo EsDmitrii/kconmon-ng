@@ -45,20 +45,35 @@ with `promtool test rules FILE` or `vmalert-tool unittest --disableAlertgroupLab
 
 Use the [pinned tools](../../.github/actions/rule-tools/action.yml) and the
 [Prometheus server prerequisites](#oversized-prometheus-scenarios-in-ci).
-From the repository root, run the following for shard 10 of 16. Set
+From the repository root, run the following for shard 10 of 18. Set
 `shard=1/1` for the full suite. Keep the same shard for all three commands
 and leave the scenario list unfiltered.
+
+The runner and both checkers use the same [shard planner](sharding.py).
+It assigns the most expensive profiles first to the least loaded shard.
+Ties use the profile count, then the shard number. Both engines run on the
+same shard. New profiles have weight one and always run. The mutation
+runner still uses round-robin assignment.
+
+[Profile costs](profile-costs.json) are scheduling hints. To refresh them,
+measure the time between writing each Prometheus test and its vmalert
+counterpart on a full four-worker run. The December 2026 baseline uses
+one unit per 40 seconds and lists only profiles taking at least 120 seconds.
+Before rounding, multiply the isolated profiles' estimates by 2.6. This
+accounts for occupying all four worker slots and the different share of
+time spent in vmalert, measured from complete shard durations. The weights
+do not change timeouts, inputs or pass criteria.
 
 ```bash
 (
   ALERT_SIM_SERVER_TEST="$(mktemp -d)" || exit 1
   export ALERT_SIM_SERVER_TEST
-  export GOMAXPROCS=2 ENGINES=prometheus,vmalert
-  shard=10/16
+  export GOMAXPROCS=2 GOGC=300 GOMEMLIMIT=2GiB ENGINES=prometheus,vmalert
+  shard=10/18
   results="$ALERT_SIM_SERVER_TEST/episodes.jsonl"
   echo "Report: $results"
   failed=0
-  hack/alert-sim/run.sh --slow --oracle episodes --shard "$shard" --json "$results" || failed=1
+  hack/alert-sim/run.sh --slow --oracle episodes --shard "$shard" -j 4 --json "$results" || failed=1
   python3 hack/alert-sim/check_p1.py --shard "$shard" "$results" || failed=1
   python3 hack/alert-sim/check_matrix.py --shard "$shard" "$results" || failed=1
   exit "$failed"
@@ -71,6 +86,13 @@ CI sets `ALERT_SIM_SERVER_TEST` to a new temporary directory. To reproduce a sin
 run on Linux amd64, put the official 3.17.0 `prometheus` and `promtool` from the
 same verified release on PATH. Use Go 1.27.5, Python 3.11 or newer and the usual
 simulator dependencies.
+
+With the server executor enabled for Prometheus episodes, each shard first
+runs the profiles in `LARGE_FIXTURES` and `LOSS_TICKS` and any profile with
+at least 24 hours of history including warmup. These profiles run one at a
+time so other workers cannot compete for CPU. The remaining profiles run
+in parallel. Each stock tool still has 30 minutes and a server replay has
+one hour. All validation steps apply to both groups.
 
 ```bash
 export ALERT_SIM_SERVER_TEST="$(mktemp -d)"
@@ -319,7 +341,7 @@ python3 hack/alert-sim/check_p1.py /tmp/p1.jsonl
 ```
 
 For one shard of the full `--slow` matrix, pass the same `--shard K/N`
-to the checker. It applies the stride to all scenarios before selecting
+to the checker. It partitions all scenarios by cost before selecting
 P1. Missing, duplicate or misplaced P1 results fail the check. Other
 scenarios keep their usual episode checks.
 

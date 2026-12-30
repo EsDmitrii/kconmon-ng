@@ -8,12 +8,12 @@ import gen
 import server_gate
 import sim
 from check_p1 import read
-from sharding import shard
+from sharding import profiles, shard
 
 
 def inventory(part):
     specs = gen.scenario_specs([str(Path(gen.HERE) / "scenarios")])
-    for spec in specs[part]:
+    for spec in profiles(specs, part):
         yield spec, sim.Scenario.load(spec)
 
 

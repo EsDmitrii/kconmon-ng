@@ -13,6 +13,11 @@ permissions:
 jobs:
   ci:
     name: CI
+    # The called workflow declares a read-only Actions lookup for PRs.
+    # A tag push skips the lookup and always recomputes all alert episodes.
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/ci.yaml
 
   draft:

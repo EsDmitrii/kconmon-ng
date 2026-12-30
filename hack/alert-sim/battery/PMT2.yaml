@@ -75,6 +75,6 @@ mutants:
     cell: pair/pmtu-dest-removed.yaml@reboot
   - id: young-zone-only-share
     file: charts/kconmon-ng/templates/_rules_pmtu.tpl
-    old: '{{- $zden := printf "(%s + clamp_min(%s (rate(%s[10m]) * 1800) - %s, 0))" $zi $zby $zf $zi }}'
+    old: '{{- $zden := printf "(%s+clamp_min(round(%s (rate(%s[10m])*1800), 1e-8)-%s, 0))" $zi $zby $zf $zi }}'
     new: '{{- $zden := $zi }}'
     cell: pair/pmtu-young.yaml@zone-only

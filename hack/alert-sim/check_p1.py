@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 import gen
-from sharding import shard
+from sharding import profiles, shard
 
 
 DOWN = "NodeNetworkDown{namespace=default,node=n5,scope=node,severity=critical}"
@@ -43,7 +43,7 @@ def shard_names(names, part):
     invalid = sorted(name for spec, name in wanted.items() if counts[spec] != 1)
     if invalid:
         raise ValueError(f"missing or duplicate P1 profiles in the full matrix: {invalid}")
-    return {wanted[spec] for spec in specs[part] if spec in wanted}
+    return {wanted[spec] for spec in profiles(specs, part) if spec in wanted}
 
 
 def check(rows, part=None):
