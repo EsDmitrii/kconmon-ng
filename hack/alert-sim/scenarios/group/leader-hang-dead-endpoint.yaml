@@ -1,0 +1,48 @@
+# The leader's node hangs for 30 minutes and a share of the agents dial the dead replica first.
+name: leader-hang-dead-endpoint
+description: >-
+  Card group-cluster C11 (P15, sim; Fable Go review B1): the leader's node hangs, the dead replica stays a
+  Service endpoint until the node is NotReady, and the agents that dial it come back late, so a share of the
+  healthy agents read lost on Ready nodes when the new leader's grace ends. Only NodeLost{n1} may page; the
+  arm must not take the transient for a dead pod network (lost at every sample of factBridge, and the pairs
+  term: no source sees more than one pair in N - 1 down). The base is the 2.x dial for the whole fleet (half
+  of the attempts, 20s each); `mixed` has half the fleet on it and F10's dial for the rest; `f10` is F10's
+  alone (0.06 percent of the attempts, 6.5s). n4 and n12 are the card's N (n12 on the sparse plan: the full mesh of twelve runs promtool out of samples).
+source: cards/group-cluster.md section 2 line C11, section 8 (lost at its last sample); Fable Go review B1
+model: "3.0"
+cluster: {nodes: 7, dead_endpoint: {share: 0.5, dial: 20s, old: 1.0}, duration: 40m}
+timeline:
+  - {at: 0, event: node_hang, node: n1, for: 30m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [2m, 4m], to: [30m, 33m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 34m]}
+  "mixed":
+    cluster: {dead_endpoint: {share: 0.5, dial: 20s, old: 0.5}}
+  "f10":
+    cluster: {dead_endpoint: {share: 0.5, dial: 20s, old: 0.0}}
+  "60s-mixed":
+    cluster: {scrape: 60s, dedup: 60s, dead_endpoint: {share: 0.5, dial: 20s, old: 0.5}}
+    expect:
+      - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 34m]}
+  "n4":
+    cluster: {nodes: 4}
+  "n4-60s":
+    cluster: {nodes: 4, scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 34m]}
+  "n12":
+    cluster: {nodes: 12, topology: sparse}
+    timeline:
+      - {at: 0, event: node_hang, node: n01, for: 30m, restart_after: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n01, scope: node, severity: warning}, from: [2m, 4m], to: [30m, 33m]}
+  "n12-60s":
+    cluster: {nodes: 12, topology: sparse, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n01, for: 30m, restart_after: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n01, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 34m]}

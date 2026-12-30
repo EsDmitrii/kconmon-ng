@@ -1,0 +1,21 @@
+# n5 loses 15% on its pairs for 15 minutes; its uplink is clean and its segment peers see it too.
+name: uplink-cluster-net
+description: >-
+  uplink-trace card U4: S7, `loss` on n5's pairs (n6 and n7, behind n5's gateway, lose it too), gateway
+  and anchors clean. The base pages (gen.py observe on integ 5181e49) carry the locus `inside the
+  cluster at n5`.
+source: uplink-trace card section 2 (U4)
+model: "3.0"
+row: [UT6a]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 15, for: 15m, seed: 3}
+expect:
+  # NodeNetworkDegraded ends later since integ 9170a58/417855f (its own stay band): re-pinned by UT6b, the same
+  # windows on 417855f without UT6b's rules.
+  - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [10m30s, 11m30s], to: [16m30s, 22m], annotations: {locus: inside the cluster at n5}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [11m, 13m], to: [18m30s, 26m], annotations: {locus: inside the cluster at n5}}

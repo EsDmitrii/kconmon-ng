@@ -1,0 +1,55 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H4.
+# A steady 25-40% share on one node: one page, ending 6m30s (7m30s at 60s) at most after the failure.
+name: rv-p24-q3-mid-rate
+description: probe, steady mid-rate DNS failure pages once
+source: harvested from persist/probes/p24-review/c1/sc/q3-mid-rate.yaml
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 30m}
+expect:
+- alert: DNSChecksFailing
+  labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 6m]
+  to: [30m, 36m30s]
+profiles:
+  r40:
+    timeline:
+    - {at: 0, event: dns_fail, node: n5, ratio: 0.4, for: 30m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 6m]
+      to: [30m, 36m30s]
+  r25n3:
+    timeline:
+    - {at: 0, event: dns_fail, node: n3, ratio: 0.25, for: 30m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 6m]
+      to: [30m, 36m30s]
+  r35n6:
+    timeline:
+    - {at: 0, event: dns_fail, node: n6, ratio: 0.35, for: 30m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 6m]
+      to: [30m, 36m30s]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [8m, 11m]
+      to: [30m, 37m30s]
+  60s-r40:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n5, ratio: 0.4, for: 30m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [8m, 11m]
+      to: [30m, 37m30s]

@@ -1,16 +1,60 @@
 kconmon-ng {{ .Chart.AppVersion }} installed as "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
 
+{{- $topo := .Values.topology | default dict }}
+{{- $sparse := $topo.sparse | default dict }}
+{{- if eq (toString ($topo.mode | default "full")) "sparse" }}
+{{- $floor := ternary $sparse.autoThreshold 0 (hasKey $sparse "autoThreshold") | int }}
+Topology: sparse, {{ ternary $sparse.probersPerNode 6 (hasKey $sparse "probersPerNode") | int }} probers per node{{ if gt $floor 0 }}; fleets under {{ $floor }} nodes are probed as a full mesh{{ end }}.
+{{- if gt $floor 76 }}
+Fleets of 76 to {{ sub $floor 1 }} nodes stay full mesh. Above 75 nodes use sparse topology; full mesh can miss rule evaluations.
+{{- end }}
+{{- else }}
+Topology: full mesh. Full mesh is supported through 75 nodes.
+Above 75 nodes use sparse topology; full mesh can miss rule evaluations.
+{{- end }}
+
 An agent now runs on every node and probes its peers. Watch them register:
 
   kubectl -n {{ .Release.Namespace }} rollout status ds/{{ include "kconmon-ng.agent.fullname" . }}
+{{- if .Values.controller.leaderElection }}
+  kubectl -n {{ .Release.Namespace }} logs -l app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/component=controller --prefix | grep registered
+{{- $replicas := int (include "kconmon-ng.controller.replicas" .) }}
+{{- if gt $replicas 1 }}
+
+The controller runs {{ $replicas }} replicas{{ if empty .Values.controller.affinity }}, spread over nodes where it can{{ end }}: the lease holder leads, the others stand by.
+{{- end }}
+{{- else }}
   kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "kconmon-ng.controller.fullname" . }} | grep registered
+{{- end }}
 
 {{- $todo := list }}
 {{- if not .Values.serviceMonitor.enabled }}
-{{- $todo = append $todo "serviceMonitor.enabled=true — nothing is scraping the metrics yet (needs the Prometheus Operator CRDs)." }}
+{{- $todo = append $todo "serviceMonitor.enabled=true — nothing is scraping the metrics yet (needs the Prometheus Operator CRDs). A scrape config of your own must relabel __meta_kubernetes_pod_node_name to node on the agent targets, as the chart's ServiceMonitor does: the alerts tie an agent to its node by it. Recipes: https://esdmitrii.github.io/kconmon-ng/metrics/#the-node-label-on-agent-targets" }}
+{{- end }}
+{{- if and .Values.controller.leaderElection (lt (int (include "kconmon-ng.controller.replicas" .)) 2) }}
+{{- $todo = append $todo "controller.replicaCount=1 — no standby: a node that hangs with the controller on it leaves kconmon without presence and peer list updates until the pod is evicted and rescheduled (5m by default). Leave it empty for 2 (the default with leader election since 3.0.0); a --reuse-values upgrade keeps the old 1." }}
 {{- end }}
 {{- if not .Values.prometheusRule.enabled }}
 {{- $todo = append $todo "prometheusRule.enabled=true — the built-in alerts are not deployed, so a broken link pages nobody." }}
+{{- else }}
+{{- $todo = append $todo "On vmalert set -remoteWrite.url for recording rules and -remoteRead.url for alert state after restarts." }}
+{{- $timing := include "kconmon-ng.rules.timing" . | fromJson }}
+{{- if ge (int64 $timing.resolutionMs) 60000 }}
+{{- $todo = append $todo (printf "prometheusRule.resolution — %s (the scrape or dedup interval), so the fast alert window is %s: short breaks can be missed. A stall shorter than %s can still count toward NodeNetworkFlapping if enough checks fail (https://esdmitrii.github.io/kconmon-ng/reference/alerts/#timing). A 15s scrape without dedup sees breaks from about 30s." $timing.resolution $timing.fast (include "kconmon-ng.rules.duration" (div (int64 $timing.fastMs) 2))) }}
+{{- end }}
+{{- if and .Values.console.enabled (not .Values.serviceMonitor.enabled) (not (include "kconmon-ng.console.downOn" .)) }}
+{{- $todo = append $todo "prometheusRule.kconmonConsoleDown.enabled — not rendered: nothing in this chart scrapes the console (serviceMonitor.enabled=false), and a console nobody scrapes would read as down for good. With a scrape of your own (the node label on build_info, as the chart's ServiceMonitor relabels it), set it to true." }}
+{{- end }}
+{{- $checkers := .Values.config.checkers }}
+{{- if eq (toString .Values.agent.metrics.detail) "zone-only" }}
+{{- $todo = append $todo "agent.metrics.detail=zone-only — no per-pair series reach Prometheus, so the pair and node verdicts are not recorded and their alerts never fire, nor do ClusterNetworkDown, ZonePartition and ClusterNetworkDegraded, which count them; NodeLost from the controller (NodesUnreachable over it) and the zone-family, target and self alerts remain." }}
+{{- else if not (or $checkers.tcp.enabled $checkers.icmp.enabled) }}
+{{- $todo = append $todo "config.checkers.tcp and .icmp — both off, so no pair or node network verdict is recorded and their alerts never fire." }}
+{{- else if not $checkers.icmp.enabled }}
+{{- $todo = append $todo "config.checkers.icmp.enabled=false — the network verdicts rest on TCP timeouts and unreachables alone: a TCP filter that drops reads as a dead path, a REJECT cut reads as nothing, and the agent verdicts (TCP failing while ICMP answers) are off. NodeNetworkDown's dead-pod-network branch is off too: without ICMP a hung agent on a Ready node looks the same, so a node whose agent is lost pages NodeLost or the agent alerts instead." }}
+{{- else if not $checkers.tcp.enabled }}
+{{- $todo = append $todo "config.checkers.tcp.enabled=false — the network verdicts rest on lost pings alone, and the agent verdicts (TCP failing while ICMP answers) are off." }}
+{{- end }}
 {{- end }}
 {{- if not .Values.dashboards.enabled }}
 {{- $todo = append $todo "dashboards.enabled=true — the Grafana dashboards ship with this chart but are not installed." }}
@@ -32,6 +76,8 @@ An agent now runs on every node and probes its peers. Watch them register:
 {{- end }}
 {{- if and .Values.console.enabled (not (include "kconmon-ng.console.webhooksKeySecretName" .)) }}
 {{- $todo = append $todo "console.webhooks — no encryption key, so creating or testing a webhook endpoint answers 503 (every other webhook route works)." }}
+{{- else if and .Values.console.enabled (not .Values.console.webhooks.externalURL) (ne .Values.console.auth.mode "oidc") (include "kconmon-ng.console.supports" (dict "ctx" . "since" "3.0.0")) }}
+{{- $todo = append $todo "console.webhooks.externalURL — empty, so Slack, Telegram and Alertmanager-format messages carry no console link. Set it to the console's public URL, e.g. https://kconmon.example.com." }}
 {{- end }}
 {{- if and .Values.console.enabled .Values.console.ingress.enabled (not (dig "clientAddress" "trustedProxyCIDRs" (list) .Values.console)) (not (dig "auth" "header" "trustedProxyCIDRs" (list) .Values.console)) }}
 {{- $todo = append $todo "console.clientAddress.trustedProxyCIDRs — empty behind an Ingress, so every client shares the ingress controller's address: one budget for logins, PromQL, runs and live sockets, and one remoteAddr in the audit log. Set it to the ingress controller's addresses (its pod CIDR at the widest); a pod inside the list can name any client address." }}
@@ -44,8 +90,14 @@ An agent now runs on every node and probes its peers. Watch them register:
 {{- if not .Values.networkPolicy.enabled }}
 {{- $todo = append $todo (printf "networkPolicy.enabled=false — any pod in the cluster reaches the controller's HTTP API (TCP %d) and agent registration (TCP %d), and neither authenticates in-cluster callers. Enable it, with networkPolicy.prometheusNamespace set, if your CNI enforces NetworkPolicy." (int .Values.config.httpPort) (int .Values.config.grpcPort)) }}
 {{- end }}
+{{- if eq (toString .Values.controller.callerBinding) "off" }}
+{{- $todo = append $todo "controller.callerBinding=off — an agent's Register and Deregister are not bound to its pod: anyone who reaches the controller's agent port can keep a hung node registered and hide its NodeLost. Each call the binding would refuse is logged and counted in controller_callers_unbound_total. Meant for a service-mesh sidecar on the controller, which hands every call over from loopback; otherwise leave node." }}
+{{- end }}
+{{- if eq (toString .Values.controller.callerBinding) "strict" }}
+{{- $todo = append $todo "controller.callerBinding=strict — a pod-network agent's calls must come from its pod IP: any source NAT between agent and controller (kube-proxy masqueradeAll, a service-mesh sidecar) leaves every node lost. node, the default, also takes the node's addresses, its spec.podCIDRs and, for an address nothing lists (an overlay's tunnel), a counted first use." }}
+{{- end }}
 {{- if not .Values.controller.leaderElection }}
-{{- $todo = append $todo "controller.leaderElection=false — zone labels and the KconmonAgentsMissing / KconmonControllerDown alerts are inactive." }}
+{{- $todo = append $todo "controller.leaderElection=false — one controller and no standby: a node that hangs with the controller on it leaves kconmon without presence and peer list updates until the pod is rescheduled (5m by default). Meanwhile KconmonAgentsMissing and KconmonAgentNotReporting stay silent, NodeLost rests on scrapes and peers alone, and the self alerts page for the controller. Leader election with 2 replicas avoids it." }}
 {{- end }}
 {{- if and .Values.controller.externalGateway.enabled (not .Values.controller.externalGateway.tls.clientCaKey) }}
 {{- $todo = append $todo "controller.externalGateway.tls.clientCaKey — empty, so the gateway runs token-only: fleet membership is authenticated but agents are indistinguishable, and any token holder can impersonate any agent. Point it at the CA key that signs agent client certs to pin identities." }}
@@ -62,6 +114,19 @@ An agent now runs on every node and probes its peers. Watch them register:
 {{- end }}
 {{- if .Values.agent.hostNetwork }}
 {{- $todo = append $todo (printf "agent.hostNetwork — the agents listen on node IPs and every in-cluster pair measures the node-to-node path, not the CNI datapath. Keep TCP %d, UDP %d and TCP %d free on every node, set net.ipv4.ping_group_range in the node OS (the chart no longer renders the sysctl), and run the namespace at PSS privileged." (int .Values.config.httpPort) (int .Values.config.grpcPort) (int .Values.config.metricsPort)) }}
+{{- end }}
+{{- $uplink := include "kconmon-ng.uplink" . | fromJson }}
+{{- if and $uplink.enabled (not $uplink.anchors) }}
+{{- $todo = append $todo "config.checkers.uplink.anchors — empty: the locus annotation can name a node's gateway and its segment but not a loss past the first router, and NodeUplinkDegraded cannot page on a cut uplink (a gateway that stops answering echo is not proof). List two or more addresses past your provider, e.g. [{name: cloudflare, address: 1.1.1.1}, {name: google, address: 8.8.8.8}]." }}
+{{- end }}
+{{- if and $uplink.enabled .Values.agent.hostNetwork }}
+{{- $todo = append $todo "config.checkers.uplink with agent.hostNetwork — the uplink probes use the node's ping socket: where net.ipv4.ping_group_range excludes the agent's group they stop (state=\"socket_denied\" on kconmon_ng_uplink_target_info), the locus annotation stays empty and NodeUplinkDegraded cannot fire; episode traces fall back to UDP." }}
+{{- end }}
+{{- if $uplink.gatewayClosed }}
+{{- $todo = append $todo "networkPolicy.uplinkEgress — empty, so the agents do not look for their gateway (config.checkers.uplink.gateway.discovery is treated as off): the gateway is found at runtime and the policy would drop every echo to it. The locus cannot say \"uplink of <node>\" and NodeUplinkDegraded reads the anchors only. To turn discovery on, set networkPolicy.uplinkEgress to a ports-less rule covering your provider's first routers, e.g. [{to: [{ipBlock: {cidr: 213.133.96.0/19}}]}]." }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (not .Values.agent.hostNetwork) (not .Values.networkPolicy.nodeCidrs) (not (include "kconmon-ng.cilium.on" .)) }}
+{{- $todo = append $todo "networkPolicy.nodeCidrs — empty: episode traces go to the peers' node addresses, not their pods, and the agent's policy drops them, so every trace toward a peer reads 100% loss past the node. List the node CIDRs." }}
 {{- end }}
 {{- if $todo }}
 

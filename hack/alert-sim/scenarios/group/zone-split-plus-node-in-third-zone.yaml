@@ -1,0 +1,417 @@
+name: zone-split-plus-node-in-third-zone
+description: 'Triage row 10 (P14) probe. zone-a and zone-b split 10m-30m; n09 (zone-c, outside the split) has its ingress
+  cut 0-40m, so NodeNetworkDown{n09} fires before the split. Profile later: the cut starts at 15m, inside the split.'
+model: '3.0'
+cluster:
+  nodes: 13
+  zones:
+    zone-a: [n01, n02, n03, n04]
+    zone-b: [n05, n06, n07, n08]
+    zone-c: [n09, n10, n11, n12]
+    zone-d: [n13]
+  controller:
+    nodes: [n13]
+  prometheus: n13
+  coredns: [n13]
+  duration: 50m
+timeline:
+- {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 40m}
+- at: 10m
+  event: zone_partition
+  zones: [zone-a, zone-b]
+  for: 20m
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 10m]
+      to: [40m, 44m]
+  later:
+    timeline:
+    - {at: 15m, event: iptables, node: n09, direction: ingress, scope: all, for: 25m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [20m, 22m]
+      to: [40m, 42m]
+  later-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 15m, event: iptables, node: n09, direction: ingress, scope: all, for: 25m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [20m, 25m]
+      to: [40m, 44m]
+  in-zone:
+    timeline:
+    - {at: 0, event: iptables, node: n01, direction: ingress, scope: all, for: 40m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n01}
+      from: [5m, 7m]
+      to: [40m, 42m]
+  in-zone-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: iptables, node: n01, direction: ingress, scope: all, for: 40m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n01}
+      from: [5m, 10m]
+      to: [40m, 44m]
+  hangs:
+    timeline:
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 12m, event: node_hang, node: n09, for: 28m}
+    - {at: 12m, event: node_hang, node: n10, for: 28m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodesUnreachable
+      labels: {scope: nodes}
+      from: [14m, 16m]
+      to: [40m, 42m]
+  hangs-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 12m, event: node_hang, node: n09, for: 28m}
+    - {at: 12m, event: node_hang, node: n10, for: 28m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: NodesUnreachable
+      labels: {scope: nodes}
+      from: [15m, 19m]
+      to: [40m, 44m]
+  pending:
+    timeline:
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 12m, event: agent_pending, node: n10, for: 28m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: KconmonAgentsMissing
+      labels: {scope: agent, node: n10}
+      from: [20m, 21m30s]
+      to: [40m, 41m]
+  dns:
+    timeline:
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 12m, event: dns_fail, node: n10, for: 28m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: DNSChecksFailing
+      labels: {scope: target, node: n10, host: kubernetes.default.svc.cluster.local, resolver: system}
+      from: [15m, 17m]
+      to: [40m, 42m]
+  double:
+    # Split-zone members remain held by the upper alert. Even before
+    # owner exclusions the NU count must contain only the independent cut.
+    expect_records:
+    - {record: 'kconmon:nodes_unreachable:count', labels: {}, value: 1, from: 22m, to: 28m}
+    cluster:
+      zones:
+        zone-a: [n01, n02, n03]
+        zone-b: [n04, n05, n06, n07]
+        zone-c: [n08, n09, n10, n11]
+        zone-d: [n12, n13]
+    timeline:
+    - {at: 15m, event: iptables, node: n12, direction: ingress, scope: all, for: 25m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-c]
+      for: 20m
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n12}
+      from: [20m, 22m]
+      to: [40m, 42m]
+  double-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      zones:
+        zone-a: [n01, n02, n03]
+        zone-b: [n04, n05, n06, n07]
+        zone-c: [n08, n09, n10, n11]
+        zone-d: [n12, n13]
+    timeline:
+    - {at: 15m, event: iptables, node: n12, direction: ingress, scope: all, for: 25m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-c]
+      for: 20m
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n12}
+      from: [20m, 25m]
+      to: [40m, 44m]
+  short:
+    expect_records:
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n01}
+      value: 0
+      from: 16m
+      to: 29m
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 40m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 90s
+    expect:
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 7m]
+      to: [40m, 42m]
+  short-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect_records:
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n01}
+      value: 0
+      from: 16m
+      to: 29m
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 40m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 90s
+    expect:
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 10m]
+      to: [40m, 44m]
+  # The ingress cut also blocks scrapes. With NodeNetworkDown off, P7 leaves both pages visible.
+  'off':
+    values: {prometheusRule.nodeNetworkDown.enabled: false}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: KconmonAgentNotReporting
+      labels: {node: n09}
+      from: [11m30s, 12m]
+      to: [40m, 40m30s]
+    - alert: PairNetworkDown
+      labels:
+        scope: pair
+        source_node: [n01, n02, n03, n04, n05, n06, n07, n08, n10, n11, n12, n13]
+        destination_node: n09
+        source_zone: auto
+        destination_zone: auto
+      from: [3m, 5m]
+      to: [40m, 42m]
+  off-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodeNetworkDown.enabled: false}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: KconmonAgentNotReporting
+      labels: {node: n09}
+      from: [10m30s, 11m30s]
+      to: [40m, 41m]
+    - alert: PairNetworkDown
+      labels:
+        scope: pair
+        source_node: [n01, n02, n03, n04, n05, n06, n07, n08, n10, n11, n12, n13]
+        destination_node: n09
+        source_zone: auto
+        destination_zone: auto
+      from: [4m30s, 8m]
+      to: [40m, 44m]
+  unscraped:
+    expect_records:
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n01}
+      value: 2
+      from: 20m
+      to: 27m
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n09}
+      value: 0
+      from: 20m
+      to: 27m
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 40m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 10m, event: scrape_gap, targets: controller, for: 20m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 7m]
+      to: [40m, 42m]
+  unscraped-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect_records:
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n01}
+      value: 2
+      from: 20m
+      to: 27m
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n09}
+      value: 0
+      from: 20m
+      to: 27m
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 40m}
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 10m, event: scrape_gap, targets: controller, for: 20m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [13m, 17m]
+      to: [30m, 34m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 10m]
+      to: [40m, 44m]
+  no-zone:
+    values: {prometheusRule.zonePartition.enabled: false}
+    expect_records:
+    - record: kconmon:node_zone_cut:state
+      labels: {node: n01}
+      value: absent
+      from: 18m
+      to: 26m
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 40m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 7m]
+      to: [40m, 42m]
+  no-nu:
+    values: {prometheusRule.nodesUnreachable.enabled: false}
+    timeline:
+    - at: 10m
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 20m
+    - {at: 12m, event: node_hang, node: n09, for: 28m}
+    - {at: 12m, event: node_hang, node: n10, for: 28m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodeLost
+      labels:
+        scope: node
+        node: [n09, n10]
+      from: [14m, 16m]
+      to: [40m, 42m]
+  no-cluster:
+    values: {prometheusRule.clusterNetworkDown.enabled: false}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones}
+      from: [12m, 14m]
+      to: [30m, 33m]
+    - alert: NodeNetworkDown
+      labels: {scope: node, node: n09}
+      from: [5m, 7m]
+      to: [40m, 42m]
+source: cards/misc.md C2, P14. The controller and Prometheus are outside the split.
+expect:
+- alert: ZonePartition
+  labels: {scope: zones}
+  from: [12m, 14m]
+  to: [30m, 33m]
+- alert: NodeNetworkDown
+  labels: {scope: node, node: n09}
+  from: [5m, 7m]
+  to: [40m, 42m]

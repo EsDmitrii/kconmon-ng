@@ -5,7 +5,11 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
+        # mtr pads alternate addresses to the report's host column width.
+        exclude: ^internal/checker/trace/testdata/silent-ecmp-udp\.txt$
       - id: end-of-file-fixer
+        # Preserve the frozen Helm export byte for byte.
+        exclude: ^hack/alert-sim/baseline/rules-2\.5\.2\.yaml$
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=1024]
@@ -34,10 +38,10 @@ repos:
 
   # Shell scripts
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.10.0.1
+    rev: v0.11.0.1
     hooks:
       - id: shellcheck
-        files: ^hack/.*\.sh$
+        files: \.sh$
 
   # YAML files (workflows, Helm values, configs)
   # Helm chart templates are excluded: {{ }} Go template syntax is not valid YAML
@@ -47,4 +51,8 @@ repos:
       - id: yamllint
         args: [-c, .yamllint.yaml]
         files: \.(yaml|yml)$
-        exclude: ^charts/.*/templates/
+        exclude: ^(charts/.*/templates/|hack/(alert-sim|rules-test)/|internal/console/alerting/testdata/)
+      - id: yamllint
+        name: yamllint (rule fixtures)
+        args: [-c, .yamllint-fixtures.yaml]
+        files: ^(hack/(alert-sim|rules-test)/|internal/console/alerting/testdata/).*\.ya?ml$

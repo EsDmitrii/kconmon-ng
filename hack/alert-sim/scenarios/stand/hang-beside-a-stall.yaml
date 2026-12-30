@@ -1,0 +1,25 @@
+name: stand-hang-beside-a-stall
+description: >-
+  The controller can miss n3's brief NotReady interval, but its scrape fails.
+  With only three minutes of clean history, the inbound 4m UDP windows from
+  the stall can dominate the first 15m median even after n3 has resumed.
+  Only the ten-minute hang on n2 should page.
+source: STT cilium 20261220T105934Z, short history and staggered scrapes
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 3m
+  duration: 18m
+  scrape: 60s
+  dedup: 60s
+  scrape_phase: {n1: 40s, n2: 50s, n3: 5s, n4: 10s, n5: 15s, controller: 45s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-records: 6s, kconmon-verdicts: 19s}
+timeline:
+  - {at: 0, event: node_hang, node: n2, recover: resume, for: 10m}
+  - {at: 70s, event: node_hang, node: n3, recover: resume, for: 90s}
+expect:
+  - {alert: NodeLost, labels: {node: n2}, from: [3m, 6m], to: [10m, 14m]}

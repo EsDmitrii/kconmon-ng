@@ -1,0 +1,184 @@
+family: node
+card: cards/node-terms.md
+cells:
+- node/rv-fable-fb-pod-delete-during-nnd.yaml
+- node/pod-delete-during-egress-cut.yaml
+- node/rv-fable-fb-pod-delete-during-podnet.yaml
+- node/rv-fable-fb-cut-during-rollout.yaml
+- node/rv-fable-fb-cut-during-rollout-pull60.yaml
+- node/rv-fable-fb-rollout-during-nnd.yaml
+- node/rv-fable-fb-nnd-then-reboot-fix.yaml
+- node/rv-fable-fb-stall-then-reboot.yaml
+- node/rv-fable-fb-hang-pod-force-deleted.yaml
+- node/rv-fable-fb-hang-during-rollout.yaml
+- node/rv-fable-fb-reboot-then-podnet-dead.yaml
+- node/rv-fable-fb-hang-then-cordon.yaml
+- node/cordon-then-hang.yaml
+- node/rv-fable-fb-two-dead-cordon-one.yaml
+- node/rv-fable-fb-two-dead-cordon-both.yaml
+- node/rv-fable-fb-reboot-never-returns.yaml
+- node/reboot-then-cordon-never-returns.yaml
+- node/liveness-kill-then-hang.yaml
+- node/rv-fable-fb-ingress-cut-leader-node.yaml
+- node/rv-fable-fb-podnet-leader-node.yaml
+- node/rv-fable-panic-reboot-into-dead-podnet.yaml
+- node/controller-dies-early-in-ingress-cut.yaml
+- node/controller-dies-in-ingress-cut.yaml
+- node/pod-net-down-controller-dies.yaml
+- node/maintenance-while-leader-unscraped.yaml
+- node/hang-while-leader-unscraped.yaml
+- node/hang-after-controller-dies.yaml
+- node/rebooted-thrice-then-cut.yaml
+- node/restart-unscraped-thrice.yaml
+- node/icmp-off-agent-hang.yaml
+- catalogue/01-agent-rollout.yaml
+- catalogue/01-rollout-sparse125-pull-60s.yaml
+- catalogue/02-graceful-reboot.yaml
+- catalogue/03-cordon-drain-shutdown.yaml
+- catalogue/04-four-new-nodes-n10.yaml
+- catalogue/04-new-node-cni-4m.yaml
+- catalogue/04-new-node-cni-60s.yaml
+- catalogue/04-three-new-nodes-blip-n12.yaml
+- catalogue/04-three-new-nodes-cni-4m.yaml
+- catalogue/04-three-new-nodes-egress-lag-n10.yaml
+- catalogue/04-three-new-nodes-n10.yaml
+- catalogue/04-two-new-nodes-cni-2m.yaml
+- catalogue/04-two-new-nodes-cni-4m.yaml
+- catalogue/04-two-new-nodes-cni-60s.yaml
+- catalogue/05-controller-failover-during-hang.yaml
+- catalogue/05-controller-failover.yaml
+- catalogue/05-controller-rollout-during-hang.yaml
+- catalogue/06-controller-down-node-hang.yaml
+- catalogue/09-node-hang-1h.yaml
+- catalogue/09-node-hang-2h.yaml
+- catalogue/09-panic-reboot-thrice.yaml
+- catalogue/09-panic-reboot.yaml
+- catalogue/10-leader-node-hang.yaml
+- catalogue/11-pod-net-down-hostnetwork.yaml
+- catalogue/11-pod-net-down.yaml
+- catalogue/13-egress-cut.yaml
+- catalogue/13-ingress-cut.yaml
+- catalogue/18-stupor-thrice.yaml
+- catalogue/19-triple-flaps-flapping.yaml
+- catalogue/23-agent-crashloop.yaml
+- catalogue/23-agent-lost-node-reachable.yaml
+- catalogue/23-agent-pending.yaml
+- catalogue/42-cni-rollout-thrice.yaml
+- catalogue/42-cni-rollout.yaml
+- catalogue/43-reboot-then-hang.yaml
+- catalogue/44-reboot-leader-node.yaml
+- catalogue/46-icmp-off-node-hang.yaml
+- catalogue/46-icmp-off-pod-net-down.yaml
+- node/cordoned-agentless-node.yaml
+- node/cordoned-live-checker-n4.yaml
+- node/cordoned-live-node-cut.yaml
+- node/cordoned-maintenance.yaml
+- node/controller-down-ingress-cut.yaml
+- node/controller-down-during-ingress-cut.yaml
+- node/flapping-cut-shrinks.yaml
+- node/flapping-disarm-fall.yaml
+- node/flapping-episodes-hours-apart.yaml
+- node/flapping-flip-after-firing.yaml
+- node/flapping-flip-late.yaml
+- node/flapping-hover-incident.yaml
+- node/flapping-latch-at-bound.yaml
+- node/flapping-latch-raised-hold.yaml
+- node/flapping-own-episode-lag.yaml
+- node/flapping-pod-net-down.yaml
+- node/flapping-short-outage.yaml
+- node/hostnetwork-flapping-pod-net-down.yaml
+- node/egress-cut-then-crashloop.yaml
+- node/ingress-cut-agent-crash.yaml
+- history/planned-reboot-cordoned-no-deregister.yaml
+- history/stupors-thrice.yaml
+- group/cordoned-and-two-dead-n7.yaml
+- group/cordoned-dead-in-cluster-outage.yaml
+- group/controller-down-two-dead.yaml
+- node/cordon-after-hang-cap.yaml
+- stand/cordon-after-hang.yaml
+- target/dns-lossy-node.yaml
+- target/dns-bursty-loss.yaml
+- target/external-bursty-loss.yaml
+- catalogue/19-triple-flaps.yaml
+- group/lv-d4-pod-net-back-probes-still-cut.yaml
+- group/lv-d7-stall-as-long-as-for-beside-hang.yaml
+readers:
+- pair
+- agent
+- target
+- group_nu
+- group_cluster
+- self
+mutants:
+- id: no-keep
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: or 0 * (%s)" $gate $keep
+  new: or 0 * (%s == 99)" $gate $keep
+  cell: node/controller-dies-in-ingress-cut.yaml
+- id: no-release
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: (%s unless %s == 0)" $prev
+  new: (%s unless %s == 99)" $prev
+  cell: node/rv-fable-fb-nnd-then-reboot-fix.yaml
+- id: departed-resets
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: '%s == 1 unless on (node) %s)" $dep'
+  new: '%s == 1 unless on (node) (%s == 99))" $dep'
+  cell: node/rv-fable-fb-pod-delete-during-nnd.yaml
+- id: no-pod-value
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: 3 * (%s and %s == 1)
+  new: 0 * (%s and %s == 1)
+  cell: node/rv-fable-fb-pod-delete-during-podnet.yaml
+- id: long-facts
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: (sub $t.factWindowMs $f)
+  new: (int64 $t.factWindowMs)
+  cell: node/rv-fable-fb-reboot-then-podnet-dead.yaml
+- id: ignore-order
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: unless %s))" (include
+  new: unless (%s == 1)))" (include
+  cell: node/rv-fable-fb-hang-then-cordon.yaml
+- id: no-fallback
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: or (%s == 0 and %s == 0 unless
+  new: or (%s == 99 and %s == 0 unless
+  cell: node/maintenance-while-leader-unscraped.yaml
+- id: no-standby
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: 0 * (%s == 1 and %s == 0 unless
+  new: 0 * (%s == 99 and %s == 0 unless
+  cell: node/rv-fable-fb-ingress-cut-leader-node.yaml
+- id: no-restart-stamp
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: (time() - max by (node) (last_over_time({{ .Values.config.metricsPrefix }}_agent_container_started_seconds
+  new: (time() + 86400 - max by (node) (last_over_time({{ .Values.config.metricsPrefix }}_agent_container_started_seconds
+  cell: node/restart-unscraped-thrice.yaml
+- id: count-reboots
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: 'expr: sum_over_time(kconmon:node_episode_fall:bool[7d])'
+  new: 'expr: sum_over_time(kconmon:node_episode_rise:bool[7d])'
+  cell: node/rebooted-thrice-then-cut.yaml
+- id: no-flap-hold
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: 'expr: sum_over_time(kconmon:node_episode_fall:bool[7d])'
+  new: 'expr: 0 * sum_over_time(kconmon:node_episode_fall:bool[7d])'
+  cell: node/flapping-short-outage.yaml@flapping-off
+- id: icmp-off-mute
+  file: charts/kconmon-ng/templates/_rules_agent.tpl
+  old: if and .Values.config.checkers.icmp.enabled $episodeOwner
+  new: if $episodeOwner
+  cell: catalogue/46-icmp-off-pod-net-down.yaml
+- id: short-break
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: unless on (node) ({{ $short }} unless
+  new: unless on (node) (({{ $short }} == 99) unless
+  cell: catalogue/42-cni-rollout-thrice.yaml
+# C7 supersedes the old third-episode pin. A simultaneous return must
+# release the count before a pending NU can fire on the healed segment.
+- id: keep-resumed-group
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: 'unless on (node) {{ include "kconmon-ng.group.resumed" . }}'
+  new: 'unless on (node) ({{ include "kconmon-ng.group.resumed" . }} unless on () count({{ include "kconmon-ng.group.resumed" . }}) >= 2)'
+  cell: catalogue/19-triple-flaps.yaml@

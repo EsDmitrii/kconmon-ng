@@ -1,0 +1,38 @@
+name: independent-protocol-after-recovery
+description: >-
+  Retain the early release windows of the P1 and T28 probes as a negative
+  control for band retention. All three remaining cut paths recover at 11m.
+  A later protocol failure on a separate pair must still page on time.
+source: P1 and T28 with actual recovery before the protocol failure
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 11m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+  - {at: 15m, event: tcp_block, src: n5, dst: n6, reason: timeout, for: 15m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [11m, 13m30s]}
+  - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 20m], to: [30m, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [13m, 17m]}
+      - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 21m], to: [30m, 34m]}
+  "udp":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 11m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: loss, pct: 80, src: n5, dst: n6, protocols: [udp], for: 15m, seed: 5}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [11m, 13m30s]}
+      - {alert: UDPLossHigh, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 20m], to: [30m, 32m]}
+  "udp-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 11m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: loss, pct: 80, src: n5, dst: n6, protocols: [udp], for: 15m, seed: 5}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [13m, 17m]}
+      - {alert: UDPLossHigh, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [19m, 23m], to: [31m, 36m]}

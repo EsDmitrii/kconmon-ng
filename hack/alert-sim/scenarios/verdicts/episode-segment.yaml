@@ -1,0 +1,16 @@
+# Three of seven nodes cut from the other four (and the API server) for 2m.
+name: verdict-episode-segment
+description: >-
+  Prometheus cannot scrape the segment, so an isolated node reports only what the four healthy
+  nodes see of it: every pair into it fails, an episode each. A healthy node loses three of its
+  six outbound pairs, exactly half, and gets nothing inbound from the segment: no episode, the
+  failures belong to the segment.
+source: alerting design 3.0, sections 3.4 and 4.1 #14
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 8m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n5, n6, n7], for: 2m}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_episode:bool", labels: {node: [n5, n6, n7]}, value: 1, from: [15s, 1m], to: [2m, 2m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: [n1, n2, n3, n4]}, value: 0}

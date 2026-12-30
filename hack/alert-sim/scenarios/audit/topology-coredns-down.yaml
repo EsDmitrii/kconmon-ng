@@ -1,0 +1,11 @@
+# CoreDNS answers nothing for good.
+name: topology-coredns-down
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate: N alerts. 3.0 target: DNSFailingClusterWide (catalogue 30).
+source: "audit-topology.md"
+model: "2.5.2"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: coredns_down}
+expect:
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: [n000, n001, n002, n003, n004, n005, n006], source_zone: auto}, from: 5m30s, to: end}

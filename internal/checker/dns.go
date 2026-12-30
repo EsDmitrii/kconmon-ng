@@ -5,15 +5,31 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
 
+// DefaultClusterDomain is the cluster domain when the config names none and the Pod's resolv.conf
+// gives none.
+const DefaultClusterDomain = "cluster.local"
+
+/*
+DefaultDNSHost is the name the DNS checker resolves when checkers.dns.hosts is empty. The trailing dot
+keeps the resolver off the search list: under the kubelet's ndots:5 and three search suffixes the bare
+name costs eight queries a lookup (six of them NXDOMAIN), the rooted one costs an A and an AAAA.
+*/
+func DefaultDNSHost(clusterDomain string) string {
+	return "kubernetes.default.svc." + strings.Trim(clusterDomain, ".") + "."
+}
+
 type DNSChecker struct {
 	hosts     []string
 	resolvers []string
 	timeout   time.Duration
+	// system answers the hosts when no resolvers are configured; tests point it at a fake server.
+	system *net.Resolver
 }
 
 func NewDNSChecker(hosts, resolvers []string, timeout time.Duration) *DNSChecker {
@@ -21,6 +37,7 @@ func NewDNSChecker(hosts, resolvers []string, timeout time.Duration) *DNSChecker
 		hosts:     hosts,
 		resolvers: resolvers,
 		timeout:   timeout,
+		system:    net.DefaultResolver,
 	}
 }
 
@@ -76,7 +93,7 @@ func (c *DNSChecker) Check(ctx context.Context, _ Target) model.CheckResult { //
 			// The system path keeps /etc/hosts and the search list: it measures what the pod's own
 			// lookups go through.
 			detail, err := c.lookupHost(ctx, host, "system", func(ctx context.Context, name string) ([]netip.Addr, error) {
-				return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+				return c.system.LookupNetIP(ctx, "ip", name)
 			})
 			if err != nil && firstErr == "" {
 				firstErr = fmt.Sprintf("DNS resolve %s via system: %v", host, err)

@@ -1,0 +1,51 @@
+# Task P21b (card pair-identity, step I2): PathMTUBlackHole pages one series per unordered pair and
+# ZonePathMTUBlackHole one per unordered zone pair (its zone-family arm too), labels in byte order from the
+# agents' pair_order and zone_pair_order gauges, the direction at the start of the summary.
+family: pmtu
+card: cards/pair-identity.md
+cells:
+  # J1 (@pair, @pair-both, @pair-reverse); the file's other profiles are the pmtu card's
+  - pair/pmtu-recover.yaml
+  - catalogue/29-pmtu-pair.yaml
+  - node/pmtu-pair-unreachable.yaml
+  # J2, J3 (@zone-only), J4 (@one-way)
+  - catalogue/29-pmtu-zones.yaml
+  - node/pmtu-zones-for-floor.yaml
+  # K1
+  - catalogue/29-pmtu-node.yaml
+  - node/pmtu-node-one-by-one.yaml
+base:
+  - spec: catalogue/29-pmtu-zones.yaml
+    subject: n000
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  # no wrapper: two series
+  - id: pmtu-no-canon
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{- include "kconmon-ng.compact" (include "kconmon-ng.pair.canon" (list $ $e "node" "30m")) | nindent 4 }}'
+    new: '{{- include "kconmon-ng.compact" $e | nindent 4 }}'
+    cell: pair/pmtu-recover.yaml@pair-both
+  - id: zpmtu-no-canon
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{- include "kconmon-ng.compact" (include "kconmon-ng.pair.canon" (list $ $z "zone" "30m")) | nindent 4 }}'
+    new: '{{- include "kconmon-ng.compact" $z | nindent 4 }}'
+    cell: catalogue/29-pmtu-zones.yaml
+  # the zone-family arm (zone-only) not wrapped
+  - id: zone-arm-not-wrapped
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{- include "kconmon-ng.compact" (include "kconmon-ng.pair.canon" (list $ $z "zone" "30m")) | nindent 4 }}'
+    new: '{{- include "kconmon-ng.compact" (ternary (include "kconmon-ng.pair.canon" (list $ $z "zone" "30m")) $z (eq (include "kconmon-ng.pmtu.pairs" $) "true")) | nindent 4 }}'
+    cell: catalogue/29-pmtu-zones.yaml@zone-only
+  # the zone direction not read: z2 -> z1 alone reads "z1 ↔ z2"
+  - id: zone-direction-unread
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '(list $ "kconmon:pmtu_zone_blackhole:ratio" "" "zone")'
+    new: '(list $ "kconmon:pmtu_zone_blackhole:ratio" "<0" "zone")'
+    cell: catalogue/29-pmtu-zones.yaml@one-way
+  # the pair direction not read: n4 -> n3 alone reads "n3 ↔ n4"
+  - id: pair-direction-unread
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '(list $ "kconmon:pair_pmtu_blackhole:ratio" ">0" "node")'
+    new: '(list $ "kconmon:pair_pmtu_blackhole:ratio" "<0" "node")'
+    cell: pair/pmtu-recover.yaml@pair-reverse

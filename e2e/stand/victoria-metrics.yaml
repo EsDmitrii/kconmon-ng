@@ -1,0 +1,83 @@
+---
+# The VictoriaMetrics side of the rules stand, shaped like a large production VictoriaMetrics setup:
+# vmagent scrapes every 60s, vmsingle deduplicates to 60s, vmalert evaluates the chart's rules (the
+# operator's VMRule from the PrometheusRule) and writes records back through remote write. Every other
+# flag stays at its default, -search.maxQueryLen and vmalert's -rule.evalDelay among them. The images
+# use the vmalert-tool release pinned in .github/actions/rule-tools/action.yml. All three run on
+# the control plane, which no chaos scenario takes down.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMSingle
+metadata:
+  name: stand
+  namespace: monitoring
+spec:
+  image:
+    tag: v1.154.1
+  retentionPeriod: 1d
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  extraArgs:
+    dedup.minScrapeInterval: 60s
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAgent
+metadata:
+  name: stand
+  namespace: monitoring
+spec:
+  image:
+    tag: v1.154.1
+  selectAllByDefault: true
+  scrapeInterval: 60s
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  remoteWrite:
+    - url: http://vmsingle-stand.monitoring.svc:8429/api/v1/write
+---
+# A separate destination port lets the chaos test interrupt only vmalert
+# writes. Queries, state restoration and vmagent keep using the normal service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: stand-alert-writes
+  namespace: monitoring
+spec:
+  selector:
+    app.kubernetes.io/name: vmsingle
+    app.kubernetes.io/instance: stand
+  ports:
+    - {name: http, port: 18429, targetPort: 8429}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlert
+metadata:
+  name: stand
+  namespace: monitoring
+spec:
+  image:
+    tag: v1.154.1
+  selectAllByDefault: true
+  evaluationInterval: 30s
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  datasource:
+    url: http://vmsingle-stand.monitoring.svc:8429
+  remoteWrite:
+    url: http://stand-alert-writes.monitoring.svc:18429
+  remoteRead:
+    url: http://vmsingle-stand.monitoring.svc:8429
+  # The stand reads alert states from vmalert's API; nothing receives notifications.
+  extraArgs:
+    notifier.blackhole: "true"

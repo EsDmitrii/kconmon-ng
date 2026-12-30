@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -52,6 +53,75 @@ var webhookEvents = map[string]bool{
 const webhookEventList = "incident.created, incident.resolved, incident.reopened, " +
 	"alert.fired, alert.resolved"
 
+// The closed set of delivery body formats. Generic is the console's own envelope and the only body
+// an endpoint received before 3.0.0, which is why an empty format reads as it.
+const (
+	WebhookFormatGeneric      = "generic"
+	WebhookFormatSlack        = "slack"
+	WebhookFormatTelegram     = "telegram"
+	WebhookFormatAlertmanager = "alertmanager"
+)
+
+var webhookFormats = map[string]bool{
+	WebhookFormatGeneric:      true,
+	WebhookFormatSlack:        true,
+	WebhookFormatTelegram:     true,
+	WebhookFormatAlertmanager: true,
+}
+
+const webhookFormatList = "generic, slack, telegram, alertmanager"
+
+// webhookChatIDRE is what Telegram's sendMessage accepts as chat_id: a numeric id (negative for
+// groups and channels) or a public @username. Twenty digits covers the int64 range.
+var webhookChatIDRE = regexp.MustCompile(`^(-?\d{1,20}|@[A-Za-z0-9_]{4,32})$`)
+
+// telegramMethodSuffix is the Bot API method a telegram endpoint must name; a URL ending at the
+// bot token answers 404 on every delivery.
+const telegramMethodSuffix = "/sendMessage"
+
+// WebhookFormatOrGeneric is the format a stored or submitted value means: "" is generic.
+func WebhookFormatOrGeneric(format string) string {
+	if format == "" {
+		return WebhookFormatGeneric
+	}
+	return format
+}
+
+// redactedURLTail stands in for whatever followed the host in a redacted URL.
+const redactedURLTail = "/…"
+
+// RedactURL is raw cut to scheme, host and port, with "/…" for any userinfo, path, query or
+// fragment: on Slack, Discord and Teams incoming webhooks the path is the credential, and other
+// receivers take a token in the query or the userinfo.
+func RedactURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "(unparseable url)"
+	}
+	out := u.Scheme + "://" + u.Host
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		out += redactedURLTail
+	}
+	return out
+}
+
+// WebhookURLForDisplay is url as the API, the page and an export carry it: scheme and host, the path
+// and query masked. Whatever the format, they can hold the credential (a Slack hook path, a bot token,
+// a token query on a generic receiver), and a format switch must not reveal what another hid.
+func WebhookURLForDisplay(raw string) string {
+	return RedactURL(raw)
+}
+
+// KeepWebhookURL is the URL a PUT or an import of submitted writes over stored: the stored one when
+// submitted is what the console displayed for it, so sending back what was shown keeps the
+// credential that was not.
+func KeepWebhookURL(stored *Webhook, submitted string) string {
+	if shown := WebhookURLForDisplay(stored.URL); shown != stored.URL && submitted == shown {
+		return stored.URL
+	}
+	return submitted
+}
+
 // Webhook is one configured outbound endpoint plus its last delivery outcome; the outcome lives on
 // this row rather than in a delivery-log table.
 type Webhook struct {
@@ -65,6 +135,10 @@ type Webhook struct {
 	// never inspects.
 	SecretEnc []byte
 	Enabled   bool
+	// Format picks the body the dispatcher renders; never "" on a row read back from the database.
+	Format string
+	// ChatID is Telegram's sendMessage target, "" for every other format.
+	ChatID string
 	// LastStatus, LastAttempt and Failures are DELIVERY OUTCOMES, written only by
 	// UpdateWebhookDelivery.
 	LastStatus  string
@@ -85,6 +159,10 @@ type WebhookInput struct {
 	// SecretEnc must be non-empty.
 	SecretEnc []byte
 	Enabled   bool
+	// Format is one of the WebhookFormat* values; "" is stored as generic.
+	Format string
+	// ChatID is required for the telegram format and refused for every other one.
+	ChatID string
 }
 
 // WebhookStore is the write seam. httpapi owns the CRUD (admin-only, under
@@ -159,6 +237,35 @@ func (in *WebhookInput) Validate() error {
 		return fmt.Errorf("store: webhook: secret is %d bytes, limit is %d",
 			len(in.SecretEnc), webhookSecretMaxLen)
 	}
+	return in.validateFormat()
+}
+
+// validateFormat checks the format and the fields only one format uses. Each message names one
+// field: the web form routes a refusal to the first field whose name it finds.
+func (in *WebhookInput) validateFormat() error {
+	format := WebhookFormatOrGeneric(in.Format)
+	if !webhookFormats[format] {
+		return fmt.Errorf("store: webhook: format %.32q must be one of %s", in.Format, webhookFormatList)
+	}
+	if format != WebhookFormatTelegram {
+		if in.ChatID != "" {
+			return fmt.Errorf("store: webhook: chatId is only read by the telegram format; leave it empty for %s",
+				format)
+		}
+		return nil
+	}
+	if in.ChatID == "" {
+		return errors.New("store: webhook: chatId is required for the telegram format: " +
+			"the numeric chat id (negative for groups and channels) or @channelusername")
+	}
+	if !webhookChatIDRE.MatchString(in.ChatID) {
+		return fmt.Errorf("store: webhook: chatId %.40q must be a numeric chat id or @username (4-32 letters, digits, _)",
+			in.ChatID)
+	}
+	if u, err := url.Parse(in.URL); err != nil || !strings.HasSuffix(u.Path, telegramMethodSuffix) {
+		return errors.New("store: webhook: url for the telegram format must end with " + telegramMethodSuffix +
+			", as in https://api.telegram.org/bot<token>" + telegramMethodSuffix)
+	}
 	return nil
 }
 
@@ -172,7 +279,14 @@ func validateWebhookURL(raw string) error {
 		return fmt.Errorf("store: webhook: url is %d bytes, limit is %d", len(raw), webhookURLMaxLen)
 	}
 	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
-		return fmt.Errorf("store: webhook: url %q must start with http:// or https://", raw)
+		// The URL is not echoed: Slack and Telegram URLs carry their credential in the path.
+		return errors.New("store: webhook: url must start with http:// or https://")
+	}
+	if strings.HasSuffix(raw, redactedURLTail) {
+		// A redacted form that matched no stored URL (another host, another console): storing it
+		// would make an endpoint that fails every delivery.
+		return errors.New("store: webhook: url is a redacted form (host and \"/…\"); enter the full url, " +
+			"or send back the form shown for this endpoint to keep its stored url")
 	}
 	return nil
 }
@@ -185,6 +299,8 @@ func webhookFromRow(w *gen.Webhook) Webhook {
 		Events:      w.Events,
 		SecretEnc:   w.SecretEnc,
 		Enabled:     w.Enabled,
+		Format:      w.Format,
+		ChatID:      w.ChatID,
 		LastStatus:  w.LastStatus,
 		LastAttempt: nullTime(w.LastAttempt),
 		Failures:    w.Failures,
@@ -209,6 +325,8 @@ func (db *DB) CreateWebhook(ctx context.Context, in WebhookInput) (Webhook, erro
 		Events:    in.Events,
 		SecretEnc: in.SecretEnc,
 		Enabled:   in.Enabled,
+		Format:    WebhookFormatOrGeneric(in.Format),
+		ChatID:    in.ChatID,
 	})
 	db.observe(queryCreateWebhook, start, queryResult(wrapUniqueViolation(err)))
 	if err != nil {
@@ -262,6 +380,8 @@ func (db *DB) UpdateWebhook(ctx context.Context, id string, in WebhookInput) (We
 		Events:    in.Events,
 		SecretEnc: in.SecretEnc,
 		Enabled:   in.Enabled,
+		Format:    WebhookFormatOrGeneric(in.Format),
+		ChatID:    in.ChatID,
 	})
 	db.observe(queryUpdateWebhook, start, queryResult(wrapUniqueViolation(wrapNoRows(err))))
 	if err != nil {

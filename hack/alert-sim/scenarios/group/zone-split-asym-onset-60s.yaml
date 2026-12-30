@@ -1,0 +1,53 @@
+# A zone split whose two directions start a minute apart (a staged stateful ACL) at a 60 s scrape.
+name: zone-split-asym-onset-60s
+description: >-
+  Spec 3.4: where the cross-zone picture explains the event, ZonePartition wins and ClusterNetworkDown
+  is not raised. At a 60 s scrape the zone-b -> zone-a direction lands a scrape after the other, so the
+  zone record forms up to two evaluations after the cluster record: ZonePartition only.
+source: alerting design 3.0, sections 2.1 and 3.4; T4.3d review circle 1, Minor 11
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: loss, src: n1, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n8, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n8, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n8, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n8, pct: 100, for: 20m}
+  - {at: 60, event: loss, src: n5, dst: n1, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n5, dst: n2, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n5, dst: n3, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n5, dst: n4, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n6, dst: n1, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n6, dst: n2, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n6, dst: n3, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n6, dst: n4, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n7, dst: n1, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n7, dst: n2, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n7, dst: n3, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n7, dst: n4, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n8, dst: n1, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n8, dst: n2, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n8, dst: n3, pct: 100, for: 1140s}
+  - {at: 60, event: loss, src: n8, dst: n4, pct: 100, for: 1140s}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 9m], to: [19m, 26m]}
+profiles:
+  # The e2e stand's vmalert at 60s (T5.2b): its group phases and node graces. The simulator runs 45 to 70s ahead
+  # of the stand here (triage row 20, F11): the pins are the simulator's.
+  # vmalert ends with Prometheus at 60s since group-nu: a zone's tail lets go once the node record reads 0 (GNM).
+  "stand-60s":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 19s, kconmon-verdicts: 3s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 6m, to: 23m, engine: prometheus, row: T14}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 7m30s, to: 23m, engine: vmalert, row: T14}

@@ -2,25 +2,32 @@
 
 Direction, not dates. [RELEASE_NOTES.md](RELEASE_NOTES.md) has what has shipped.
 
-## 2.6.0
+## 3.1
 
 - A Service plane: probe peers through a ClusterIP and kube-proxy, not only pod to pod.
-- A CoreDNS plane: resolution from every node as a first-class plane.
-- Webhook formats for Slack, Telegram and Alertmanager.
+- A CoreDNS plane: resolution from every node as a first-class plane, with the DNS response code
+  in the results.
+- Kubernetes Events and a NodeCondition on the Node for the node verdicts, so `kubectl describe node`
+  shows what kconmon-ng sees.
+- Alertmanager silences created from maintenance windows, so a window also quiets alerts that do
+  not go through console webhooks.
+- A delivery log for console webhooks.
+- Console: a path MTU alert template in the rule builder (the chart's rules cover it today), and a
+  growing incident handed from a node alert to `NodesUnreachable` without a resolve and a second
+  page.
+- Security: console sessions in the Redis-compatible store, more entropy in the external-agent
+  gateway token, a private-address filter.
+- Scale: backoff for peers that stay lost, and FULL_SYNC deltas instead of full peer lists.
+- SLOs computed from the probe results.
 
-## 3.0.0
+## 4.0
 
 - One console for several clusters.
 
 ## Later
 
-- A path MTU alert template in the console's rule builder; the chart's rules cover it today.
-- Alertmanager silences created from maintenance windows, so a window also quiets alerts that do
-  not go through console webhooks.
 - DCO sign-off on every commit and a move to a dedicated GitHub organisation, once the project is
   accepted into the CNCF Sandbox.
-- An absence-based rule for a node that stops altogether: today it leaves the mesh and pages as
-  `KconmonAgentsMissing`, not as `NodeUnreachable`.
 
 ## Not planned
 
@@ -31,5 +38,5 @@ Direction, not dates. [RELEASE_NOTES.md](RELEASE_NOTES.md) has what has shipped.
   scrapes. `topology.mode: sparse` and `agent.metrics.detail` cut series at the source.
 - Aggregating results in the controller: results never pass through it, and routing them there
   would make the leader a throughput bottleneck.
-- Zone loss from averaged per-pair ratios: an average of ratios misweights pairs, so the zone rules
+- Zone loss from averaged per-pair ratios: an average of ratios misweights pairs, so the loss rules
   use packet counters.

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InvestigateLink, RelatedIncidents } from "@/components/investigate-entry";
 import { RecentChanges } from "@/components/recent-changes";
@@ -187,7 +187,10 @@ describe("the user menu in Russian", () => {
     fireEvent.click(screen.getByRole("button", { name: userMenuDict.ru["signOut"] }));
 
     expect(await screen.findByRole("button", { name: userMenuDict.ru["signOut.pending"] })).toBeInTheDocument();
-    release();
+    await act(async () => {
+      release();
+      await held;
+    });
   });
 
   it("keeps the English menu byte-for-byte with the provider mounted", () => {

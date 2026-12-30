@@ -32,6 +32,17 @@ func consoleBaseURL(t *testing.T) string {
 	return strings.TrimSuffix(url, "/")
 }
 
+// consoleMetricsURL returns KCONMON_CONSOLE_METRICS_URL, a forward to the console's metrics port:
+// /metrics is not served on the API port.
+func consoleMetricsURL(t *testing.T) string {
+	t.Helper()
+	url := os.Getenv("KCONMON_CONSOLE_METRICS_URL")
+	if url == "" {
+		t.Skip("KCONMON_CONSOLE_METRICS_URL not set")
+	}
+	return strings.TrimSuffix(url, "/")
+}
+
 // agentBaseURL returns KCONMON_AGENT_URL -- ONE agent Pod's own HTTP port; same no-default rule as
 // consoleBaseURL, and for a sharper reason.
 func agentBaseURL(t *testing.T) string {
@@ -297,7 +308,7 @@ func TestConsoleReadyz(t *testing.T) {
 }
 
 func TestConsoleMetrics(t *testing.T) {
-	base := consoleBaseURL(t)
+	base := consoleMetricsURL(t)
 	status, _, data := mustRequest(t, http.MethodGet, base+"/metrics", nil)
 	if status != http.StatusOK {
 		t.Errorf("expected /metrics 200, got %d", status)
@@ -305,6 +316,13 @@ func TestConsoleMetrics(t *testing.T) {
 
 	if !strings.Contains(string(data), "kconmon_ng_console_") {
 		t.Errorf("expected /metrics to contain kconmon_ng_console_ series")
+	}
+	// The API port is the one an Ingress publishes; the exposition is not on it.
+	if api := os.Getenv("KCONMON_CONSOLE_URL"); api != "" {
+		_, _, body := mustRequest(t, http.MethodGet, strings.TrimSuffix(api, "/")+"/metrics", nil)
+		if strings.Contains(string(body), "kconmon_ng_console_") {
+			t.Errorf("the API port served /metrics")
+		}
 	}
 
 	// Proof the store was actually exercised, not merely compiled in.
@@ -2106,9 +2124,9 @@ func assertNoSecretServed(t *testing.T, what string, body []byte) {
 }
 
 // webhookDeliveryCount reads one result-label sample off the console's own delivery counter.
-func webhookDeliveryCount(t *testing.T, base, result string) float64 {
+func webhookDeliveryCount(t *testing.T, result string) float64 {
 	t.Helper()
-	status, _, data, err := request(t, http.MethodGet, base+"/metrics", nil)
+	status, _, data, err := request(t, http.MethodGet, consoleMetricsURL(t)+"/metrics", nil)
 	if err != nil {
 		t.Logf("console metrics request failed (counted as 0): %v", err)
 		return 0
@@ -2205,7 +2223,7 @@ func TestConsoleWebhookDelivery(t *testing.T) {
 	}
 
 	// --- The lifecycle path. ---
-	filteredBefore := webhookDeliveryCount(t, base, "filtered")
+	filteredBefore := webhookDeliveryCount(t, "filtered")
 
 	incidentBody := map[string]any{
 		"title":  uniqueName("e2e-webhook-incident"),
@@ -2230,7 +2248,7 @@ func TestConsoleWebhookDelivery(t *testing.T) {
 	pollUntil(t, 30*time.Second, time.Second,
 		"webhook_deliveries_total{result=\"filtered\"} to advance (incident.created reaching the dispatcher's filter)",
 		func() bool {
-			return webhookDeliveryCount(t, base, "filtered") >= filteredBefore+1
+			return webhookDeliveryCount(t, "filtered") >= filteredBefore+1
 		})
 
 	// Reported, never asserted: waiting it out would add five and a half minutes to every e2e run to
@@ -2265,8 +2283,9 @@ func TestConsoleWebhookDelivery(t *testing.T) {
 		if !row.HasSecret {
 			t.Errorf("expected hasSecret=true for endpoint %s in the listing, got false", row.ID)
 		}
-		if row.URL != unroutableWebhookURL {
-			t.Errorf("expected endpoint %s to carry the url it was created with, got %q", row.ID, row.URL)
+		// Host only: a path or query can be the credential.
+		if row.URL != "http://203.0.113.9:9/…" {
+			t.Errorf("expected endpoint %s to show the host of the url it was created with, got %q", row.ID, row.URL)
 		}
 	}
 	if seen != 2 {

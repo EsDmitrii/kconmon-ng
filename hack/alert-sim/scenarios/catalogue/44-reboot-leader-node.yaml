@@ -1,0 +1,13 @@
+# A graceful 3-minute reboot of the node running the controller leader.
+name: 44-reboot-leader-node
+description: >-
+  Spec 4.1 #44. The lease moves to the standby, the agent's Deregister is acknowledged first, and
+  the node is departed for the reboot: nothing pages.
+source: alerting design 3.0, section 4.1, entry 44
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: reboot, node: n1, for: 3m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

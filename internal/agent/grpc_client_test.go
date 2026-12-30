@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // countingListener counts accepted connections so a test can tell a redial from a retry on the
@@ -165,5 +168,229 @@ func TestIsStandbyRefusal(t *testing.T) {
 		if got := isStandbyRefusal(tc.err); got != tc.want {
 			t.Errorf("isStandbyRefusal(%v) = %v, want %v", tc.err, got, tc.want)
 		}
+	}
+}
+
+// recordingRegistry keeps what the agent sent on Register and Deregister.
+type recordingRegistry struct {
+	pb.UnimplementedAgentRegistryServer
+	mu         sync.Mutex
+	register   []*pb.RegisterRequest
+	deregister []*pb.DeregisterRequest
+}
+
+func (s *recordingRegistry) Register(_ context.Context, req *pb.RegisterRequest) (*pb.RegisterResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.register = append(s.register, req)
+	return &pb.RegisterResponse{AgentId: req.GetAgent().GetId(), Agent: req.GetAgent()}, nil
+}
+
+func (s *recordingRegistry) Deregister(_ context.Context, req *pb.DeregisterRequest) (*emptypb.Empty, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deregister = append(s.deregister, req)
+	return &emptypb.Empty{}, nil
+}
+
+// The controller tells a pod that left with Deregister from one that went silent by its UID, so the
+// UID has to travel on both calls, and as nothing at all from an external agent.
+func TestRegisterAndDeregisterCarryThePodUID(t *testing.T) {
+	for _, tc := range []struct{ name, uid string }{
+		{"in-cluster", "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55"},
+		{"external", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+
+			var lc net.ListenConfig
+			lis, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatalf("listen: %v", err)
+			}
+			rec := &recordingRegistry{}
+			gs := grpc.NewServer()
+			pb.RegisterAgentRegistryServer(gs, rec)
+			go func() { _ = gs.Serve(lis) }()
+			t.Cleanup(gs.Stop)
+
+			client, err := NewGRPCClient(lis.Addr().String(), ClientSecurity{})
+			if err != nil {
+				t.Fatalf("NewGRPCClient: %v", err)
+			}
+			t.Cleanup(func() { _ = client.Close() })
+
+			info := model.AgentInfo{ID: "worker-3-agent", NodeName: "worker-3", PodIP: "10.42.0.17", PodUID: tc.uid}
+			if _, _, err = client.Register(ctx, info, checker.PeerPorts{}); err != nil {
+				t.Fatalf("Register: %v", err)
+			}
+			if err = client.Deregister(ctx); err != nil {
+				t.Fatalf("Deregister: %v", err)
+			}
+
+			rec.mu.Lock()
+			defer rec.mu.Unlock()
+			if len(rec.register) != 1 || len(rec.deregister) != 1 {
+				t.Fatalf("server saw %d Register and %d Deregister calls, want 1 and 1",
+					len(rec.register), len(rec.deregister))
+			}
+			if got := rec.register[0].GetAgent().GetPodUid(); got != tc.uid {
+				t.Errorf("Register carried pod_uid %q, want %q", got, tc.uid)
+			}
+			if got := rec.deregister[0]; got.GetPodUid() != tc.uid || got.GetAgentId() != info.ID {
+				t.Errorf("Deregister carried agent_id %q pod_uid %q, want %q and %q",
+					got.GetAgentId(), got.GetPodUid(), info.ID, tc.uid)
+			}
+		})
+	}
+}
+
+// scriptedDeregisterRegistry accepts registrations and answers Deregister from script, then with
+// its last entry; it keeps every Deregister request.
+type scriptedDeregisterRegistry struct {
+	recordingRegistry
+	script []error
+}
+
+func (s *scriptedDeregisterRegistry) Deregister(ctx context.Context, req *pb.DeregisterRequest) (*emptypb.Empty, error) {
+	s.mu.Lock()
+	n := len(s.deregister)
+	s.deregister = append(s.deregister, req)
+	err := s.script[min(n, len(s.script)-1)]
+	s.mu.Unlock()
+	if errors.Is(err, errHang) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
+}
+
+// errHang in a script makes that call answer nothing until the caller gives up, like a replica on a
+// frozen node.
+var errHang = errors.New("hang")
+
+func (s *scriptedDeregisterRegistry) deregisterCalls() []*pb.DeregisterRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.deregister)
+}
+
+// startScriptedController serves srv on a counting loopback listener and returns a client that has
+// registered as an in-cluster pod.
+func startScriptedController(t *testing.T, srv pb.AgentRegistryServer) (*GRPCClient, *countingListener, model.AgentInfo) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var lc net.ListenConfig
+	base, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	lis := &countingListener{Listener: base}
+	gs := grpc.NewServer()
+	pb.RegisterAgentRegistryServer(gs, srv)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+
+	client, err := NewGRPCClient(base.Addr().String(), ClientSecurity{})
+	if err != nil {
+		t.Fatalf("NewGRPCClient: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	info := model.AgentInfo{ID: "worker-3-agent", NodeName: "worker-3", PodIP: "10.42.0.17",
+		PodUID: "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55"}
+	if _, _, err = client.Register(ctx, info, checker.PeerPorts{}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	return client, lis, info
+}
+
+// The departure is recorded against the pod UID, so a retry that lost it would be an ACK for
+// nothing: every call carries it, the ones after a redial included.
+func TestDeregisterRetriesCarryThePodUID(t *testing.T) {
+	captureLogs(t)
+	srv := &scriptedDeregisterRegistry{script: []error{
+		grpcstatus.Error(codes.Unavailable, "not the leader"),
+		grpcstatus.Error(codes.NotFound, "agent not registered"),
+		nil,
+	}}
+	client, _, info := startScriptedController(t, srv)
+
+	(&Agent{}).gracefulDeregister(client, time.Now().Add(10*time.Second))
+
+	calls := srv.deregisterCalls()
+	if len(calls) != 3 {
+		t.Fatalf("server saw %d Deregister calls for two failures and an ACK, want 3", len(calls))
+	}
+	for i, req := range calls {
+		if req.GetPodUid() != info.PodUID || req.GetAgentId() != info.ID {
+			t.Errorf("Deregister call %d carried agent_id %q pod_uid %q, want %q and %q",
+				i+1, req.GetAgentId(), req.GetPodUid(), info.ID, info.PodUID)
+		}
+	}
+}
+
+// A standby refuses leader-only RPCs; only a new connection through the Service can reach the
+// leader, so the retry after "not the leader" goes out on a fresh transport.
+func TestDeregisterRedialsAwayFromAStandby(t *testing.T) {
+	captureLogs(t)
+	srv := &scriptedDeregisterRegistry{script: []error{grpcstatus.Error(codes.Unavailable, "not the leader"), nil}}
+	client, lis, _ := startScriptedController(t, srv)
+	before := lis.accepted.Load()
+
+	(&Agent{}).gracefulDeregister(client, time.Now().Add(10*time.Second))
+
+	if n := len(srv.deregisterCalls()); n != 2 {
+		t.Fatalf("server saw %d Deregister calls, want the refusal and the ACK", n)
+	}
+	if got := lis.accepted.Load(); got <= before {
+		t.Errorf("server accepted %d connections, %d before the refusal: the retry stayed on the "+
+			"connection the standby refused", got, before)
+	}
+}
+
+// InvalidArgument from the server ends the loop after one call, without a redial.
+func TestDeregisterIsNotRetriedAfterInvalidArgument(t *testing.T) {
+	captureLogs(t)
+	srv := &scriptedDeregisterRegistry{script: []error{grpcstatus.Error(codes.InvalidArgument, "deregister: agent id is empty")}}
+	client, lis, _ := startScriptedController(t, srv)
+	before := lis.accepted.Load()
+
+	(&Agent{}).gracefulDeregister(client, time.Now().Add(10*time.Second))
+
+	if n := len(srv.deregisterCalls()); n != 1 {
+		t.Errorf("server saw %d Deregister calls after InvalidArgument, want 1", n)
+	}
+	if got := lis.accepted.Load(); got != before {
+		t.Errorf("server accepted %d connections, %d before: InvalidArgument must not redial", got, before)
+	}
+}
+
+// A replica that hangs instead of refusing would hold the connection until keepalive gives up on it;
+// the call's own timeout moves the retry to a fresh connection, and the ACK comes well inside the
+// budget.
+func TestDeregisterRedialsAwayFromAHungReplica(t *testing.T) {
+	logs := captureLogs(t)
+	srv := &scriptedDeregisterRegistry{script: []error{errHang, nil}}
+	client, lis, _ := startScriptedController(t, srv)
+	before := lis.accepted.Load()
+	a := &Agent{deregisterCallLimit: 200 * time.Millisecond}
+
+	start := time.Now()
+	a.gracefulDeregister(client, start.Add(5*time.Second))
+	took := time.Since(start)
+
+	if n := len(srv.deregisterCalls()); n != 2 {
+		t.Fatalf("server saw %d Deregister calls, want the hung one and the ACK", n)
+	}
+	if got := lis.accepted.Load(); got <= before {
+		t.Errorf("server accepted %d connections, %d before the hang: the retry stayed on the hung one", got, before)
+	}
+	if took > 2*time.Second || !strings.Contains(logs.String(), "attempts=2") {
+		t.Errorf("ACK after %v; logs:\n%s", took, logs.String())
 	}
 }

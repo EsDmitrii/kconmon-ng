@@ -117,7 +117,7 @@ The double mirrors the real UPDATE: the counter is derived from the ROW, never f
 caller computed. It used to take the count as an argument, which is what let the dispatcher's
 enqueue-time snapshot look correct in tests while overlapping deliveries lost updates in production.
 */
-func (f *fakeStore) UpdateWebhookDelivery(_ context.Context, id, lastStatus string, _ time.Time, reset bool) error {
+func (f *fakeStore) UpdateWebhookDelivery(_ context.Context, id, lastStatus string, at time.Time, reset bool) error {
 	f.mu.Lock()
 	if f.updateErr == nil {
 		if reset {
@@ -126,6 +126,10 @@ func (f *fakeStore) UpdateWebhookDelivery(_ context.Context, id, lastStatus stri
 			f.failures[id]++
 		}
 		f.updates = append(f.updates, delivery{id: id, lastStatus: lastStatus, failures: f.failures[id]})
+		if h, ok := f.hooks[id]; ok {
+			h.Failures, h.LastStatus, h.LastAttempt = f.failures[id], lastStatus, &at
+			f.hooks[id] = h
+		}
 	}
 	err := f.updateErr
 	f.mu.Unlock()
@@ -207,10 +211,10 @@ func (r *recordingSleeper) recorded() []time.Duration {
 
 // newTestDispatcher builds a dispatcher with a fresh registry and a recording
 // sleeper, and closes it when the test ends.
-func newTestDispatcher(t *testing.T, st Store) (*Dispatcher, *metrics.Metrics, *recordingSleeper) {
+func newTestDispatcher(t *testing.T, st Store, opts ...Option) (*Dispatcher, *metrics.Metrics, *recordingSleeper) {
 	t.Helper()
 	m := metrics.New("kconmon_ng", prometheus.NewRegistry())
-	d, err := New(testKey, st, m)
+	d, err := New(testKey, st, m, opts...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -1219,15 +1223,14 @@ func (l *lockedBuffer) String() string {
 
 // --- shutdown ---------------------------------------------------------------
 
-// Close abandons a delivery parked on its retry rung and records the honest
-// failure -- the at-most-once-ish contract, made visible on the endpoint row
-// rather than left to the operator to infer from silence.
-func TestCloseAbandonsPendingRetriesAndRecordsTheFailure(t *testing.T) {
+// Close abandons a delivery parked on its retry rung: counted as failed, the endpoint's row left as
+// it was. The ladder did not end, so the row learns nothing about how the endpoint answers.
+func TestCloseAbandonsPendingRetriesAndLeavesTheRow(t *testing.T) {
 	rec := newReceiver(t, http.StatusServiceUnavailable)
 	st := newFakeStore()
 	d, m, sl := newTestDispatcher(t, st)
 	sl.block = make(chan struct{}) // hold the delivery inside its first retry wait
-	st.add(t, d, rec.srv.URL, []string{store.WebhookEventIncidentCreated}, true, 1)
+	id := st.add(t, d, rec.srv.URL, []string{store.WebhookEventIncidentCreated}, true, 1)
 
 	d.Notify(context.Background(), store.WebhookEventIncidentCreated, testIncident())
 
@@ -1250,15 +1253,45 @@ func TestCloseAbandonsPendingRetriesAndRecordsTheFailure(t *testing.T) {
 		t.Fatal("Close did not return -- the retry wait was not interrupted")
 	}
 
-	got := st.waitOutcomes(t, 1)
-	if got[0].lastStatus != "failed: HTTP 503" || got[0].failures != 2 {
-		t.Errorf("outcome = %+v, want the interrupted delivery recorded as failed", got[0])
+	if got := st.outcomes(); len(got) != 0 {
+		t.Errorf("outcomes = %+v, want none: an abandoned ladder is not a final failure", got)
+	}
+	if h, _ := st.GetWebhook(context.Background(), id); h.Failures != 1 || h.LastAttempt != nil {
+		t.Errorf("row = failures %d, last attempt %v, want 1 and none: left as it was", h.Failures, h.LastAttempt)
 	}
 	if n := len(rec.received()); n != 1 {
 		t.Errorf("receiver saw %d attempts, want 1 -- the remaining rungs are lost by design", n)
 	}
 	if n := deliveryCount(t, m, resultFailed); n != 1 {
 		t.Errorf("WebhookDeliveries(failed) = %v, want 1", n)
+	}
+}
+
+// A console rollout while a healthy endpoint waits for its retry after one 503: the next pod reads
+// the row, and the endpoint is not failing there.
+func TestRolloutMidLadderLeavesAHealthyEndpointNotFailing(t *testing.T) {
+	rec := newReceiver(t, http.StatusServiceUnavailable, http.StatusOK)
+	st := newFakeStore()
+	d, _, sl := newTestDispatcher(t, st)
+	sl.block = make(chan struct{})
+	id := st.add(t, d, rec.srv.URL, []string{store.WebhookEventIncidentCreated}, true, 0)
+
+	d.Notify(context.Background(), store.WebhookEventIncidentCreated, testIncident())
+	deadline := time.After(5 * time.Second)
+	for len(rec.received()) == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("the first attempt never happened")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	d.Close()
+
+	next, m2, _ := newTestDispatcher(t, st)
+	next.refreshState(context.Background())
+	if got := testutil.ToFloat64(m2.WebhookEndpointFailing.WithLabelValues(id)); got != 0 {
+		t.Errorf("failing{%s} = %v on the next pod after a rollout cut its retry, want 0", id, got)
 	}
 }
 

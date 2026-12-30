@@ -1,0 +1,19 @@
+# n5's uplink is cut for 20 minutes; the nodes talk over a private network.
+name: uplink-cut
+description: >-
+  uplink-trace card A7: n5's port to the gateway drops everything for 20m (`pairs: false`): the gateway
+  reads 100%, past gatewaySilent, so the anchors' arm pages. NodeUplinkDegraded{n5} once. In the pod
+  network the walk hears nothing meanwhile and the agent keeps the gateway it had.
+source: uplink-trace card A.3 (A7)
+model: "3.0"
+row: [UT6b]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 100, pairs: false, for: 20m}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 12m], to: [21m, 23m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 14m], to: [22m, 26m]}

@@ -1,0 +1,19 @@
+# Reviewer probe (p28-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): 60s prometheus: KconmonAgentsMissing 2 episodes, want 1 [node=n3]
+# 17m..18m30s 22m..1h10m30s; 60s vmalert: KconmonAgentsMissing 2 episodes, want 1 [node=n3] 18m30s..20m
+# 23m30s..1h12m
+name: rv-p28-scen-src-phase
+description: crashloop whose first 10s back-off a 60s scrape catches (at 25s), 210s runs
+source: 'harvested from persist/probes/p28-review/c1/work/scen-src-phase.yaml (was: p28 review circle 1 probe)'
+model: '3.0'
+cluster: {nodes: 7, duration: 75m}
+timeline:
+- {at: 25s, event: agent_crashloop, node: n3, for: 60m, run: 210s}
+expect:
+- alert: KconmonAgentsMissing
+  labels: {node: n3, scope: agent, severity: warning}
+  from: [5m, 30m]
+  to: [62m, 75m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}

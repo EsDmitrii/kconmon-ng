@@ -1,0 +1,55 @@
+# TCP alone between n3 and n6 loses about three packets in four for 15 minutes; pings and UDP pass.
+name: tcf-hover
+description: >-
+  TCPChecksFailing hysteresis: the pair's TCP failure share hovers around the tcpOnlyShare bar, so the
+  verdict dips for minutes at a time; once the verdict has been up a fifth of the last 10m, the alert
+  holds while more than half the bar fails over the slow window with pings answering, one page per
+  direction. At 50% packet loss the share stays under the bar and the verdict hardly rises: nothing.
+source: alerting design 3.0, section 2.4 (hysteresis)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, pct: 76, pair: [n3, n6], protocols: [tcp], for: 15m, seed: 2}
+expect:
+  - {alert: TCPChecksFailing, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 9m], to: [14m, 17m]}
+profiles:
+  "50":
+    timeline:
+      - {at: 0, event: loss, pct: 50, pair: [n3, n6], protocols: [tcp], for: 15m, seed: 2}
+    expect_silent: true
+  "72":
+    timeline:
+      - {at: 0, event: loss, pct: 72, pair: [n3, n6], protocols: [tcp], for: 15m, seed: 2}
+  "80":
+    timeline:
+      - {at: 0, event: loss, pct: 80, pair: [n3, n6], protocols: [tcp], for: 15m, seed: 3}
+  "76s5":
+    timeline:
+      - {at: 0, event: loss, pct: 76, pair: [n3, n6], protocols: [tcp], for: 15m, seed: 5}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [4m, 10m], to: [16m, 22m]}
+  # Card pair-identity O13: the two directions hover out of phase; the pair pages once.
+  "out-of-phase":
+    timeline:
+      - {at: 0, event: loss, pct: 76, src: n3, dst: n6, protocols: [tcp], for: 15m, seed: 2}
+      - {at: 0, event: loss, pct: 76, src: n6, dst: n3, protocols: [tcp], for: 15m, seed: 5}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 9m], to: [14m, 17m]}
+  # Bursts of total TCP loss, 40s in every 100s: the share over the 2m hold window never falls to a
+  # quarter, over a bare 1m fast window it does between bursts, and the page would split.
+  "bursts":
+    timeline:
+      - {at: 0, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 1m40s, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 3m20s, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 5m, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 6m40s, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 8m20s, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 10m, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 11m40s, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 13m20s, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+      - {at: 15m, event: loss, pct: 100, pair: [n3, n6], protocols: [tcp], for: 40s, seed: 5}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 12m], to: [16m, 20m]}

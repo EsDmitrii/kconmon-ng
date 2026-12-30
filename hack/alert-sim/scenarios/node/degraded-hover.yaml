@@ -1,0 +1,58 @@
+# n5 loses 2.2% each way for 40 minutes: its pairs hover where the 2% floor and the fast-window steps meet.
+name: degraded-hover
+description: >-
+  A loss that hovers at lossFloor: the pairs' 15m medians sit near 2% and cross it back and forth. The node
+  record's entry band (degraded card, Amendment 2) takes a node in at 1.2x the pair bar and keeps it down to
+  0.8x and 0.4 of its pairs, so a steady loss under 1.2x the floor pages nothing in either engine, and a loss
+  that drops from 2x to 0.9x after the page keeps that one page until the 15m median falls under 0.8x. At 15s
+  a pair's fast loss is lost probes out of 90 a minute, so the bars land on half-probe steps: 1.5x is at the
+  entry bar and is not asserted (none or one per engine), 2x enters a few minutes later than on a 1.0x bar.
+source: alerting design 3.0, section 2.4 (hysteresis); degraded card H1, H2
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 2.2, seed: 11, for: 40m}
+# H1: 1.1x, under the entry bar: nothing in either engine (the head paged it in Prometheus only).
+expect_silent: true
+profiles:
+  # H1, the O13 sweep (x floor)
+  0p5:
+    timeline: [{at: 0, event: loss, node: n5, pct: 1.0, seed: 11, for: 40m}]
+  0p8:
+    timeline: [{at: 0, event: loss, node: n5, pct: 1.6, seed: 11, for: 40m}]
+  # the noise under the floor of the second box: Prometheus paged twice on the head
+  0p9:
+    timeline: [{at: 0, event: loss, node: n5, pct: 1.8, seed: 11, for: 40m}]
+  0p9-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: [{at: 0, event: loss, node: n5, pct: 1.8, seed: 11, for: 40m}]
+  1p0:
+    timeline: [{at: 0, event: loss, node: n5, pct: 2.0, seed: 11, for: 40m}]
+  1p1-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+  1p2:
+    timeline: [{at: 0, event: loss, node: n5, pct: 2.4, seed: 11, for: 40m}]
+  # 2x, 4x: the End is the node record's member keep (DG5), the mean loss over 6m past the floor.
+  "2x":
+    timeline: [{at: 0, event: loss, node: n5, pct: 4.0, seed: 11, for: 40m}]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 16m], to: [42m, 44m]}
+  "4x":
+    cluster: {duration: 50m}
+    timeline: [{at: 0, event: loss, node: n5, pct: 8.0, seed: 11, for: 40m}]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 12m30s], to: [44m, 46m]}
+  # H2: 2x until after the page, 0.9x for 10m (over the stay bar), 0.5x for 10m (under it, over "now"),
+  # then nothing: one page, ending about half a median window after the step under 0.8x.
+  h2:
+    timeline: &h2
+      - {at: 0, event: loss, node: n5, pct: 4.0, seed: 11, for: 13m}
+      - {at: 13m, event: loss, node: n5, pct: 1.8, seed: 12, for: 10m}
+      - {at: 23m, event: loss, node: n5, pct: 1.0, seed: 13, for: 10m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 16m], to: [27m, 31m]}
+  h2-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: *h2
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 16m], to: [26m, 33m]}

@@ -1,0 +1,17 @@
+# A node hangs for 25 minutes; twelve minutes in, Prometheus restarts and has no samples for a minute.
+name: prometheus-restart-during-hang
+description: >-
+  Spec 2.2: a Prometheus restart is planned work. NodeLost holds on the controller's last word.
+source: alerting design 3.0, sections 2.2 and 2.4
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+  - {at: 12m, event: prometheus_down, for: 1m}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [25m, 28m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [25m, 29m]}

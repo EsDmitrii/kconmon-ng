@@ -1,0 +1,212 @@
+# Battery of P24 (card target, part II: triage row 65, a re-card of P24). Cells are the card's behaviour
+# table, part II: the 19 reviewer probes of P24 (harvested as target/rv-p24-*), the hover sweep and the gap
+# rows. The operators perturb H4's steady mid share; the mutants are the card's section 8 for part II. The
+# card names no reader family outside target: the new record is read by the two DNS alerts only.
+family: target
+card: cards/target.md
+cells:
+  # H1 (guard): a stray failed lookup after an outage; gap9m is O1 after recovery
+  - target/rv-p24-q1-stray-after-cluster.yaml
+  - target/rv-p24-q2-stray-after-node.yaml
+  # H2
+  - target/rv-p24-q0-residual.yaml
+  # H3 (guard): short outages do not add up; H13 (guard): external ends; e1's dns-2m10s, dns-2m30s are H3
+  - target/rv-p24-q5-two-blips.yaml
+  - target/rv-p24-e1-short-outage-resolve.yaml
+  - catalogue/30-coredns-blip-60s.yaml
+  - target/dns-coredns-rollout.yaml
+  # H4
+  - target/rv-p24-q3-mid-rate.yaml
+  # H5
+  - target/rv-p24-s2-half-and-sweep.yaml
+  - target/rv-p24-s3-boundary-sweep.yaml
+  # H6
+  - target/dns-hover-at-threshold.yaml
+  # H7 (O13; x2-warmup is O10)
+  - target/dns-hover-sweep.yaml
+  # H8
+  - target/rv-p24-t2-step-down.yaml
+  # H9
+  - target/rv-p24-s1-outage-then-sparse.yaml
+  - target/rv-p24-t1-outage-tail-nodes.yaml
+  - target/rv-p24-t3-outage-tail-late.yaml
+  # H10
+  - target/rv-p24-t6-cluster-mid-60s.yaml
+  # H11, H12 (t4@four, t5@60s-four)
+  - target/rv-p24-t4-cluster-sparse.yaml
+  - target/rv-p24-t5-cluster-sparse-low.yaml
+  # U1
+  - group/zone-45pct-spike.yaml
+  - target/rv-p24-z1-zone-spike-early.yaml
+  # U2
+  - target/rv-p24-z3-cluster-dns-zone-spike.yaml
+  # X2
+  - target/dns-gap.yaml
+  # X3
+  - target/external-gap.yaml
+  # C1
+  - target/dns-nodes-recover-one-by-one.yaml
+  - target/dns-recover-per-minute.yaml
+  - target/dns-fourth-node-hovers.yaml
+  - target/dns-new-nodes-fail.yaml
+  - target/dns-cluster-alert-off.yaml
+  - target/dns-node-resolver-variants.yaml
+  - catalogue/30-coredns-down.yaml
+  - catalogue/30-node-resolver.yaml
+  - catalogue/31-external-down-all.yaml
+  - catalogue/31-external-down-one.yaml
+  - target/external-blip-one-source.yaml
+  - target/external-sparse-one-failure.yaml
+  - target/external-two-sources.yaml
+  - target/external-under-node-network-down.yaml
+  # C2
+  - target/dns-blip-then-sparse.yaml
+base:
+  - spec: target/rv-p24-q3-mid-rate.yaml
+    subject: n5
+    anchors: {pending: 1m, firing: 10m, tail: 28m, after: 37m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  - id: dns-pre-window-failure
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'max_over_time(%s) > min_over_time(%s) or count_over_time(%s) < 2'
+    new: 'max_over_time(%s) >= min_over_time(%s) or count_over_time(%s) < 2'
+    cell: target/rv-p24-q5-two-blips.yaml@60s-three25s
+  - id: dns-one-sample-recovery
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'max_over_time(%s) > min_over_time(%s) or count_over_time(%s) < 2'
+    new: 'max_over_time(%s) > min_over_time(%s) or count_over_time(%s) < 1'
+    cell: target/dns-gap.yaml@60s
+  # card: sparse counts burst intervals (burst exclusion)
+  - id: sparse-bursts
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $sparse := printf "(%s unless (%s or %s or %s))" $f.f1 $f.b0 $f.b1 $f.b2 -}}'
+    new: '{{- $sparse := printf "(%s unless (%s or %s or %s) > 1e9)" $f.f1 $f.b0 $f.b1 $f.b2 -}}'
+    cell: target/rv-p24-q5-two-blips.yaml@node
+  # card: sparse counts the neighbours of a burst (edges)
+  - id: sparse-edges
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $sparse := printf "(%s unless (%s or %s or %s))" $f.f1 $f.b0 $f.b1 $f.b2 -}}'
+    new: '{{- $sparse := printf "(%s unless (%s or %s or %s))" $f.f1 $f.b1 $f.b1 $f.b1 -}}'
+    cell: target/rv-p24-q5-two-blips.yaml@60s-three110s
+  # card: start without the five-interval count (spread)
+  - id: start-five
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '[%s:%s]) >= 5 and count_over_time'
+    new: '[%s:%s]) >= 1 and count_over_time'
+    cell: target/rv-p24-q5-two-blips.yaml@60s-three25s
+  # card: start without a recent failure
+  - id: start-recent
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$sparse $l $step $sparse (include "kconmon-ng.rules.duration" (mul 2 $r)) $step'
+    new: '$sparse $l $step $sparse $l $step'
+    cell: target/rv-p24-q3-mid-rate.yaml@r40
+  # card: start on young data (coverage)
+  - id: start-young
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'and on (%s) count_over_time(%s[%s] offset %s)" $sparse'
+    new: 'and on (%s) count_over_time(%s[%s] offset 1s%.0s)" $sparse'
+    cell: target/dns-hover-sweep.yaml@young-sparse
+  # card: keep on any failure, not a mixed interval
+  - id: keep-any
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $mixed := printf "((%s > 0 and %s > 0) unless (%s or %s))"'
+    new: '{{- $mixed := printf "((%s > 0 and %s >= 0) unless (%s or %s))"'
+    cell: target/rv-p24-t2-step-down.yaml@then-breaks29s
+  # card: keep without the full-neighbour exclusion
+  - id: keep-full-neighbour
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $mixed := printf "((%s > 0 and %s > 0) unless (%s or %s))"'
+    new: '{{- $mixed := printf "((%s > 0 and %s > 0) unless (%s or %s) > 1e9)"'
+    cell: catalogue/30-node-resolver.yaml@60s
+  # card: keep reads sparse, not mixed
+  - id: keep-sparse
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'count_over_time(%s[5m:%s]) and on (%s) sum by (%s) (rate(%s{result=\"fail\"}[5m])) / sum by (%s) (rate(%s[5m])) > %v" $prev $by $mixed $step'
+    new: 'count_over_time(%s[5m:%s]) and on (%s) sum by (%s) (rate(%s{result=\"fail\"}[5m])) / sum by (%s) (rate(%s[5m])) > %v" $prev $by $sparse $step'
+    cell: target/rv-p24-t2-step-down.yaml@then-breaks29s
+  # card: K = the fast window
+  - id: keep-fast
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $keep := printf "%s and on (%s) count_over_time(%s[5m:%s]) and on'
+    new: '{{- $keep := printf "%s and on (%s) count_over_time(%s[1m:%s]) and on'
+    cell: target/dns-hover-at-threshold.yaml
+  # card: the alerts hold on the record alone, not the inline dense hold
+  - id: record-alone
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '({{ $held }} or {{ include (ternary "kconmon-ng.target.dnsState" "kconmon-ng.target.dnsNow" (gt (len .) 4)) (index . 0) }} == 2{{ if'
+    new: '({{ $held }} > 1e9 or {{ include (ternary "kconmon-ng.target.dnsState" "kconmon-ng.target.dnsNow" (gt (len .) 4)) (index . 0) }} == 2{{ if'
+    cell: catalogue/30-node-resolver.yaml
+  # card: the record's dense start under the node hold
+  - id: dense-short
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '(include "kconmon-ng.target.held" (list . "dns" (include "kconmon-ng.rules.duration" $hn)))'
+    new: '(include "kconmon-ng.target.held" (list . "dns" "2m"))'
+    cell: target/rv-p24-e1-short-outage-resolve.yaml@dns-80s-tail
+  # card: no gate
+  - id: no-gate
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '(ternary (include "kconmon-ng.target.gate" $root) "rollout" $dns)'
+    new: '(ternary "" "rollout" $dns)'
+    cell: target/rv-p24-t6-cluster-mid-60s.yaml
+  # card: the gate on any failed lookup within K, not half the threshold
+  - id: gate-any
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$share (divf (float64 $k.node.threshold) 2) $p'
+    new: '$share 0 $p'
+    cell: target/dns-blip-then-sparse.yaml@bg1
+  # card: the gate rendered without the cluster alert
+  - id: gate-render
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: "{{- if $k.cluster.enabled -}}\n{{- $p := .Values.config.metricsPrefix -}}"
+    new: "{{- if true -}}\n{{- $p := .Values.config.metricsPrefix -}}"
+    cell: target/dns-cluster-alert-off.yaml@sparse
+  # card: no carry
+  - id: no-carry
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'or {{ $keep }} or {{ $carry }})'
+    new: 'or {{ $keep }})'
+    cell: target/dns-gap.yaml
+  # card X3: the external hold not carried
+  - id: X3-no-carry
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $cond = printf "last_over_time((%s or 0 * %s)[%s:%s]) > 0" $cond'
+    new: '{{- $cond = printf "%s%.0s%.0s%.0s" $cond'
+    cell: target/external-gap.yaml
+  # card X2, X3: the cluster alerts' condition not carried through a gap
+  - id: cluster-no-carry
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $cond = printf "last_over_time((%s or 0 * group by (%s) (rate(%s[%s])))[%s:%s]) > 0" $cond $k.by'
+    new: '{{- $cond = printf "%s%.0s%.0s%.0s%.0s%.0s" $cond $k.by'
+    cell: target/dns-gap.yaml@cluster
+  # owner 11.12: the keep holds only above half the threshold (stepping ends in its 0.5x phase)
+  - id: keep-half
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '(rate(%s[5m])) > %v" $prev $by $mixed $step $by $by $m $by $m (divf (float64 $k.node.threshold) 2) -}}'
+    new: '(rate(%s[5m])) > %v" $prev $by $mixed $step $by $by $m $by $m 0 -}}'
+    cell: target/dns-hover-sweep.yaml@step
+  # round 3: a window without samples reads no share (X2/X3 in vmalert)
+  - id: ratio-gap
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '(printf "rate(%s) and %s" $w $seen)'
+    new: '(printf "rate(%s)" $w)'
+    cell: target/dns-gap.yaml@gap90s
+  # round 3: a gap that opens as the page winds down after recovery carries nothing
+  - id: carry-recovered
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '(irate(%s{result=\"fail\"}[%s])) == 0" $prev'
+    new: '(irate(%s{result=\"fail\"}[%s])) == -1" $prev'
+    cell: target/rv-p24-q1-stray-after-cluster.yaml@gap9m
+  # round 3, spec 2.1: the node alerts' latch outlasts the cluster's by the node evidence's lag
+  - id: node-latch-short
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- if $node }}{{ $latch = add $latch $t.fastMs $t.evaluationIntervalMs }}{{ end -}}'
+    new: '{{- if $node }}{{ end -}}'
+    cell: target/rv-p24-z3-cluster-dns-zone-spike.yaml
+  # round 3: the node alerts' latch counts the nodes the DNS record keeps, not the hold alone
+  - id: node-latch-hold
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '(ternary "kconmon-ng.target.failing" "kconmon-ng.target.held" $node)'
+    new: '(ternary "kconmon-ng.target.held" "kconmon-ng.target.held" $node)'
+    cell: target/rv-p24-t5-cluster-sparse-low.yaml

@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -1204,5 +1205,136 @@ func TestPeerListsCarryEveryAgentsEchoWhateverThePlan(t *testing.T) {
 		case <-time.After(3 * time.Second):
 			t.Fatalf("no %s", what)
 		}
+	}
+}
+
+/*
+A peer view the controller built carries its lost peers flagged in every list this server cuts from
+it (Register response, initial FULL_SYNC, broadcast), registered ones unflagged, and every echo
+endpoint the view names.
+*/
+func TestPeerListsCarryTheLostFlag(t *testing.T) {
+	srv, _ := newTestGRPCServer()
+	registerAgent(t, srv, "agent-a", "node-a", "10.0.0.1")
+	registerAgent(t, srv, "agent-b", "node-b", "10.0.0.2")
+	peers := []model.AgentInfo{
+		{ID: "agent-a", NodeName: "node-a", PodIP: "10.0.0.1", UDPPort: 9090},
+		{ID: "agent-b", NodeName: "node-b", PodIP: "10.0.0.2", UDPPort: 9090},
+		{ID: "agent-c", NodeName: "node-c", PodIP: "10.0.0.3", UDPPort: 9090, Lost: true},
+	}
+	srv.setPeerView(&peerView{peers: peers, echoes: peers}, true)
+
+	check := func(where string, u []*pb.AgentMeta, echoes []*pb.EchoEndpoint) {
+		t.Helper()
+		got := map[string]bool{}
+		for _, p := range u {
+			got[p.GetId()] = p.GetLost()
+		}
+		if want := map[string]bool{"agent-b": false, "agent-c": true}; !maps.Equal(got, want) {
+			t.Errorf("%s: peers %v, want %v", where, got, want)
+		}
+		if got := len(echoes); got != 3 {
+			t.Errorf("%s: %d echoes, want 3", where, got)
+		}
+	}
+
+	resp, err := srv.Register(context.Background(), &pb.RegisterRequest{
+		Agent: &pb.AgentMeta{Id: "agent-a", NodeName: "node-a", PodIp: "10.0.0.1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("Register response", resp.GetPeers(), resp.GetFleetEchoes())
+
+	stream := subscribePeersRaw(t, srv, "agent-a")
+	for _, what := range []string{"initial FULL_SYNC", "broadcast"} {
+		if what == "broadcast" {
+			srv.schedulePeerView(srv.view.Load())
+		}
+		select {
+		case u := <-stream.sent:
+			check(what, u.GetPeers(), u.GetFleetEchoes())
+		case <-time.After(3 * time.Second):
+			t.Fatalf("no %s", what)
+		}
+	}
+}
+
+/*
+The presence feed is on once both sources can list and the leader is not degraded. It is stamped
+with the moment the sources arrived, which is the leader's sync the grace runs from, and keeps that
+stamp while they stay; every switch, and the pod watcher's changes, tell the peer view.
+*/
+func TestSetPresenceSourcesFeedsThePeerView(t *testing.T) {
+	srv, _, clock := newPresenceServer(t, true)
+	var told atomic.Int32
+	srv.presenceChanged = func() { told.Add(1) }
+	pw := newTestPodWatcher(t)
+	store := listedDepartures{newFakeDepartures()}
+
+	wantFeed := func(on bool, synced time.Time) {
+		t.Helper()
+		feed, ok := srv.currentPresence()
+		if ok != on {
+			t.Fatalf("feed on = %v, want %v", ok, on)
+		}
+		if on && !feed.syncedAt.Equal(synced) {
+			t.Errorf("feed synced at %v, want %v", feed.syncedAt, synced)
+		}
+	}
+
+	wantFeed(false, time.Time{})
+	srv.SetPresenceSources(store, pw)
+	wantFeed(true, presenceNow)
+	if told.Load() != 1 {
+		t.Errorf("SetPresenceSources told the peer view %d times, want 1", told.Load())
+	}
+	pw.notify()
+	if told.Load() != 2 {
+		t.Error("a pod watcher change does not reach the peer view")
+	}
+
+	clock.set(at(time.Minute))
+	srv.SetPresenceSources(store, pw)
+	wantFeed(true, presenceNow)
+
+	srv.SetDegraded(true)
+	wantFeed(false, time.Time{})
+	srv.SetDegraded(false)
+	wantFeed(true, presenceNow)
+	if told.Load() != 5 {
+		t.Errorf("told %d times after the degraded switches, want 5", told.Load())
+	}
+
+	srv.SetPresenceSources(nil, nil)
+	wantFeed(false, time.Time{})
+	srv.SetPresenceSources(store, pw)
+	wantFeed(true, at(time.Minute))
+
+	srv.SetPresenceSources(newFakeDepartures(), pw) // a store that cannot list
+	wantFeed(false, time.Time{})
+}
+
+// A departure on record changes presence even when no registration goes with it.
+func TestDeregisterTellsThePeerViewAboutTheFact(t *testing.T) {
+	srv, _, _ := newPresenceServer(t, true)
+	var told atomic.Int32
+	store := newFakeDepartures()
+	srv.SetPresenceSources(store, lookupOf(AgentPod{UID: "uid-1", NodeName: "node-a"}))
+	srv.presenceChanged = func() { told.Add(1) }
+
+	store.err = errors.New("apiserver down")
+	if _, err := srv.Deregister(context.Background(), presenceDeregisterReq("uid-1")); err == nil {
+		t.Fatal("Deregister succeeded without the fact")
+	}
+	if told.Load() != 0 {
+		t.Error("a fact that was not written told the peer view")
+	}
+	store.err = nil
+	if _, err := srv.Deregister(context.Background(), presenceDeregisterReq("uid-1")); err != nil {
+		t.Fatal(err)
+	}
+	if told.Load() != 1 {
+		t.Errorf("told %d times after the fact, want 1", told.Load())
 	}
 }

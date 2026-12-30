@@ -1,0 +1,34 @@
+# Two of three nodes hang for 20 minutes; the controller and Prometheus run on the third.
+name: two-dead-n3
+description: >-
+  Two dead of three are two thirds of the cluster, but each has one live checker left, so neither
+  counts for ClusterNetworkDown (it needs two) and no upper alert can take the event:
+  NodesUnreachable pages after its plain for, with nothing added for the band. (The survivor counts
+  too: with two of three explained, its outbound pairs are all down and the half guard keeps them.)
+source: alerting design 3.0, sections 3.4 (N≤3) and 3.5 (NodesUnreachable); T4.3c (the band)
+model: "3.0"
+cluster: {nodes: 3, controller: {nodes: [n1]}, prometheus: n1, coredns: [n1], duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n2, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n3, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 4m30s], to: [20m, 22m]}
+profiles:
+  "60s":
+    row: L3
+    cluster: {scrape: 60s, dedup: 60s}
+    # L3, cards/levels.md:40-41. Both agents return at 21m after the 60s reboot delay.
+    # Their controller registrations are visible at 22m (Prometheus) and 22m30s (vmalert).
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m30s, 6m], to: [22m30s, 22m30s], engine: prometheus}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m30s, 6m], to: [25m, 25m], engine: vmalert}
+  last-returns-later:
+    row: L3
+    # Delay only the second recovery. The group must cover the remaining node.
+    cluster: {scrape: 60s, dedup: 60s, duration: 35m}
+    timeline:
+      - {at: 0, event: node_hang, node: n2, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n3, for: 24m, restart_after: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m30s, 6m], to: [26m30s, 26m30s], engine: prometheus}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m30s, 6m], to: [28m, 28m], engine: vmalert}

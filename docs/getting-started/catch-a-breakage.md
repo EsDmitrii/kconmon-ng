@@ -100,11 +100,9 @@ tell you.
 
 Clicking the red cell opens the **pair card**: the pair's loss and RTT
 charts, its recent MTR path history, and a rail of the topology and
-diagnostic events around it. You never asked for a trace; a failed probe
-auto-triggers MTR for the pair, and the demo page walks
-[reading that trace](../demo/breaking-cni.md) hop by hop. The bundled
-`UDPLossHigh` alert goes *pending* within about half a minute and fires
-after its 5-minute hold.
+diagnostic events around it. Loss can start an episode automatically.
+Check [whether the pair was traced](../demo/breaking-cni.md).
+The default `UDPLossHigh` timer is 3m.
 
 The pair page below was shot during a different, larger break on the same
 stand, with zone-c (`worker6` and `worker7`) blackholed on TCP, UDP and ICMP.

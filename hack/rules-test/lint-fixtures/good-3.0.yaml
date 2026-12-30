@@ -1,0 +1,51 @@
+# 3.0 layout that passes every check. Comments and label values carry the patterns the checks look
+# for ([5m:], changes(, resets(, UNLESS, a slow record's name and __name__ matcher), and a __name__ regex
+# matches a prefix of a slow record's name only: a check that reads them or does not anchor fires here.
+# Outside the verdict group, verdict records are read over two evaluations or more, by any range
+# function stepping at most one verdict interval; the slow group reads them over its long windows.
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: |
+          # not a defect: [5m:] changes( resets( kconmon:pair_down:bool
+          max_over_time(rate(kconmon_ng_tcp_failures_total{reason=~"timeout|changes(x)|[a:]"}[1m])[1m:30s]) > bool 0.5
+      - record: kconmon:node_episode:bool
+        expr: |
+          max by (node) ({__name__=~"kconmon_ng_tcp_up|kconmon:node_episodes",
+            note='__name__="kconmon:node_episodes:count7d" {"kconmon:node_episodes:count7d"} kconmon:pair_down:bool'})
+      - record: kconmon:pair_loss:ratio_15m
+        expr: avg_over_time(kconmon_ng_udp_loss_ratio[15m])
+  - name: kconmon-alerts
+    interval: 30s
+    rules:
+      - alert: NodeNetworkDown
+        expr: |
+          max by (node) (max_over_time(kconmon:node_episode:bool[1m:30s])) == 1
+          unless on (node) max_over_time(kconmon_ng_node_agent{state="departed"}[7m:30s]) == 1
+        for: 5m
+        labels: {severity: critical, scope: node}
+        annotations: {summary: "Network down on {{ $labels.node }}", runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodenetworkdown"}
+      - alert: PairNetworkDown
+        expr: avg_over_time(kconmon:pair_down:bool[15m:15s]) > 0.5 and on () max_over_time(kconmon:pair_down:bool[1m]) > 0
+        for: 3m
+        labels: {severity: warning, scope: pair}
+        annotations: {summary: "Pair down", runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pairnetworkdown"}
+      - alert: NodeNetworkFlapping
+        expr: last_over_time(kconmon:node_episodes:count7d{node!=""}[11m]) >= 3
+        labels: {severity: warning, scope: node}
+        annotations: {summary: "Network flapping on {{ $labels.node }}", runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodenetworkflapping"}
+      - alert: KconmonControllerDown
+        expr: absent(kconmon_ng_controller_leader{note="UNLESS keep_firing_for"} == 1)
+        for: 5m
+        keep_firing_for: 0s
+        labels: {severity: warning, scope: self}
+        annotations: {summary: "No kconmon-ng controller leader", runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown"}
+  - name: kconmon-slow
+    interval: 5m
+    rules:
+      - record: kconmon:node_episodes:count7d
+        expr: sum by (node) (sum_over_time(kconmon:node_episode:bool[7d]))
+      - record: kconmon:pair_loss:baseline7d
+        expr: quantile_over_time(0.5, kconmon:pair_loss:ratio_15m[7d])

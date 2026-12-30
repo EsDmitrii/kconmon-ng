@@ -1,0 +1,42 @@
+# D2 (SWEEP D2): history/uplink-adm-kuber-10-3011.yaml with kconmon-alerts evaluated before kconmon-verdicts, both engines.
+name: alerts-first-uplink-adm-kuber-10-3011
+description: 'D2: history/uplink-adm-kuber-10-3011.yaml with kconmon-alerts evaluated before kconmon-verdicts in both engines (Prometheus eval_phase,
+  vmalert group order), at 15s, 30s and 60s. The page set is the base''s: the read window holds a verdict sample whatever the order (spec 3.4).
+  30s takes the span of the base''s 15s and 60s windows.'
+source: SWEEP D2, hack/alert-sim/scenarios/history/uplink-adm-kuber-10-3011.yaml
+model: '3.0'
+row: [UT6b]
+cluster:
+  nodes: [n08, n09, n10]
+  segments:
+    s1:
+      nodes: [n08, n09]
+      gateway: 88.198.126.65
+    s2:
+      nodes: [n10]
+      gateway: 138.199.240.1
+  anchors: {cloudflare: 1.1.1.1, google: 8.8.8.8, hetzner: 185.12.64.1}
+  eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+  vmalert_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+timeline:
+- {at: 0, event: uplink_loss, node: n10, pct: 9.5, anchor_pct: 8.5, tcp_only_pairs: 0.6, for: 50m, seed: 30}
+expect:
+- alert: NodeUplinkDegraded
+  labels: {node: n10, scope: node, severity: warning}
+  from: [10m, 15m]
+  to: [51m, 53m]
+profiles:
+  30s:
+    cluster: {scrape: 30s, dedup: 30s}
+    expect:
+    - alert: NodeUplinkDegraded
+      labels: {node: n10, scope: node, severity: warning}
+      from: [10m, 16m]
+      to: [51m, 56m]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeUplinkDegraded
+      labels: {node: n10, scope: node, severity: warning}
+      from: [10m, 16m]
+      to: [52m, 56m]

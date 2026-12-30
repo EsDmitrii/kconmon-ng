@@ -1,0 +1,25 @@
+# n5's uplink loses 5% for 30 minutes and its DNS upstream and external target t1 fail through it.
+name: uplink-dns-external
+description: >-
+  uplink-trace card A16: cell A3 with n5's DNS queries and its probes of t1 (via the gateway) failing
+  meanwhile. The uplink verdict explains DNSChecksFailing{n5} and ExternalChecksFailing{n5, t1} (the term
+  P32 adds for NodeNetworkDegraded takes it too): NodeUplinkDegraded{n5} only. 13h of history, 60s only,
+  as uplink-private-net.
+source: uplink-trace card A.2 and A.3 (A16)
+model: "3.0"
+row: [UT6b]
+tags: [slow]
+cluster:
+  nodes: 7
+  segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}
+  anchors: [a1, a2]
+  external_targets: [t1]
+  warmup: 13h
+  scrape: 60s
+  dedup: 60s
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 5, pairs: false, for: 30m, seed: 3}
+  - {at: 0, event: dns_fail, node: n5, ratio: 1.0, for: 30m}
+  - {at: 0, event: external_down, target: t1, nodes: [n5], for: 30m}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 14m], to: [32m, 36m]}

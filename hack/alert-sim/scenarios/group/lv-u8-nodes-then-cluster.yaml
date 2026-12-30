@@ -1,0 +1,34 @@
+name: lv-u8-nodes-then-cluster
+description: 'Levels card line U8 (L2): NodesUnreachable fired for two dead nodes, three more die 10m later: NU until ClusterNetworkDown''s
+  first firing, CND from the growth to the End.'
+source: cards/levels.md section 2, line U8
+model: '3.0'
+row: L2
+cluster: {nodes: 12, duration: 32m}
+timeline:
+- {at: 0, event: node_hang, node: n11, for: 25m}
+- {at: 0, event: node_hang, node: n12, for: 25m}
+- {at: 10m, event: node_hang, node: n08, for: 15m}
+- {at: 10m, event: node_hang, node: n09, for: 15m}
+- {at: 10m, event: node_hang, node: n10, for: 15m}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [12m, 15m30s]
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [12m, 14m]
+  to: [25m, 26m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [13m, 20m30s]
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [13m, 17m]
+      to: [25m, 29m]

@@ -1,0 +1,27 @@
+# Replay on the 2.5.2 model and rules: a 7-node worker hangs 59m without cordon, CoreDNS on it.
+name: hang-59m-uncordoned-2.5.2
+description: >-
+  What 2.5.2 did in the real incident (backtest of its metrics): KconmonAgentsMissing for ~58m from
+  about 11m into the hang, 6x PairWentSilent from the hung node for ~50m from about 15m, and
+  DNSChecksFailing on four of the six live nodes for ~1m, ~17m, ~7m and ~8m from about 6m. DNS
+  inputs as in hang-59m-uncordoned.yaml. 3.0 target: NodeLost{node-05} and DNSFailingClusterWide.
+source: 2.5.2 backtest of the real incident
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [node-01, node-02, node-03, node-04, node-05, node-06, node-07], coredns: [node-03, node-05]}
+timeline:
+  - {at: 0, event: node_hang, node: node-05, for: 59m, restart_after: 60s}
+  - {at: 0, event: dns_fail, node: node-01, ratio: 0.5, for: 2m}
+  - {at: 0, event: dns_fail, node: node-04, ratio: 0.5, for: 18m}
+  - {at: 0, event: dns_fail, node: node-06, ratio: 0.5, for: 8m}
+  - {at: 0, event: dns_fail, node: node-07, ratio: 0.5, for: 9m}
+expect:
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: node-06}, from: 5m30s, to: 12m}
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: node-04}, from: 5m30s, to: 22m}
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: node-07}, from: 6m, to: 12m30s, engine: prometheus}
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: node-01}, from: 6m, to: 6m}
+  - {alert: TCPChecksFailing, labels: {destination_node: node-05, source_node: [node-01, node-02, node-03, node-04, node-06, node-07]}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: node-07}, from: 6m30s, to: 13m30s, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: 1h}
+  - {alert: PairWentSilent, labels: {destination_node: [node-01, node-02, node-03, node-04, node-06, node-07], source_node: node-05}, from: 14m30s, to: 1h, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [node-01, node-02, node-03, node-04, node-06, node-07], source_node: node-05}, from: 15m30s, to: 1h30s, engine: vmalert}

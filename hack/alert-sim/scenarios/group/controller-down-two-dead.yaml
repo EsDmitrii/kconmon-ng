@@ -1,0 +1,45 @@
+# Two of seven nodes hang 30 minutes; every controller replica is down 8 minutes from 3m.
+name: controller-down-two-dead
+description: >-
+  After a controller silence longer than gapBridge every node would read as new (no node_ready sample X
+  ago) and drop out of NodesUnreachable's count. No node is new unless the controller was speaking X ago,
+  so the count holds: one NodesUnreachable. The 6m profiles are about the eviction and reschedule time of
+  controller pods on dead nodes. The controller outage is its own page, KconmonControllerDown, from
+  for + factBridge into it; the 6m outage pages it for one evaluation.
+source: alerting design 3.0, section 3.4 (absence is not a fact); re-review N3
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 30m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 30m, restart_after: 60s}
+  - {at: 3m, event: controller_down, for: 8m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [30m, 32m]}
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [8m30s, 9m30s], to: [11m, 12m]}
+profiles:
+  6m:
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 30m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 30m, restart_after: 60s}
+      - {at: 3m, event: controller_down, for: 6m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [30m, 32m]}
+      # A 6m outage is at the floor: it pages for one evaluation, vmalert one evaluation later.
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: 8m30s, to: 9m30s, engine: prometheus}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: 9m, to: 10m, engine: vmalert}
+  6m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 30m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 30m, restart_after: 60s}
+      - {at: 3m, event: controller_down, for: 6m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [30m, 34m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: 9m, to: 10m, engine: prometheus}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: 9m30s, to: 10m30s, engine: vmalert}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [30m, 34m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [9m, 10m], to: [11m, 12m]}

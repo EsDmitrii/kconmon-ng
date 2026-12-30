@@ -1,0 +1,39 @@
+name: replacement-cycle
+description: >-
+  After six healthy minutes, one minute of Pending and five alternating
+  half-minute pulls must still alert. The pod window still has a majority
+  from the first incident. AS2 O12-stray30s covers a single short pull.
+source: agent-self M1 and AS2 O12
+model: "3.0"
+cluster: {nodes: 7, duration: 55m}
+timeline:
+  - &reboot {at: 2m, event: reboot, node: n6, for: 3m}
+  - &initial {at: 5m, event: agent_pending, node: n6, for: 30m}
+  - {at: 41m, event: agent_pending, node: n6, for: 1m}
+expect:
+  - &first {alert: KconmonAgentsMissing, labels: &labels {node: n6, scope: agent, severity: warning}, from: [13m, 15m], to: [35m, 37m]}
+  - {alert: KconmonAgentsMissing, labels: *labels, from: 43m, to: 43m30s}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - &first60 {alert: KconmonAgentsMissing, labels: *labels, from: [13m, 17m], to: [35m, 39m]}
+      - {alert: KconmonAgentsMissing, labels: *labels, from: 43m30s, to: 45m}
+  "alternating":
+    timeline: &cycle
+      - *reboot
+      - *initial
+      - {at: 41m, event: agent_pending, node: n6, for: 30s}
+      - {at: 42m, event: agent_pending, node: n6, for: 30s}
+      - {at: 43m, event: agent_pending, node: n6, for: 30s}
+      - {at: 44m, event: agent_pending, node: n6, for: 30s}
+      - {at: 45m, event: agent_pending, node: n6, for: 30s}
+    expect:
+      - *first
+      - {alert: KconmonAgentsMissing, labels: *labels, from: 43m, to: 47m}
+  "alternating-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: *cycle
+    expect:
+      - *first60
+      - {alert: KconmonAgentsMissing, labels: *labels, from: 43m30s, to: 48m}

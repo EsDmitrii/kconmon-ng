@@ -1,0 +1,28 @@
+# hostNetwork agents; a node stalls three times, then its pod network dies for 25 minutes.
+name: hostnetwork-flapping-pod-net-down
+description: >-
+  The hostNetwork branch of NodeNetworkDown sees a dead pod network from peers that still reach the
+  node, so the node raises no fast episode and the flapping hold, which waits for one to last, would
+  never release. That branch is exempt from the hold and pages after its 5 minutes.
+source: alerting design 3.0, sections 3.5 and 4.1 #11
+model: "3.0"
+cluster: {nodes: 7, hostNetwork: true, duration: 1h}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 10m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 20m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 30m, event: pod_net_down, node: n5, for: 25m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [35m, 38m], to: [55m, 57m]}
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: 23m}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 10m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 20m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 30m, event: pod_net_down, node: n5, for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [36m, 40m], to: [55m, 58m]}
+      - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [26m30s, 27m30s]}

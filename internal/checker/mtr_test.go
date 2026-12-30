@@ -3,12 +3,9 @@ package checker
 import (
 	"context"
 	"fmt"
-	"net"
+	"reflect"
 	"testing"
 	"time"
-
-	"golang.org/x/net/icmp"
-	"golang.org/x/net/ipv4"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
@@ -107,109 +104,27 @@ func TestMTRCheckerFillsDurationOnEveryPath(t *testing.T) {
 	}
 }
 
-func TestHopIPFromAddrStripsPort(t *testing.T) {
-	cases := []struct {
-		name string
-		addr net.Addr
-		want string
-	}{
-		{"IPAddr v4", &net.IPAddr{IP: net.ParseIP("10.244.1.11")}, "10.244.1.11"},
-		{"IPAddr v6", &net.IPAddr{IP: net.ParseIP("fe80::1")}, "fe80::1"},
-		{"UDPAddr with port", &net.UDPAddr{IP: net.ParseIP("10.244.1.11"), Port: 0}, "10.244.1.11"},
-		{"UDPAddr v6 with port", &net.UDPAddr{IP: net.ParseIP("fe80::1"), Port: 12345}, "fe80::1"},
+// The engine's hops map onto the result's: a silent hop is "*" at loss 1 with no RTT, an answering
+// one carries mtr's Avg as RTT and the rest of its columns.
+func TestMTRHopsFromTheEngine(t *testing.T) {
+	in := []model.TraceHop{
+		{Number: 1, Address: "192.0.2.1", Others: []string{"192.0.2.2"}, Sent: 10, Received: 9, LossRatio: 0.1,
+			Last: 3 * time.Millisecond, Avg: 2 * time.Millisecond, Best: time.Millisecond, Worst: 4 * time.Millisecond,
+			StDev: time.Millisecond},
+		{Number: 2, Sent: 10, LossRatio: 1},
 	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := hopIPFromAddr(tc.addr)
-			if got != tc.want {
-				t.Errorf("hopIPFromAddr(%v) = %q, want %q", tc.addr, got, tc.want)
-			}
-			// A "host:port" string (as produced by UDPAddr.String()) must not
-			// survive extraction; a bare IPv6 address is not itself a valid
-			// "host:port" pair, so SplitHostPort must fail on the result.
-			if _, _, err := net.SplitHostPort(got); err == nil {
-				t.Errorf("hopIPFromAddr(%v) = %q, still looks like host:port", tc.addr, got)
-			}
-		})
+	got := mtrHops(t.Context(), in)
+	want := []model.MTRHop{
+		{Number: 1, IP: "192.0.2.1", RTT: 2 * time.Millisecond, LossRatio: 0.1, Sent: 10, Received: 9,
+			Last: 3 * time.Millisecond, Best: time.Millisecond, Worst: 4 * time.Millisecond, StDev: time.Millisecond,
+			Others: []string{"192.0.2.2"}},
+		{Number: 2, IP: "*", LossRatio: 1, Sent: 10},
 	}
-}
-
-/* ── a reply belongs to the hop that asked for it ────────────────────────── */
-
-/*
- * A raw ICMP socket sees every message the host receives — another process's traffic, a straggler
- * from an earlier TTL, an unreachable. Recording whatever arrives as "this hop answered" is how a
- * trace ends up describing a route nobody walked, so identity comes out of the message itself.
- */
-func TestReplyMatchesOnlyThisHopsProbe(t *testing.T) {
-	// matchID = true throughout: this is the RAW socket's rule, where the id is ours to choose and is
-	// the only thing separating one concurrent trace from another.
-	const id, seq = 0x1234, 7
-
-	echoReply := &icmp.Message{
-		Type: ipv4.ICMPTypeEchoReply,
-		Body: &icmp.Echo{ID: id, Seq: seq},
-	}
-	if !replyMatches(echoReply, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, id, seq, true) {
-		t.Error("the destination's own echo reply was not recognised")
-	}
-	// Same shape, another probe's identity.
-	other := &icmp.Message{Type: ipv4.ICMPTypeEchoReply, Body: &icmp.Echo{ID: id ^ 0xff, Seq: seq}}
-	if replyMatches(other, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, id, seq, true) {
-		t.Error("another process's echo reply was accepted as this hop's")
-	}
-	stale := &icmp.Message{Type: ipv4.ICMPTypeEchoReply, Body: &icmp.Echo{ID: id, Seq: seq - 1}}
-	if replyMatches(stale, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, id, seq, true) {
-		t.Error("a straggler from an earlier TTL was accepted as this hop's")
-	}
-
-	// An intermediate router's TimeExceeded, quoting our own datagram back at us.
-	quoted := make([]byte, 20+8)
-	quoted[0] = 0x45 // IPv4, 5-word header
-	quoted[20] = 8   // echo request
-	quoted[24], quoted[25] = byte(id>>8), byte(id&0xff)
-	quoted[26], quoted[27] = byte(seq>>8), byte(seq&0xff)
-	exceeded := &icmp.Message{Type: ipv4.ICMPTypeTimeExceeded, Body: &icmp.TimeExceeded{Data: quoted}}
-	if !replyMatches(exceeded, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, id, seq, true) {
-		t.Error("an intermediate hop's TTL-exceeded was not recognised — every hop before the destination would read as silent")
-	}
-
-	// The same message quoting somebody else's datagram (the LOW byte of the id is what differs).
-	quoted[25] = byte((id ^ 0xff) & 0xff)
-	if replyMatches(exceeded, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, id, seq, true) {
-		t.Error("a TTL-exceeded for another probe was accepted as this hop's")
-	}
-
-	// A quote too short to identify anything.
-	short := &icmp.Message{Type: ipv4.ICMPTypeTimeExceeded, Body: &icmp.TimeExceeded{Data: []byte{0x45, 0, 0}}}
-	if replyMatches(short, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, id, seq, true) {
-		t.Error("a truncated quote was accepted")
-	}
-}
-
-/*
- * On the DATAGRAM socket the id is not ours: Linux overwrites the echo id with the socket's source
- * port and demultiplexes replies by it. Comparing the id we asked for therefore rejected every
- * reply, the destination's included, and a trace came back as nothing but silent hops — which is the
- * default deployment's path, since NET_RAW does not reach the effective set of a non-root container.
- */
-func TestReplyMatchesIgnoresTheIDOnTheDatagramSocket(t *testing.T) {
-	const seq = 3
-	kernelChosen := &icmp.Message{
-		Type: ipv4.ICMPTypeEchoReply,
-		Body: &icmp.Echo{ID: 0x9a3f, Seq: seq}, // a source port, not our id
-	}
-	if replyMatches(kernelChosen, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, 0x1234, seq, true) {
-		t.Error("the raw rule accepted a reply whose id is not ours — concurrent traces would cross")
-	}
-	if !replyMatches(kernelChosen, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, 0x1234, seq, false) {
-		t.Error("the datagram rule rejected the destination's own reply; every hop would read as silent")
-	}
-	// The SEQ still separates one hop from another on both paths.
-	stale := &icmp.Message{Type: ipv4.ICMPTypeEchoReply, Body: &icmp.Echo{ID: 0x9a3f, Seq: seq - 1}}
-	if replyMatches(stale, ipv4.ICMPTypeEchoReply, ipv4.ICMPTypeTimeExceeded, 0x1234, seq, false) {
-		t.Error("a straggler from an earlier TTL was accepted on the datagram path")
+	for i := range want {
+		got[i].Hostname = "" // whatever this host's resolver says about a documentation address
+		if !reflect.DeepEqual(got[i], want[i]) {
+			t.Errorf("hop %d = %+v, want %+v", i+1, got[i], want[i])
+		}
 	}
 }
 
@@ -225,21 +140,24 @@ func TestReplyMatchesIgnoresTheIDOnTheDatagramSocket(t *testing.T) {
  */
 func TestTracerouteReachesLoopbackAndStops(t *testing.T) {
 	c := NewMTRChecker(8, 2*time.Second, time.Minute)
+	c.cycles, c.interval = 2, 100*time.Millisecond
 
-	hops, reached, err := c.traceroute(context.Background(), net.ParseIP("127.0.0.1"))
-	if err != nil {
-		// No ICMP socket at all in this environment (a sandbox without ping_group_range): the trace
-		// cannot be exercised here, and saying so is better than a test that passes by accident.
-		t.Skipf("no usable ICMP socket in this environment: %v", err)
+	result := c.Check(context.Background(), Target{PodIP: "127.0.0.1", NodeName: "self"})
+	details, ok := result.Details.(*model.MTRDetails)
+	if !ok {
+		// No error-queue socket here (not Linux): the trace cannot be exercised, and saying so is
+		// better than a test that passes by accident.
+		t.Skipf("no usable trace socket in this environment: %s", result.Error)
 	}
+	hops := details.Hops
 
 	if len(hops) == 0 {
 		t.Fatal("traceroute to loopback returned NO hops — every probe failed to send")
 	}
 	/* The destination ANSWERED, and the tracer has to say so: a trace that ran out of TTLs in
 	   silence used to be indistinguishable from this one, and every caller called both a success. */
-	if !reached {
-		t.Error("traceroute to loopback reports the destination was not reached")
+	if !details.Reached || !result.Success {
+		t.Errorf("traceroute to loopback reports the destination was not reached: %s", result.Error)
 	}
 	if len(hops) > 4 {
 		t.Errorf("traceroute to loopback returned %d hops, want it to stop at the destination", len(hops))
@@ -248,8 +166,11 @@ func TestTracerouteReachesLoopbackAndStops(t *testing.T) {
 	if last.IP != "127.0.0.1" {
 		t.Errorf("last hop = %q, want the destination 127.0.0.1 (hops: %+v)", last.IP, hops)
 	}
-	if last.LossRatio != 0 || last.RTT <= 0 {
-		t.Errorf("the destination hop reads as silent: %+v", last)
+	if last.LossRatio != 0 || last.RTT <= 0 || last.Sent != 2 {
+		t.Errorf("the destination hop reads as silent or short of cycles: %+v", last)
+	}
+	if details.Mode == "" || details.Cycles != 2 {
+		t.Errorf("mode %q cycles %d, want the socket's mode and 2 cycles", details.Mode, details.Cycles)
 	}
 	// No hop is repeated: that was the `break`-inside-the-switch defect.
 	seen := map[int]bool{}
@@ -272,9 +193,10 @@ func TestTracerouteReachesLoopbackAndStops(t *testing.T) {
  * during an incident was the one that claimed everything was fine.
  */
 func TestMTRUnreachedDestinationIsNotSuccess(t *testing.T) {
-	// 3 TTLs at 150 ms so the whole trace is under half a second; 192.0.2.1 is TEST-NET-1 (RFC 5737)
+	// 3 TTLs, one cycle, 150 ms per probe: about a second; 192.0.2.1 is TEST-NET-1 (RFC 5737)
 	// and answers nothing anywhere.
 	c := NewMTRChecker(3, 150*time.Millisecond, time.Minute)
+	c.cycles = 1
 
 	// A VPN or lab route can answer TEST-NET-1; then this host cannot stage an unreached destination.
 	if ping := NewICMPChecker(300*time.Millisecond).Check(context.Background(), Target{PodIP: "192.0.2.1"}); ping.Success {
@@ -283,7 +205,7 @@ func TestMTRUnreachedDestinationIsNotSuccess(t *testing.T) {
 
 	result := c.Check(context.Background(), Target{PodIP: "192.0.2.1", NodeName: "nowhere"})
 	if result.Error != "" && result.Details == nil {
-		t.Skipf("no usable ICMP socket in this environment: %s", result.Error)
+		t.Skipf("no usable trace socket in this environment: %s", result.Error)
 	}
 
 	if result.Success {

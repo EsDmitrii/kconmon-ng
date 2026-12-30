@@ -1,0 +1,36 @@
+# CoreDNS down 10 minutes, or an external target down for every source, with the cluster alert off.
+name: dns-cluster-alert-off
+description: >-
+  An upper alert that is off explains nothing: with DNSFailingClusterWide or ExternalTargetDown disabled,
+  the per-node alerts page for a cluster-wide failure instead of staying silent.
+source: alerting design 3.0, section 2.1
+model: "3.0"
+cluster: {nodes: 7, zones: 2, external_targets: [api-gw]}
+values: {prometheusRule.dnsFailingClusterWide.enabled: false, prometheusRule.externalTargetDown.enabled: false}
+timeline:
+  - {at: 0, event: coredns_down, for: 10m}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: [n1, n2, n3, n4, n5, n6, n7], host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  "ext":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 10m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: [n1, n2, n3, n4, n5, n6, n7], target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+  "sparse":
+    cluster: {duration: 35m}
+    # Every node at 30% for 30s every 2m: sparse evidence only. With the cluster alert off there is no gate
+    # either, so each node pages on its own (mutant gate-render keeps them all quiet).
+    timeline:
+      - {at: 0, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 2m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 4m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 6m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 8m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 10m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 12m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 14m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 16m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+      - {at: 18m, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.3, for: 30s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: [n1, n2, n3, n4, n5, n6, n7], host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [7m30s, 12m30s], to: [21m, 24m]}

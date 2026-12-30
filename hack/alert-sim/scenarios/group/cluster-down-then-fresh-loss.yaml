@@ -1,0 +1,69 @@
+# A cluster outage with loss on the survivors is repaired, and a new loss begins on the same nodes later.
+name: cluster-down-then-fresh-loss
+description: >-
+  The outage's own loss tail ends without a ClusterNetworkDegraded of its own (cluster-down-with-loss).
+  A loss that begins after the repair is a new degradation and pages once the outage's tail has passed
+  (22% and 3% loss on the survivors). The continuing profile keeps the loss across the repair.
+source: task REPAIR, FF-repair
+model: "3.0"
+cluster: {nodes: 10, duration: 50m}
+timeline:
+  - {at: 0, event: node_hang, node: n08, for: 12m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n09, for: 12m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n10, for: 12m, restart_after: 60s}
+  - {at: 0, event: loss, node: n01, pct: 22, seed: 1, for: 12m}
+  - {at: 0, event: loss, node: n02, pct: 22, seed: 1, for: 12m}
+  - {at: 0, event: loss, node: n03, pct: 22, seed: 1, for: 12m}
+  - {at: 0, event: loss, node: n04, pct: 22, seed: 1, for: 12m}
+  - {at: 0, event: loss, node: n05, pct: 22, seed: 1, for: 12m}
+  - {at: 0, event: loss, node: n06, pct: 22, seed: 1, for: 12m}
+  - {at: 0, event: loss, node: n07, pct: 22, seed: 1, for: 12m}
+  - {at: 17m, event: loss, node: n01, pct: 22, seed: 2, for: 20m}
+  - {at: 17m, event: loss, node: n02, pct: 22, seed: 2, for: 20m}
+  - {at: 17m, event: loss, node: n03, pct: 22, seed: 2, for: 20m}
+  - {at: 17m, event: loss, node: n04, pct: 22, seed: 2, for: 20m}
+  - {at: 17m, event: loss, node: n05, pct: 22, seed: 2, for: 20m}
+  - {at: 17m, event: loss, node: n06, pct: 22, seed: 2, for: 20m}
+  - {at: 17m, event: loss, node: n07, pct: 22, seed: 2, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [12m, 14m]}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [19m, 23m], to: [40m, 45m]}
+profiles:
+  moderate:
+    cluster: {nodes: 10, duration: 65m}
+    timeline:
+      - {at: 0, event: node_hang, node: n08, for: 12m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n09, for: 12m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n10, for: 12m, restart_after: 60s}
+      - {at: 0, event: loss, node: n01, pct: 22, seed: 1, for: 12m}
+      - {at: 0, event: loss, node: n02, pct: 22, seed: 1, for: 12m}
+      - {at: 0, event: loss, node: n03, pct: 22, seed: 1, for: 12m}
+      - {at: 0, event: loss, node: n04, pct: 22, seed: 1, for: 12m}
+      - {at: 0, event: loss, node: n05, pct: 22, seed: 1, for: 12m}
+      - {at: 0, event: loss, node: n06, pct: 22, seed: 1, for: 12m}
+      - {at: 0, event: loss, node: n07, pct: 22, seed: 1, for: 12m}
+      - {at: 17m, event: loss, node: n01, pct: 3, seed: 2, for: 30m}
+      - {at: 17m, event: loss, node: n02, pct: 3, seed: 2, for: 30m}
+      - {at: 17m, event: loss, node: n03, pct: 3, seed: 2, for: 30m}
+      - {at: 17m, event: loss, node: n04, pct: 3, seed: 2, for: 30m}
+      - {at: 17m, event: loss, node: n05, pct: 3, seed: 2, for: 30m}
+      - {at: 17m, event: loss, node: n06, pct: 3, seed: 2, for: 30m}
+      - {at: 17m, event: loss, node: n07, pct: 3, seed: 2, for: 30m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [12m, 14m]}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [19m, 23m], to: [51m, 55m]}
+  continuing:
+    timeline:
+      - {at: 0, event: node_hang, node: n08, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n09, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+      - {at: 0, event: loss, node: n01, pct: 22, seed: 1, for: 35m}
+      - {at: 0, event: loss, node: n02, pct: 22, seed: 1, for: 35m}
+      - {at: 0, event: loss, node: n03, pct: 22, seed: 1, for: 35m}
+      - {at: 0, event: loss, node: n04, pct: 22, seed: 1, for: 35m}
+      - {at: 0, event: loss, node: n05, pct: 22, seed: 1, for: 35m}
+      - {at: 0, event: loss, node: n06, pct: 22, seed: 1, for: 35m}
+      - {at: 0, event: loss, node: n07, pct: 22, seed: 1, for: 35m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [23m, 26m], to: [39m, 43m]}

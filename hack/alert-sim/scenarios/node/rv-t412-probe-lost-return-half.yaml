@@ -1,0 +1,81 @@
+# Same inputs as half-cut-after-lost (base and 60s).
+# Apply the T4.12 contract to this review probe. See also half-cut-controls.
+name: rv-t412-probe-lost-return-half
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 40m
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 8m}
+- at: 8m
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 25m
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeLost
+      labels: {namespace: default, node: n5, scope: node, severity: warning}
+      from: [4m, 4m30s]
+      to: [8m30s, 9m]
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n5, destination_node: n1, scope: pair, severity: warning}
+      from: &id001 [17m, 21m]
+      to: &id002 [36m, 37m30s]
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n5, destination_node: n2, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n5, destination_node: n3, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n1, destination_node: n5, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n2, destination_node: n5, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n3, destination_node: n5, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+source: harvested from persist/probes/t412-review/sc/probe-lost-return-half.yaml
+expect:
+- alert: NodeLost
+  labels: {namespace: default, node: n5, scope: node, severity: warning}
+  from: [3m30s, 4m]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n1, scope: pair, severity: warning}
+  from: &id003 [14m30s, 16m30s]
+  to: &id004 [33m, 34m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n2, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n3, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n1, destination_node: n5, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n2, destination_node: n5, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n3, destination_node: n5, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+row: R-t412

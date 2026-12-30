@@ -1,0 +1,21 @@
+# n5's agent crashes and is back 10s later, twice, ten minutes apart.
+name: agent-restart
+description: >-
+  An agent restart refuses connects, then answers readiness_status until it registers: a TCP-only
+  window towards the node far under 30s, which no pair or agent alert pages.
+source: alerting design 3.0, section 2.2 and 3.5 (TCPChecksFailing)
+model: "3.0"
+cluster: {nodes: 7, duration: 25m}
+timeline:
+  - {at: 0, event: agent_crash, node: n5, restart_after: 10s}
+  - {at: 10m, event: agent_crash, node: n5, restart_after: 10s}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "for-floor":
+    values: {prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.udpLossHigh.for: 2m30s}
+  "gap5m":
+    timeline:
+      - {at: 0, event: agent_crash, node: n5, restart_after: 10s}
+      - {at: 5m, event: agent_crash, node: n5, restart_after: 10s}

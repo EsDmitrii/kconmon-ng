@@ -1,0 +1,83 @@
+# Full-size packets between zones z1 and z2 vanish, both ways.
+name: 29-pmtu-zones
+description: >-
+  Spec 4.1 #29, the black hole between zones (the 2.5.2 audit paged twelve PathMTUBlackHole for it).
+  Every cross pair of z1 and z2 fails, from three sources towards two destinations and back:
+  ZonePathMTUBlackHole for each direction, nothing per node (the pairs a zone pair explains are left out
+  of the node shares, so a node of the two-node zone with half its pairs failing does not page) and
+  nothing per pair.
+source: alerting design 3.0, section 4.1, entry 29; audit-topology.md (topology-pmtu-zones)
+model: "3.0"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, duration: 40m}
+timeline:
+  - {at: 0, event: pmtu_hole, zones: [z1, z2]}
+expect:
+  - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: 8m30s, to: end}
+  - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: 9m, to: end}
+profiles:
+  # On resume the verdict group has a fresh sample before the alert's
+  # aligned subquery sees it. A continuing hole must keep one episode.
+  rule-stall:
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2]}
+      - {at: 10m, event: rule_hole, for: 2m}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 12m], to: end}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 12m], to: end}
+  recover:
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: 8m30s, to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: 9m, to: [23m, 25m]}
+  recover-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 12m], to: [23m, 27m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 12m], to: [23m, 27m]}
+  shift:
+    timeline:
+      - {at: 15s, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m30s, 9m30s], to: [23m15s, 25m15s]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [9m, 10m], to: [23m15s, 25m15s]}
+  # Card pair-identity J3: the zone family alone (agent.metrics.detail=zone-only): one series per zone pair.
+  zone-only:
+    cluster: {detail: zone-only}
+    values: {serviceMonitor.enabled: true}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  # J4: full-size packets from z2 to z1 vanish, z1 to z2 cross: one series, the summary says z2 → z1.
+  one-way:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n001, n000], for: 20m}
+      - {at: 0, event: pmtu_hole, pair: [n001, n003], for: 20m}
+      - {at: 0, event: pmtu_hole, pair: [n001, n006], for: 20m}
+      - {at: 0, event: pmtu_hole, pair: [n004, n000], for: 20m}
+      - {at: 0, event: pmtu_hole, pair: [n004, n003], for: 20m}
+      - {at: 0, event: pmtu_hole, pair: [n004, n006], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m], direction: "z2 → z1"}
+  # Card pair-identity O2 on J2 (task PO2): Prometheus down 5m while the page fires: one page per zone pair.
+  promdown:
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2]}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: 8m30s, to: end}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: 9m, to: end}
+  promdown-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2]}
+      - {at: 13m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 12m], to: end}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 12m], to: end}

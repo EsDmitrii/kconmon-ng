@@ -1,0 +1,84 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-p16-pr-three-30
+description: probe, three of seven lossy near CND's bar
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 25m
+timeline:
+- at: 0
+  event: loss
+  node: n4
+  pct: 30
+  seed: 3
+  for: 15m
+- at: 0
+  event: loss
+  node: n5
+  pct: 30
+  seed: 4
+  for: 15m
+- at: 0
+  event: loss
+  node: n6
+  pct: 30
+  seed: 5
+  for: 15m
+profiles:
+  60s:
+    row: [E-engines]
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    # A2: three lossy nodes of seven make the typical pair lossy, and the cluster band (degraded card A2.2)
+    # lets a healthy node in at three of its six pairs: the cluster alert, not three node pages. Open with
+    # the coordinator (the card expected S1 under half).
+    # A2 with the owner's rule of 12.12 (three lossy nodes of seven page as nodes): pinned as observed
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, from: 12m, to: [23m30s, 26m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 12m, to: [23m30s, 26m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n6, scope: node, severity: warning}, from: 12m, to: [23m30s, 26m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, from: 12m, to: [24m, 26m30s], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 12m, to: [24m, 26m30s], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {node: n6, scope: node, severity: warning}, from: 12m, to: [24m, 26m30s], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-three-30.yaml
+expect:
+- alert: NodeNetworkDegraded
+  labels:
+    namespace: default
+    node: n4
+    scope: node
+    severity: warning
+  from:
+  - 9m30s
+  - 11m
+  to:
+  - 21m
+  - 22m30s
+- alert: NodeNetworkDegraded
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 9m30s
+  - 11m
+  to:
+  - 21m
+  - 22m30s
+- alert: NodeNetworkDegraded
+  labels:
+    namespace: default
+    node: n6
+    scope: node
+    severity: warning
+  from:
+  - 9m30s
+  - 11m
+  to:
+  - 21m
+  - 22m30s

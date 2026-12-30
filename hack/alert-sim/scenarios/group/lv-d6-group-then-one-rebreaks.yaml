@@ -1,0 +1,75 @@
+name: lv-d6-group-then-one-rebreaks
+description: 'Levels card line D6 (L1): after a group event a node breaks alone: the group alert ends with the node it held,
+  the other pages its own alert from its own start. @in-hold-short: a second node dies 1m before the held node returns:
+  the same. @in-hold-long: 5m before: a group again, NodesUnreachable only, to the second node''s End.'
+source: cards/levels.md section 2, line D6
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 10m, recover: resume}
+- {at: 0, event: node_hang, node: n6, for: 10m, recover: resume}
+- {at: 12m, event: node_hang, node: n5, for: 10m, recover: resume}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [10m, 11m30s]
+- alert: NodeLost
+  labels: {node: n5, scope: node, severity: warning}
+  from: [15m, 16m]
+  to: [22m, 23m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [10m, 14m]
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [15m30s, 17m30s]
+      to: [22m, 26m]
+  # Two ingress cuts, then one of the two again 3m after the heal: a node that leaves its group at once, with
+  # no time coming back, is nobody's from that evaluation (the zeros of kconmon:node_owner:state).
+  ingress:
+    timeline:
+    - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 10m}
+    - {at: 0, event: iptables, node: n6, direction: ingress, scope: all, for: 10m}
+    - {at: 13m, event: iptables, node: n5, direction: ingress, scope: all, for: 12m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 4m30s]
+      to: [10m, 11m30s]
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [18m, 20m]
+      to: [25m, 26m30s]
+  in-hold-short:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+    - {at: 24m, event: node_hang, node: n4, for: 10m, restart_after: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 4m30s]
+      to: [25m, 26m30s]
+    - alert: NodeLost
+      labels: {node: n4, scope: node, severity: warning}
+      from: [27m, 28m]
+      to: [34m, 35m30s]
+    row: L3
+  in-hold-long:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+    - {at: 20m, event: node_hang, node: n4, for: 10m, restart_after: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 4m30s]
+      to: [30m, 31m30s]
+    row: L3

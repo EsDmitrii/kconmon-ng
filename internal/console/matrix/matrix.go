@@ -112,11 +112,19 @@ func Compute(ctx context.Context, q Querier, metricsPrefix, protocol string) (*M
 		if recent, err = vectorByPair(ctx, q, recentQ); err != nil {
 			return nil, err
 		}
-		// The gauge keeps its last value while every probe is unreachable (no result is counted), so
-		// without a verdict in the window it is stale and the pair is no data, not a measured MTU.
+		// An agent before 3.0.0 keeps the gauge's last value while every probe is unreachable (no
+		// result is counted), so without a verdict in the window it is stale and the pair is no data.
 		for p := range mtu {
 			if _, ok := fail[p]; !ok {
 				delete(mtu, p)
+			}
+		}
+		// Since 3.0.0 a probe without a verdict deletes the gauge, so a clean window without a size
+		// is the pair's earlier verdicts, not its state: no data rather than a healthy cell.
+		// Failures in the window still mark the pair.
+		for p, v := range fail {
+			if _, ok := mtu[p]; !ok && v == 0 {
+				delete(fail, p)
 			}
 		}
 	}

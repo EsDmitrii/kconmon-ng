@@ -1,0 +1,15 @@
+# Two isolated CPU spikes must not interrupt an independent network loss.
+name: inbound-loss-agent-bursts-60s
+description: >-
+  Same loss and alert window as inbound-loss-agent-fine@60s. The agent reports two
+  brief scheduling spikes one minute apart. Neither spike causes any probe failures.
+  NodeNetworkDegraded must remain one episode even where the fast windows overlap.
+source: inbound-loss-agent-fine@60s and degraded-busy-node
+model: "3.0"
+cluster: {nodes: 7, duration: 50m, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8.0, seed: 11, for: 40m}
+  - {at: 20m, event: agent_starve, node: n5, for: 30s, probe_fail: 0}
+  - {at: 21m, event: agent_starve, node: n5, for: 30s, probe_fail: 0}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 16m], to: [44m, 50m]}

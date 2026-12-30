@@ -1,0 +1,24 @@
+# One node joins a cluster of seven.
+name: verdict-node-new-join
+description: >-
+  kconmon:node_new:bool is 1 for a node the controller has known for less than NodeNetworkDown's for
+  plus the fast window and the record read (7m at 15s), from its first node_ready sample, and 0 after
+  that and for every other node it knows: a scale-up whose datapath lags is no group event.
+source: alerting design 3.0, sections 2.2 and 4.1 #4; T4.3c (the new-node set as a record)
+model: "3.0"
+cluster: {nodes: 8, warmup: 20m, duration: 12m}
+timeline:
+  - {at: 0, event: node_add, node: n8, pull: 60s}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_new:bool", labels: {node: n8}, value: 1, from: [0, 1m], to: [7m, 8m], else: any}
+  - {record: "kconmon:node_new:bool", labels: {node: n8}, value: 0, from: [8m, 8m30s], else: any}
+  - {record: "kconmon:node_new:bool", labels: {node: [n1, n2, n3, n4, n5, n6, n7]}, value: 0}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect_silent: true
+    expect_records:
+      - {record: "kconmon:node_new:bool", labels: {node: n8}, value: 1, from: [0, 2m], to: [8m, 10m], else: any}
+      - {record: "kconmon:node_new:bool", labels: {node: n8}, value: 0, from: [10m, 10m30s], else: any}
+      - {record: "kconmon:node_new:bool", labels: {node: [n1, n2, n3, n4, n5, n6, n7]}, value: 0}

@@ -1,0 +1,97 @@
+# Same inputs as half-cut-after-lost@ctrl-silent and @ctrl-silent-short.
+# Apply the T4.12 contract to this review probe. See also half-cut-controls.
+name: rv-t412-probe-lost-ctrl-silent-return-half
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 50m
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 25m}
+- {at: 3m, event: controller_down, for: 20m}
+- at: 25m
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 20m
+profiles:
+  short-silence:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 25m}
+    - {at: 3m, event: controller_down, for: 8m}
+    - at: 25m
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 20m
+    expect:
+    - alert: KconmonControllerDown
+      labels: {namespace: default, scope: self, severity: warning}
+      from: [9m, 9m30s]
+      to: [11m, 11m30s]
+    - alert: NodeLost
+      labels: {namespace: default, node: n5, scope: node, severity: warning}
+      from: [3m30s, 4m]
+      to: [25m, 25m30s]
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n5, destination_node: n1, scope: pair, severity: warning}
+      from: &id001 [31m, 33m30s]
+      to: &id002 [45m, 46m30s]
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n5, destination_node: n2, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n5, destination_node: n3, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n1, destination_node: n5, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n2, destination_node: n5, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+    - alert: PairNetworkDown
+      labels: {namespace: default, source_node: n3, destination_node: n5, scope: pair, severity: warning}
+      from: *id001
+      to: *id002
+source: harvested from persist/probes/t412-review/c3/sc/probe-lost-ctrl-silent-return-half.yaml
+expect:
+- alert: KconmonControllerDown
+  labels: {namespace: default, scope: self, severity: warning}
+  from: [9m, 9m30s]
+  to: [23m, 23m30s]
+- alert: NodeLost
+  labels: {namespace: default, node: n5, scope: node, severity: warning}
+  from: [3m30s, 4m]
+  to: [25m, 25m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n1, scope: pair, severity: warning}
+  from: &id003 [31m, 33m30s]
+  to: &id004 [45m, 46m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n2, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n3, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n1, destination_node: n5, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n2, destination_node: n5, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n3, destination_node: n5, scope: pair, severity: warning}
+  from: *id003
+  to: *id004
+row: R-t412

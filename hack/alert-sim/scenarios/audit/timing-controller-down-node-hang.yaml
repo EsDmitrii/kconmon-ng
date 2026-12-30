@@ -1,0 +1,29 @@
+# Controller down 20m, node n5 hangs 2m later for 28m.
+name: timing-controller-down-node-hang
+description: >-
+  Audit of 2.5.2 (audit-timing.md): duplicate: UDPLossHigh x6, TCPChecksFailing x6, Zone*, NodeUnreachable 9m30s..25m30s, PairWentSilent x6. 3.0 target: KconmonControllerDown + NodeLost{n5} by the network arm in 3-5m (catalogue 6).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: controller_down, for: 20m}
+  - {at: 2m, event: node_hang, node: n5, for: 28m, restart_after: 0s}
+expect:
+  - {alert: KconmonControllerDown, labels: {}, from: 5m, to: 20m}
+  - {alert: UDPLossHigh, labels: {destination_node: n5, destination_zone: auto, instance: '10.244.0.1:9091', job: kconmon-ng-agent, pod: agent-n1, source_node: n1, source_zone: auto}, from: 7m, to: 20m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n5, destination_zone: auto, instance: '10.244.2.1:9091', job: kconmon-ng-agent, pod: agent-n3, source_node: n3, source_zone: auto}, from: 7m, to: 20m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n5, destination_zone: auto, instance: '10.244.6.1:9091', job: kconmon-ng-agent, pod: agent-n7, source_node: n7, source_zone: auto}, from: 7m, to: 20m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n1, n2, n3, n4, n6, n7], source_zone: auto}, from: 7m30s, to: 25m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n5, destination_zone: auto, instance: '10.244.1.1:9091', job: kconmon-ng-agent, pod: agent-n2, source_node: n2, source_zone: auto}, from: 7m30s, to: 20m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n5, destination_zone: auto, instance: '10.244.3.1:9091', job: kconmon-ng-agent, pod: agent-n4, source_node: n4, source_zone: auto}, from: 7m30s, to: 20m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n5, destination_zone: auto, instance: '10.244.5.1:9091', job: kconmon-ng-agent, pod: agent-n6, source_node: n6, source_zone: auto}, from: 7m30s, to: 20m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 8m, to: 25m}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z2}, from: 8m, to: 25m, engine: prometheus}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z2}, from: 8m30s, to: 26m, engine: vmalert}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 8m30s, to: 24m30s}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z2}, from: 8m30s, to: 25m}
+  - {alert: NodeUnreachable, labels: {destination_node: n5, destination_zone: auto}, from: 9m30s, to: 25m30s, engine: prometheus}
+  - {alert: NodeUnreachable, labels: {destination_node: n5, destination_zone: auto}, from: 10m30s, to: 26m, engine: vmalert}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 16m30s, to: 30m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 17m30s, to: 30m30s, engine: vmalert}

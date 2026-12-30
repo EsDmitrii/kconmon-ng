@@ -1,0 +1,47 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43c-rr2-old-ctrl
+description: probe, the instant term's age read from unrelated episodes (new nodes)
+model: '3.0'
+cluster:
+  nodes: 12
+  duration: 30m
+timeline:
+- at: 4m
+  event: node_hang
+  node: n09
+  for: 20m
+  restart_after: 60s
+- at: 4m
+  event: node_hang
+  node: n10
+  for: 20m
+  restart_after: 60s
+- at: 4m
+  event: node_hang
+  node: n11
+  for: 20m
+  restart_after: 60s
+- at: 4m
+  event: node_hang
+  node: n12
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 5m
+  - 12m
+  to:
+  - 24m
+  - 30m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+source: harvested from persist/probes/t43c-review/rr2/rr2-old-ctrl.yaml
+row: R-t43c

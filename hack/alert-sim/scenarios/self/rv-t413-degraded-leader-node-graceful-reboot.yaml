@@ -1,0 +1,47 @@
+# Reviewer probe (t413-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t413-degraded-leader-node-graceful-reboot
+description: review probe - degraded leader's own node n1 reboots gracefully (no drain) for 20m; spec 2.2 wants
+  silence.
+source: 'harvested from persist/probes/t413-review/zz-review-degraded-leader-node-graceful-reboot.yaml (was: review
+  probe T4.13 circle 3)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: -5m
+  event: controller_degraded
+  reason: forbidden
+  for: 35m
+- at: 0
+  event: reboot
+  node: n1
+  for: 20m
+expect:
+- alert: KconmonControllerDegraded
+  labels:
+    scope: self
+    severity: warning
+  from:
+  - 0s
+  - 1m
+  to:
+  - 30m
+  - 31m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: KconmonControllerDegraded
+      labels:
+        scope: self
+        severity: warning
+      from:
+      - 0s
+      - 2m30s
+      to:
+      - 30m
+      - 32m30s

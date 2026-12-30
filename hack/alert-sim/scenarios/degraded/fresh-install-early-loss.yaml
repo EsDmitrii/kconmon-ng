@@ -1,0 +1,12 @@
+# Fresh install: 10 minutes of data, then n4 loses 1% for 90 minutes.
+name: fresh-install-early-loss
+description: >-
+  A loss in the first hours of data is not chronic: a pair's 24h loss needs half a day of its 15m
+  windows (minCoverage), so a median of the few windows a young pair has does not page
+  NodeNetworkLossChronic, during the loss or after it.
+source: degraded card Y1 (probe zcard/fresh-install-early-loss, P30)
+model: "3.0"
+cluster: {nodes: 7, warmup: 10m, duration: 3h}
+timeline:
+  - {at: 0, event: loss, node: n4, pct: 1, seed: 3, for: 90m}
+expect_silent: true

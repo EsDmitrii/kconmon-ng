@@ -1,0 +1,62 @@
+family: target
+card: cards/target.md
+cells:
+  - target/dns-later-burst.yaml
+  - target/external-later-burst.yaml
+  - target/dns-inbound-loss.yaml
+  - target/external-inbound-loss.yaml
+  - target/dns-new-nodes-fail.yaml
+  - target/dns-lossy-node.yaml
+  - target/dns-bursty-loss.yaml
+  - target/external-bursty-loss.yaml
+  - target/dns-gap.yaml
+  - target/external-gap.yaml
+  - target/external-two-sources.yaml
+  - target/external-sparse-one-failure.yaml
+  - catalogue/30-coredns-down.yaml
+  - catalogue/30-node-resolver.yaml
+  - catalogue/30-coredns-blip-60s.yaml
+base:
+  - spec: target/rv-p24-q3-mid-rate.yaml
+    subject: n5
+    anchors: {pending: 1m, firing: 10m, tail: 28m, after: 37m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  - id: later-loss-explains-dns
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: ' + %v >= on (node) group_left () %s" $clean'
+    new: ' + %v + 3600 >= on (node) group_left () %s" $clean'
+    cell: target/dns-later-burst.yaml@
+  - id: later-loss-explains-external
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: ' + %v >= on (node) group_left () %s" $lastOk'
+    new: ' + %v + 3600 >= on (node) group_left () %s" $lastOk'
+    cell: target/external-later-burst.yaml@60s
+  - id: omit-inbound
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- range $dir := list "source_node" "destination_node" }}'
+    new: '{{- range $dir := list "source_node" }}'
+    cell: target/external-inbound-loss.yaml
+  - id: oversample-loss
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$t.groupRead (float64 $nd.threshold) $b (include "kconmon-ng.rules.duration" (max $t.resolutionMs $t.evaluationIntervalMs))'
+    new: '$t.groupRead (float64 $nd.threshold) $b $t.evaluationInterval'
+    cell: target/dns-bursty-loss.yaml@price-60s
+  # B1: the fast form remembered for the record's keep, not for B: a failure after the burst pages too early
+  - id: no-remembered-fast-form
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$t.groupRead (float64 $nd.threshold) $b (include "kconmon-ng.rules.duration" (max $t.resolutionMs $t.evaluationIntervalMs))'
+    new: '$t.groupRead (float64 $nd.threshold) $keep (include "kconmon-ng.rules.duration" (max $t.resolutionMs $t.evaluationIntervalMs))'
+    cell: target/dns-bursty-loss.yaml@price
+  - id: no-remembered-fast-form-external
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$t.groupRead (float64 $nd.threshold) $b (include "kconmon-ng.rules.duration" (max $t.resolutionMs $t.evaluationIntervalMs))'
+    new: '$t.groupRead (float64 $nd.threshold) $keep (include "kconmon-ng.rules.duration" (max $t.resolutionMs $t.evaluationIntervalMs))'
+    cell: target/external-bursty-loss.yaml@price
+  # B1: no stale bound: bursts keep the remembered fast form up for good and the node's lookups never page
+  - id: no-stale-bound
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'last_over_time(kconmon:dns_failing:state[%s]) < 1"'
+    new: 'last_over_time(kconmon:dns_failing:state[%s]) < 99"'
+    cell: target/dns-bursty-loss.yaml

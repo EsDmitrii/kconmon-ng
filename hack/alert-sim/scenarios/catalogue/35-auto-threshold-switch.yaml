@@ -1,0 +1,16 @@
+# A sparse fleet with autoThreshold 8: an eighth node joins and moves the plan from full mesh to
+# sparse, and leaves drained 20 minutes later, which moves it back.
+name: 35-auto-threshold-switch
+description: >-
+  Spec 4.1 #35: autoThreshold switching full and sparse pages nothing. Pairs the new plan drops stop
+  being probed and lose their verdicts (absent, not down); pairs it adds start from zero counters.
+source: alerting design 3.0, section 4.1, entry 35
+model: "3.0"
+cluster: {nodes: 8, topology: sparse, auto_threshold: 8, duration: 40m}
+timeline:
+  - {at: 0, event: node_add, node: n8, pull: 30s}
+  - {at: 20m, event: node_remove, node: n8, drained: true}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}

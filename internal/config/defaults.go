@@ -1,6 +1,21 @@
 package config
 
-import "time"
+import (
+	"time"
+
+	"github.com/EsDmitrii/kconmon-ng/internal/checker"
+)
+
+// DefaultTCPTimeout is 3s, not 1s: 1s is the Linux initial SYN retransmission timeout, so one lost
+// SYN failed the probe.
+const DefaultTCPTimeout = 3 * time.Second
+
+// DefaultStateConfigMapName is the state ConfigMap of a release named kconmon-ng; the chart always
+// passes its own.
+const DefaultStateConfigMapName = "kconmon-ng-controller-state"
+
+// DefaultDepartureBound is controller.presence.departureBound's default (owner call 1, 15.11).
+const DefaultDepartureBound = 30 * time.Minute
 
 func DefaultConfig() *Config {
 	return &Config{
@@ -12,17 +27,19 @@ func DefaultConfig() *Config {
 		LogLevel:           "info",
 		LogFormat:          "json",
 		FailureDomainLabel: "topology.kubernetes.io/zone",
+		Agent:              AgentConfig{Flap: AgentFlapConfig{MinBreakRounds: DefaultMinBreakRounds}},
 		Checkers: CheckersConfig{
 			TCP: TCPCheckerConfig{
 				Enabled:  true,
 				Interval: 5 * time.Second,
-				Timeout:  1 * time.Second,
+				Timeout:  DefaultTCPTimeout,
 			},
 			UDP: UDPCheckerConfig{
-				Enabled:  true,
-				Interval: 5 * time.Second,
-				Timeout:  250 * time.Millisecond,
-				Packets:  5,
+				Enabled:      true,
+				Interval:     5 * time.Second,
+				ProbeTimeout: time.Second,
+				PacketGap:    20 * time.Millisecond,
+				Packets:      5,
 			},
 			ICMP: ICMPCheckerConfig{
 				Enabled:  true,
@@ -39,9 +56,10 @@ func DefaultConfig() *Config {
 			},
 			DNS: DNSCheckerConfig{
 				Enabled:  true,
-				Interval: 5 * time.Second,
-				Timeout:  2 * time.Second,
-				Hosts:    []string{"kubernetes.default.svc.cluster.local"},
+				Interval: time.Second,
+				Timeout:  900 * time.Millisecond,
+				// The loader swaps in the Pod's cluster domain when the config leaves hosts empty.
+				Hosts: []string{checker.DefaultDNSHost(checker.DefaultClusterDomain)},
 			},
 			HTTP: HTTPCheckerConfig{
 				Enabled:  false,
@@ -50,8 +68,24 @@ func DefaultConfig() *Config {
 				Targets:  nil,
 			},
 			MTR: MTRCheckerConfig{
-				Cooldown: 60 * time.Second,
-				MaxHops:  30,
+				Cooldown:       60 * time.Second,
+				MaxHops:        30,
+				Cycles:         200,
+				Interval:       time.Second,
+				Size:           1000,
+				TargetCooldown: 15 * time.Minute,
+				MaxConcurrent:  2,
+				MaxPerHour:     6,
+				Trigger:        MTRTriggerConfig{Window: 60 * time.Second, LostPackets: 3, LossRatio: 0.02},
+			},
+			// No anchors by default: an adopter's nodes send nothing to public addresses unasked.
+			Uplink: UplinkCheckerConfig{
+				Enabled:      true,
+				Interval:     5 * time.Second,
+				Packets:      10,
+				PacketGap:    20 * time.Millisecond,
+				ProbeTimeout: time.Second,
+				Gateway:      UplinkGatewayConfig{Discovery: "auto"},
 			},
 			// External probing is opt-in and has no default allowlist on purpose.
 			External: ExternalCheckerConfig{
@@ -69,17 +103,18 @@ func DefaultConfig() *Config {
 			ExternalGateway: ExternalGatewayConfig{Enabled: false, Port: 9443},
 			// On by default: the body is empty until an external agent registers, so it costs an
 			// installation without the gateway nothing.
-			PrometheusSD: PrometheusSDConfig{Enabled: true},
+			PrometheusSD:   PrometheusSDConfig{Enabled: true},
+			StateConfigMap: StateConfigMapConfig{Name: DefaultStateConfigMapName},
+			Presence:       PresenceConfig{DepartureBound: DefaultDepartureBound},
+			CallerBinding:  CallerBindingNode,
 		},
 		// Full mesh by default: sparse is an opt-in for fleets where N*(N-1) pairs stop being
-		// affordable. The sparse knobs default to a plan that stays connected (ring) and keeps
-		// every zone pair observed (chords).
+		// affordable.
 		Topology: TopologyConfig{
 			Mode: TopologyModeFull,
 			Sparse: SparseTopologyConfig{
-				RingDegree:    2,
-				ZoneChords:    2,
-				AutoThreshold: 0,
+				ProbersPerNode: DefaultProbersPerNode,
+				AutoThreshold:  0,
 			},
 		},
 		Observability: ObservabilityConfig{

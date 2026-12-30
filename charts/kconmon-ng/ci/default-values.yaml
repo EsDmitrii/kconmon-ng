@@ -1,8 +1,5 @@
 ---
 # Default values for chart testing (matches values.yaml)
-controller:
-  replicaCount: 1
-
 agent:
   image:
     tag: "0.1.0"

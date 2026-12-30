@@ -1,0 +1,16 @@
+# A node joins and, five minutes later, loses 5% for 30 minutes.
+name: young-node-loss
+description: >-
+  A node without a covered 24h loss of its own is judged on its zone pair's baseline alone: its young
+  pairs' few windows are no baseline, so a loss that starts soon after the join pages
+  NodeNetworkDegraded as on any other node.
+source: degraded card C3 (P17, row 41)
+model: "3.0"
+cluster: {nodes: 8, duration: 45m}
+timeline:
+  - {at: 0, event: node_add, node: n8}
+  - {at: 5m, event: loss, node: n8, pct: 5, seed: 3, for: 30m}
+expect:
+  # 13 minutes after the first lossy probe, as on the base: the join five minutes before the loss holds the
+  # first median back a minute.
+  - {alert: NodeNetworkDegraded, labels: {node: n8, scope: node, severity: warning}, from: [18m, 18m30s], to: [39m, 40m30s]}

@@ -1,0 +1,40 @@
+name: zone-split-pending-rule-hole
+description: >-
+  The partition starts with two hung nodes. A rule evaluation gap while the
+  partition is pending must not let NodesUnreachable page ahead of it. Both
+  engines must page exactly once for the partition, including after a 5m gap.
+source: group-nu G5, O3 pending
+model: "3.0"
+row: GNM
+cluster:
+  nodes: 9
+  zones:
+    zone-a: [n1, n2, n3, n4]
+    zone-b: [n5, n6, n7, n8]
+    zone-c: [n9]
+  controller: {nodes: [n9]}
+  prometheus: n9
+  coredns: [n9]
+  duration: 30m
+timeline:
+  - &cut {at: 0, event: pair_block, a: [n1, n2, n3, n4], b: [n5, n6, n7, n8], for: 20m}
+  - &first {at: 0, event: node_hang, node: n4, for: 20m, restart_after: 60s}
+  - &second {at: 0, event: node_hang, node: n8, for: 20m, restart_after: 60s}
+  - {at: 2m, event: rule_hole, for: 2m}
+expect:
+  - &page {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [4m, 6m], to: [21m30s, 22m]}
+profiles:
+  long:
+    timeline: [*cut, *first, *second, {at: 2m, event: rule_hole, for: 5m}]
+    expect:
+      - {<<: *page, from: [7m, 9m]}
+  60s:
+    cluster: &slow {scrape: 60s, dedup: 60s}
+    timeline: [*cut, *first, *second, {at: 3m30s, event: rule_hole, for: 2m}]
+    expect:
+      - {<<: *page, from: [5m30s, 8m30s], to: [22m30s, 23m]}
+  60s-long:
+    cluster: *slow
+    timeline: [*cut, *first, *second, {at: 3m30s, event: rule_hole, for: 5m}]
+    expect:
+      - {<<: *page, from: [8m30s, 11m30s], to: [22m30s, 23m]}

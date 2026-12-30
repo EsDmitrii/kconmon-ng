@@ -1,0 +1,20 @@
+# Every UDP write from n1 to n2 fails for 10m (EPERM from a local egress rule): nothing goes out.
+name: verdict-udp-send-fail
+description: >-
+  A burst whose every write fails adds nothing to either packet counter, so it is no loss: the
+  fast UDP loss ratio is absent once the window holds no sent packet, and the 15m one still sees
+  the packets from before the fault. The probe itself fails (udp_results fail), so pair_fail
+  reads one probe in three. TCP and ICMP pass: no down verdict.
+source: alerting design 3.0, sections 3.2 and 3.4; internal/checker/udp.go write failures
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 14m}
+timeline:
+  - {at: 0, event: udp_send_fail, src: n1, dst: n2, for: 10m}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n1, destination_node: n2}, value: absent, from: [45s, 1m30s], to: [10m, 10m30s], else: 0}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: n1, destination_node: n2}, value: [0.33, 0.34], from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

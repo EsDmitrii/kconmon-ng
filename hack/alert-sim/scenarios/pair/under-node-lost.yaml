@@ -1,0 +1,35 @@
+# n5 hangs for 20 minutes; the controller's lost state lands earlier or later than the pair picture.
+name: under-node-lost
+description: >-
+  The pair alerts stay quiet under NodeLost, its pending included, whichever side leads: the
+  controller's lost state 20s sooner (config.controllerAgentTtl at its schema minimum, 10s) or 15s
+  later than the pair verdicts, and the hang shifted by one scrape interval.
+source: alerting design 3.0, section 2.1 (one trouble, one alert)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m30s], to: [20m, 23m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 7m], to: [20m, 24m]}
+  "lost10":
+    cluster: {lost_grace: 10s}
+  "lost45":
+    cluster: {lost_grace: 45s}
+  "shifted":
+    timeline:
+      - {at: 15s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  "60s-lost10":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 10s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 7m], to: [20m, 24m]}
+  "60s-lost45":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 45s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 7m], to: [20m, 24m]}
+  "for-floor":
+    values: {prometheusRule.pairNetworkDown.for: 2m30s, prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.udpLossHigh.for: 2m30s}

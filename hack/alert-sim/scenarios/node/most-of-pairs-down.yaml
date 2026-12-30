@@ -1,0 +1,17 @@
+# A node loses four of its six pairs, both ways, for 20 minutes.
+name: most-of-pairs-down
+description: >-
+  Four of six pairs is a strict majority in both directions: NodeNetworkDown with both directions
+  in the annotation, its agent registered and scraped through the nodes it still reaches.
+source: alerting design 3.0, sections 3.4 and 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7]}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3, n4], for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m], annotations: {direction: "both: it and its peers cannot reach each other"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m], annotations: {direction: "both: it and its peers cannot reach each other"}}

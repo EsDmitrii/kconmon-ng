@@ -42,6 +42,8 @@ export interface RunPairRow {
   recordedAt?: string;
   /** Set on a pmtu result: what the path MTU search found. */
   pmtu?: PMTUReading;
+  /** Set on an episode run's result: the trace's report as `mtr -r` text. */
+  reportText?: string;
 }
 
 /** PMTUReading is a pmtu result's details (internal/model PMTUDetails), read defensively. */
@@ -88,6 +90,7 @@ function fromResult(r: RunResult): RunPairRow {
     error: r.error,
     recordedAt: r.recordedAt,
     pmtu: pmtuReadingOf(r.result),
+    ...(typeof r.reportText === "string" && r.reportText !== "" ? { reportText: r.reportText } : {}),
   };
 }
 

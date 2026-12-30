@@ -22,7 +22,8 @@ fullnameOverride: ""
 # == 2. Shared config == runtime config for controller and agents, hot-reloaded from a ConfigMap.
 
 config:
-  # Prefix for every exported metric; changing it renames all of them.
+  # Prefix for every exported metric; changing it renames all of them. At most 44 characters (the
+  # built-in rules repeat it in every raw selector).
   metricsPrefix: kconmon_ng
   # Serves /metrics and health; must differ from grpcPort.
   httpPort: 8080
@@ -43,16 +44,26 @@ config:
   controllerAgentTtl: 30s
   # Per-protocol checkers; for an enabled one, interval must be at least 100ms and timeout at least 1ms.
   checkers:
-    # TCP dial to a peer's port (L4 reachability).
+    # TCP dial to a peer's port (L4 reachability), then GET /readyz on it.
     tcp:
       enabled: true
       interval: 5s
-      timeout: 1s
-    # UDP probe measuring packet loss to a peer.
+      # One deadline for the connect and /readyz together; it must stay below interval. 3s since
+      # 3.0.0: the old 1s equals the Linux initial SYN retransmission timeout, so one lost SYN failed
+      # the probe. An interval of 3s or less needs a shorter timeout set here.
+      timeout: 3s
+    # UDP probe measuring packet loss to a peer: one burst of packets per probe, packetGap apart,
+    # answered against a single deadline. packets x packetGap + probeTimeout must stay below interval.
+    # Tuning probeTimeout or packetGap needs agent images 3.0.0 or newer: the chart writes either key
+    # only when it differs from these defaults, and an older agent refuses it. The 2.x per-packet
+    # timeout is gone; any value but its old default 250ms fails the render.
     udp:
       enabled: true
       interval: 5s
-      timeout: 250ms
+      # Deadline for the whole burst, counted from the last packet's send slot; a later echo is lost.
+      probeTimeout: 1s
+      # Spacing of the burst's packets; 0s sends them back to back.
+      packetGap: 20ms
       # Packets per probe, used to compute the loss ratio; must be >= 1.
       packets: 5
     # ICMP ping reachability/loss; runs on the unprivileged ICMP socket
@@ -79,11 +90,15 @@ config:
     # DNS resolution check.
     dns:
       enabled: true
-      interval: 5s
-      timeout: 2s
-      # Names to resolve; must be non-empty when the checker is enabled.
-      hosts:
-        - kubernetes.default.svc.cluster.local
+      interval: 1s
+      timeout: 900ms
+      # Names to resolve, each exactly as written. Without a trailing dot a name with fewer than five
+      # dots tries the Pod's three search suffixes first (ndots:5): eight queries a lookup, six of them
+      # NXDOMAIN. Empty resolves kubernetes.default.svc.<clusterDomain>. with one A and one AAAA query.
+      hosts: []
+      # Cluster domain of the default name; empty reads it from the Pod's search list, cluster.local
+      # when that has no svc.<domain> entry.
+      clusterDomain: ""
       # Explicit resolvers as "host" or "host:port"; empty uses the Pod's own.
       resolvers: []
     # HTTP endpoint check; targets are required when enabled.
@@ -93,12 +108,54 @@ config:
       timeout: 5s
       # [{url, method, expectStatus, bodyPattern}]
       targets: []
-    # Reactive traceroute fired on probe failures.
+    # Uplink localization: per interval one burst of ICMP echoes (packets, packetGap apart, one
+    # deadline probeTimeout after the last send) to the node's gateway and to each anchor, on the
+    # unprivileged ping socket, each burst on a fresh socket. It never pages by itself; it tells a
+    # node's uplink from the cluster's network (the locus) and feeds NodeUplinkDegraded. Where the
+    # node's net.ipv4.ping_group_range excludes the agent's group the checker is off on that node
+    # (state="socket_denied" on kconmon_ng_uplink_target_info). Non-default keys need agent images
+    # 3.0.0 or newer. The chart writes the block only when it differs from these defaults.
+    uplink:
+      enabled: true
+      interval: 5s
+      packets: 10
+      packetGap: 20ms
+      probeTimeout: 1s
+      gateway:
+        # auto: the route table under agent.hostNetwork, else a TTL walk from the pod to the first
+        # router past the node. route | trace force one; off for clusters with an egress gateway,
+        # where the pod's first router belongs to another node.
+        discovery: auto
+      # [{name, address}]: fixed IP addresses past the uplink, labelled by name. Empty by default:
+      # nothing leaves the nodes toward public addresses unasked. Without anchors only the gateway
+      # and the segment are measured, and a cut uplink cannot be told from a gateway that stopped
+      # answering echo, so NodeUplinkDegraded cannot page on it. Names are unique, and gateway is the
+      # gateway's own target. Example: [{name: cloudflare, address: 1.1.1.1}, {name: google, address: 8.8.8.8}]
+      anchors: []
+    # The episode trace: the agent traces a lossy target (worst anchor, worst peer in another segment,
+    # worst peer in its own) toward the peer's NODE address, mtr's report shape. The defaults are
+    # Hetzner's `mtr -s 1000 -r -c 200`: 1000 bytes, 200 cycles at 1s, about 3m20s a trace. Every key
+    # but maxHops needs agent images 3.0.0 or newer off its default, as uplink's. 2.x's cooldown (60s per
+    # pair) is removed: anything but that old default fails the render with a pointer to targetCooldown.
     mtr:
-      # Minimum gap between MTR runs for the same pair.
-      cooldown: 60s
       # Maximum traceroute hops; 1-64.
       maxHops: 30
+      # Probes per hop, 1-1000.
+      cycles: 200
+      # Time between cycles.
+      interval: 1s
+      # IP-level bytes per probe, 0-65000.
+      size: 1000
+      # Minimum gap between two traces of one target.
+      targetCooldown: 15m
+      # Traces running at once on one node, and traces a node may start in an hour.
+      maxConcurrent: 2
+      maxPerHour: 6
+      # A target is lossy at lostPackets or more lost and lossRatio or more of those sent within window.
+      trigger:
+        window: 60s
+        lostPackets: 3
+        lossRatio: 0.02
     # Probes to destinations that are not peer agents.
     external:
       # Off means the block is not parsed and no external probe can run.
@@ -116,27 +173,34 @@ config:
 
 # Probe topology plan, part of the same shared config (rendered into the shared ConfigMap, read by
 # the controller's leader). full is today's behaviour: every agent probes every peer, N*(N-1)
-# directed pairs. sparse trims that to a ring over sorted node names plus cross-zone chords —
-# connectivity and zone-pair coverage hold (property-tested), while pairs and their metric series
-# scale ~linearly with N instead of quadratically. Under sparse, pairs the plan drops STOP being
-# probed: the console matrix marks them unplanned, and PairWentSilent only fires for pairs present
-# in <prefix>_probe_intended, which agents export from this release. Version skew: the key is
-# emitted only when mode=sparse, because a pre-2.3.0 controller image rejects it and crashloops —
-# upgrade the images first, flip the mode second.
+# directed pairs. sparse trims that to probersPerNode targets per node, picked by hashing the node
+# names, so every node also has probersPerNode probers and the nodes of one rack are not left probing
+# only each other; every ordered zone pair keeps at least one probe. Pairs and their metric series
+# scale linearly with N instead of quadratically. Under sparse, pairs the plan drops STOP being
+# probed: the console matrix marks them unplanned, and PairWentSilent only fires for pairs present in
+# <prefix>_probe_intended, which agents export from 2.3.0. Version skew: the key is emitted only when
+# mode=sparse, because a pre-2.3.0 controller image rejects it and crashloops — upgrade the images
+# first, flip the mode second.
 topology:
-  # full | sparse.
-  mode: full
+  # full | sparse. sparse still probes the full mesh while the fleet is under sparse.autoThreshold,
+  # so the default is full mesh through 75 nodes and sparse above. Full mesh is supported through 75
+  # nodes; set full on purpose only below that, an upgrade with --reuse-values keeps the stored mode.
+  mode: sparse
   # Read only when mode=sparse.
   sparse:
-    # Ring successors per node over the sorted node-name circle; the ring is what guarantees the
-    # plan stays connected.
-    ringDegree: 2
-    # Cross-zone peers each agent probes on top of the ring, 0-64, chosen by HRW hashing; 0 leaves
-    # zone coverage to whatever the ring happens to cross.
-    zoneChords: 2
+    # Targets per node, and probers per node: an even number from 2 to 16. Up to 4 the plan is two
+    # independent hash permutations of the node names, half from each; above 4 it is one hashed ring
+    # where every node probes the probersPerNode nodes after it. Fleets of at most this many nodes are
+    # full mesh. ringDegree and zoneChords, the 2.x knobs, are removed: anything but their old default
+    # (2) fails the render.
+    # Must cover minPeers for enabled NodeLost (network), NodeNetworkDown,
+    # NodeNetworkDegraded and KconmonAgentUnresponsive rules.
+    # Six probers give node and zone alerts more observers than four did (the default before 3.0.0).
+    probersPerNode: 6
     # Fleets SMALLER than this many nodes get the full mesh regardless of mode; 0 means no such
     # floor. Sparse only pays for itself at scale, and a small fleet is better off measured whole.
-    autoThreshold: 0
+    # 76 is full mesh through 75 nodes and sparse above; full mesh above 75 is experimental.
+    autoThreshold: 76
 
 # == 3. Database == PostgreSQL the Console stores history, users and the audit log in.
 # BRING YOUR OWN server — CNPG, Percona, RDS, plain postgres, anything that speaks a postgres:// DSN;
@@ -158,6 +222,8 @@ database:
     annotations: {}
     labels: {}
     dsn: ""
+  # Per console replica. Allow one query connection, two more for the scheduler,
+  # one for alerting and one for alert webhooks (alerting, a key and a Prometheus URL).
   maxConns: 10
   connectTimeout: 10s
   # Run the embedded goose migrations at startup.
@@ -199,19 +265,28 @@ agent:
   # It needs serviceMonitor.enabled and the chart refuses the combination otherwise; without the
   # operator, copy the equivalent metric_relabel_configs from docs/metrics.md into your own scrape
   # config. What each mode keeps, per DIRECTED NODE PAIR (N nodes make N*(N-1) of them):
-  #   full          78 series/pair: everything the agent exports.
-  #   counters-only 14 series/pair: drops the four per-pair histograms (64 of the 78); the
-  #                 loss/jitter gauges and result counters stay, so every pair alert keeps firing.
-  #   zone-only     ~0 series/pair: drops every series naming a destination node (histograms,
-  #                 gauges, counters, MTR). What remains is the zone family (~76 series per
-  #                 DIRECTED ZONE PAIR, so ~76*Z^2 for Z zones) plus the DNS/HTTP/external
-  #                 families, which are linear in node count. Path MTU black holes then alert as
+  #   full          83 series/pair: everything the agent exports, plus up to 7 tcp_failures_total
+  #                 series (one per reason) while a pair fails.
+  #   counters-only 17 series/pair: drops the four per-pair histograms (66 of the 83); the
+  #                 loss/jitter gauges and the result, packet and failure counters stay, so every
+  #                 pair alert keeps firing.
+  #   zone-only     0 series/pair: drops every series naming a destination node (histograms,
+  #                 gauges, counters, MTR). What remains is the zone family (79 series per agent
+  #                 and destination zone, so 78*N*Z for N agents and Z zones), the per-agent
+  #                 probe-size and CPU starvation gauges, and the DNS/HTTP/external families,
+  #                 which are linear in node count. Path MTU black holes then alert as
   #                 ZonePathMTUBlackHole, per zone pair.
   # zone-only requires agents new enough to export the zone family, or Prometheus goes dark on the
   # mesh while the console (which does not scrape) keeps working.
   metrics:
     # full | counters-only | zone-only.
     detail: full
+  flap:
+    # A break of the agent's peer probing (more than half of its peers lost on tcp and icmp, or no
+    # round run) this many tcp rounds long counts in agent_peer_breaks_long_total, which the node
+    # episode records read: 5 at the 5s interval sits between a 20s CNI restart and a 30s stall.
+    # Written to the agent only off this default, as an agent older than 3.0.0 refuses the key.
+    minBreakRounds: 5
   podAnnotations: {}
   image:
     repository: ghcr.io/esdmitrii/kconmon-ng-agent
@@ -228,10 +303,8 @@ agent:
   # Default runs an agent on every node, including tainted ones.
   tolerations:
     - operator: Exists
-  # No added capabilities: ICMP and MTR use the unprivileged ICMP socket the ping_group_range sysctl
-  # below opens. Add NET_RAW here only if you also make it effective (a root container, or ambient
-  # caps) — it buys intermediate MTR hops on kernels that withhold them from ping sockets, and costs
-  # the restricted PSS profile.
+  # ICMP and uplink bursts use unprivileged ping sockets. MTR reads the
+  # error queue on ICMP or UDP and requires no added capability.
   securityContext:
     allowPrivilegeEscalation: false
     readOnlyRootFilesystem: true
@@ -276,20 +349,52 @@ agent:
   # Empty renders nothing. The agent is the workload worth raising: under node pressure the kubelet
   # evicts lowest priority first, and the first pod gone should not be the one reporting the node.
   priorityClassName: ""
+  # The agent pod's terminationGracePeriodSeconds, also passed to the agent: on shutdown it retries
+  # Deregister until 2s before this deadline, since without the controller's ACK a planned
+  # departure counts as a lost agent. With the controller unreachable a stopping agent takes that
+  # long to exit.
+  terminationGracePeriodSeconds: 30
   # DaemonSet rollout strategy, passed through verbatim. One node at a time is the safe default and
   # a slow one: on hundreds of nodes raise maxUnavailable (count or percentage) or use OnDelete.
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
       maxUnavailable: 1
+  # The agent's own ServiceAccount, bound to nothing (the agent never calls the apiserver). A kubelet
+  # may get a token for any account a pod on its node names, so the agent must not share the
+  # controller's. With serviceAccount.create it is created under this name, empty means
+  # <fullname>-agent. With create false name an account you manage; empty keeps the agent on
+  # serviceAccount.name, the controller's, as in 2.5.
+  serviceAccount:
+    name: ""
 
 # == 6. Controller == Deployment serving peer lists over gRPC and watching nodes as leader.
 
 controller:
-  # Controller replicas; only the leader is active, extras are HA standby.
-  replicaCount: 1
-  # Leader election; false also disables zone enrichment and expected_agents.
+  # Controller replicas; only the leader is active, the others stand by. Empty means 2 with
+  # leaderElection, so a node that hangs with the leader costs a lease expiry instead of the whole
+  # monitor, and 1 without, where a second replica would split the mesh.
+  replicaCount: null
+  # Leader election between replicas; false = the single replica leads.
   leaderElection: true
+  # The ConfigMap where the controller keeps what the API cannot tell it: which agent pods left with a
+  # Deregister, and the external agents. The chart creates it without data and only the controller
+  # writes it. Empty = <fullname>-controller-state.
+  stateConfigMap:
+    name: ""
+  presence:
+    # How long a node whose agent left with a Deregister reads departed before it reads lost, counted
+    # from the Deregister. A node cordoned before it went down has no bound. At least 20m30s (a
+    # 20-minute planned reboot plus the 30s the returning agent gets to register).
+    departureBound: 30m
+  # Where an agent's Register and Deregister may come from. strict: a pod-network agent's pod IPs.
+  # node: also its node's addresses and spec.podCIDRs, and an address nothing lists as a first use
+  # bound to the agent's pod UID, logged and counted (kube-proxy masqueradeAll sends from the node's
+  # address, or on an overlay from its tunnel address). off: any caller, logged and counted in
+  # controller_callers_unbound_total; for a service-mesh sidecar on the controller, which hands every
+  # call over from loopback. A hostNetwork agent: its node's addresses or a first use, in strict and
+  # node alike. See SECURITY.md.
+  callerBinding: node
   events:
     # Domain event stream for the Console's realtime ingester (leader-only).
     enabled: false
@@ -370,11 +475,18 @@ controller:
       memory: 64Mi
   nodeSelector: {}
   tolerations: []
+  # Empty renders a preferred podAntiAffinity by kubernetes.io/hostname over the controller's own
+  # pods, so the replicas land on different nodes where they can. A set affinity replaces it whole,
+  # never merged: keep a podAntiAffinity in yours, or set {podAntiAffinity: {}} for none at all.
   affinity: {}
   # Empty renders nothing.
   priorityClassName: ""
-  # PodDisruptionBudget; rendered only at replicaCount > 1, since minAvailable 1 over a single
-  # replica blocks every voluntary eviction and hangs node drains.
+  # The controller pod's grace period. A stopping leader flushes its state, waits for the last
+  # Deregisters, releases the lease and stops gRPC and HTTP, about 28s at worst, too close to the
+  # Kubernetes default of 30s.
+  terminationGracePeriodSeconds: 45
+  # PodDisruptionBudget; rendered only at more than one effective replica, since minAvailable 1 over
+  # a single replica blocks every voluntary eviction and hangs node drains.
   pdb:
     enabled: true
     minAvailable: 1
@@ -511,6 +623,10 @@ console:
     # Alert-transition poll cadence, and the resolution granularity of every
     # alert.resolved delivery; emitted only with webhooks and alerting both on.
     alertPollInterval: 30s
+    # Public base URL of the console (path prefix included, no trailing slash) that Slack, Telegram
+    # and Alertmanager-format messages link to. Empty falls back to the root of
+    # console.auth.oidc.redirectURL; without OIDC the messages carry no link.
+    externalURL: ""
 
   # -- 7.4 alerting -- Console-managed Prometheus alert rules, reconciled into one PrometheusRule.
   alerting:
@@ -738,18 +854,36 @@ console:
 
 # == 8. Observability == objects for a Prometheus Operator you already run; this chart installs none.
 
-# Ships dashboards/*.json as ConfigMaps for the Grafana sidecar to pick up.
+# Ships dashboards/*.json as ConfigMaps for the Grafana sidecar to pick up, or as grafana-operator
+# GrafanaDashboard objects.
 dashboards:
   enabled: false
-  # Empty renders into the release namespace; set it where your Grafana sidecar watches.
+  # Objects to ship them as, one or both: ConfigMap (labelled for the Grafana sidecar) and
+  # GrafanaDashboard (grafana.integreatly.org/v1beta1, needs the grafana-operator CRDs).
+  kinds: [ConfigMap]
+  # Empty renders into the release namespace; set it where your Grafana sidecar or the grafana-operator
+  # watches.
   namespace: ""
-  # Label the Grafana sidecar selects on, and its value.
+  # Label the Grafana sidecar selects on, and its value; ConfigMaps only.
   label: grafana_dashboard
   labelValue: "1"
-  # Grafana folder the sidecar files them under; empty leaves it at the sidecar default.
+  # Grafana folder title they are filed under; empty leaves it at the sidecar or operator default.
   folder: kconmon-ng
+  # Labels and annotations on every dashboard object.
   extraLabels: {}
   annotations: {}
+  # The GrafanaDashboard fields the chart sets.
+  grafanaDashboard:
+    # Label selector of the Grafana instances to import into; empty selects every one in the namespace.
+    # The operator refuses a change on an existing object: delete the GrafanaDashboards to change it.
+    instanceSelector: {}
+    # Also import into Grafana instances in other namespaces. Turning it off again needs the objects
+    # deleted first; the operator refuses the update.
+    allowCrossNamespaceImport: false
+    # UID of an existing Grafana folder, in place of the folder title above (the operator refuses both).
+    folderUID: ""
+    # How often the operator re-applies them, a Go duration; empty keeps the operator's default.
+    resyncPeriod: ""
 
 # ServiceMonitor for /metrics; needs the operator CRDs.
 serviceMonitor:
@@ -776,27 +910,342 @@ scrapeConfig:
     # Scrape interval; empty falls back to serviceMonitor.interval.
     interval: ""
 
-# PrometheusRule with the built-in alerts; rule text lives in templates/_rules.tpl, tuning here.
+# PrometheusRule with the built-in alerts; rule text lives in templates/_rules_*.tpl, tuning here.
+# Every rule block takes enabled, for, severity and labels (added to additionalLabels, its own win).
+# The 2.x blocks nodeUnreachable, nodeIsolated, pairWentSilent, zoneChecksFailing and zoneLossHigh
+# are removed in 3.0.0: one that differs from its 2.5.2 defaults fails the render, naming the alerts
+# that replace its rule.
+
+# Write alert for durations with larger units first, e.g. 1m30s or 90s.
 prometheusRule:
   enabled: false
-  # UDP loss ratio above threshold on a pair.
-  udpLossHigh:
+  # Data resolution the rule windows are sized from: max(scrape interval, dedup interval), a
+  # Prometheus duration. Empty takes serviceMonitor.interval while the chart's ServiceMonitor is on;
+  # otherwise the render fails. Set it on VictoriaMetrics with -dedup.minScrapeInterval: the chart
+  # cannot see dedup. The fast window is max(1m, 4 x resolution), the slow one twice that.
+  resolution: ""
+  # How often the verdict records and the alerts evaluate: at most half the fast window, so two
+  # evaluations see every window.
+  evaluationInterval: 30s
+  # How often the 24h and 7d windows (flapping, chronic loss, baselines) evaluate; not below
+  # evaluationInterval.
+  slowInterval: 5m
+  # How far behind the evaluation time vmalert queries: its -rule.evalDelay, 30s by default and meant
+  # to equal vmselect's -search.latencyOffset. Slow records are read over 2 x slowInterval plus this;
+  # set it to your value if you run either flag off its default. Prometheus has no such delay.
+  evalDelay: 30s
+  # Labels on every built-in alert, e.g. {jsm: "true", team: network}, or {shadow: "true"} for a trial
+  # run routed apart. severity, scope and namespace are the chart's and refused here and in a rule's
+  # labels.
+  additionalLabels: {}
+  # Base URL of the console for the trace annotation of the locus (uplink checker): the alert links to
+  # <consoleURL>/investigate for its node. Empty takes console.webhooks.externalURL; with neither, the
+  # annotation holds the kubectl kconmon traces command instead.
+  consoleURL: ""
+  # Thresholds of the kconmon-verdicts recording rules every built-in alert reads (record names in
+  # the chart README). Shares are of the probes in the record's window, 0.0-1.0.
+  verdicts:
+    # kconmon:pair_down:bool needs network-class TCP failures (timeout, unreachable, refused; without
+    # ICMP not refused) above this share of the pair's TCP probes: a majority, so a short blip is not one.
+    tcpDownShare: 0.5
+    # ... and lost pings above this share: a dead or REJECTed path loses both, an agent or a TCP filter
+    # only TCP.
+    icmpDownShare: 0.5
+    # kconmon:pair_tcp_only_down:bool needs TCP failures of any reason above this share ...
+    tcpOnlyShare: 0.5
+    # ... while lost pings stay below this share. At the default 5s ping one lost of the 12 in the 1m fast
+    # window (15s scrape) passes in both engines, two only in VictoriaMetrics (Prometheus extrapolates);
+    # about nine of the 48 in the 4m window (60s).
+    icmpAliveShare: 0.2
+    # kconmon:node_episode:bool: more than this share of a node's pairs in one direction (to it or
+    # from it) down over the episode window. More than half: at three nodes a stalled peer is exactly
+    # half of each healthy node's pairs, and that is the peer's episode, not theirs.
+    episodeShare: 0.5
+    # ... out of at least this many pairs in that direction: one pair is one peer's view, so two
+    # nodes have no node episodes.
+    episodeMinPairs: 2
+  # CPU starvation of an agent, from its own gauges: while one of them is above its threshold within
+  # a verdict's window, the probes that agent ran are left out of the verdict. A source that cannot
+  # run times out on healthy peers.
+  kconmonAgentStarved:
+    # p99 Go scheduling latency in seconds: 100ms, against well under a millisecond on a healthy agent.
+    schedLatencyP99: 0.1
+    # Share of CFS periods throttled: above half, the CPU limit decides when probes run.
+    throttledRatio: 0.5
+    # PSI cpu some avg10 of the agent's cgroup: above half, its tasks wait for a CPU most of the time.
+    pressureRatio: 0.5
+    # KconmonAgentStarved{node}: one of the gauges above its threshold within every fast window (at
+    # most max(4m, resolution + 30s)) for `for`. Not for a node in the NodeLost or NodeNetworkDown
+    # condition, nor under ClusterNetworkDown or ZonePartition. `for` is never under 1m30s + that
+    # window (2m30s at 15s, 5m30s at 1m): a starvation under a minute, such as an agent's start, pages
+    # nothing. At clusterShare of the agents (two at least), one series for the cluster. An agent
+    # counts after `for` less a minute if the latest gauges still support starvation. At one-minute
+    # resolution two healthy samples separate bursts. Missing scrapes alone do not prove recovery.
+    # The rule waits the last minute, so a series turning into
+    # the cluster's or back costs a minute; the cluster series holds while any counted agent starves,
+    # up to 2 x `for` + the window - 1m after the share last held.
     enabled: true
-    # Loss ratio, 0.0-1.0.
-    threshold: 0.5
-    for: 5m
+    clusterShare: 0.5
+    for: 10m
     severity: warning
-  # TCP failure ratio (rate(fail)/rate(all)) above threshold on a pair.
+    labels: {}
+  # The group alerts above the node ones. Each pages once for the whole event, one series for the
+  # cluster with the nodes or zone pairs in its summary (all of them in a `nodes` or `zones`
+  # annotation). An active page hands over when the next level fires. The group can
+  # keep affected nodes for 30m after its condition last held. Enabled upper alerts
+  # cannot have a longer for than the lower alerts they silence. ClusterNetworkDown
+  # and ZonePartition require equal timers. To take a split from ZonePartition,
+  # ClusterNetworkDown needs within-zone loss above pairsShare + 0.1.
+  # ClusterNetworkDown: a large part of the cluster unreachable, from raw pair verdicts (no
+  # attribution, lost and maintenance nodes count). Not while ZonePartition explains the event (the
+  # pairs within zones are mostly up).
+  clusterNetworkDown:
+    enabled: true
+    # A node counts when more than this share of its inbound pairs is down, seen by two checkers or
+    # more: one source alone (a Prometheus that reaches only its own node's agent) is no cluster view.
+    inboundShare: 0.5
+    # Once the condition has held for `for`, it holds for two fast windows after that while one node
+    # fewer than the floor below (two at least) stays past this share: a node coming and going at the
+    # floor does not flap it. At most inboundShare.
+    holdInboundShare: 0.4
+    # ... and at least max(minNodes, nodesShare x N) nodes count, N the nodes with inbound pair verdicts.
+    # The view from one node (verdicts from one source only, most of its pairs down, the other agents
+    # held lost on Ready nodes) uses the same floor with N the nodes the controller expects an agent on.
+    minNodes: 3
+    nodesShare: 0.3
+    # Or more than this share of the pairs with a verdict from nodes that are not past inboundShare
+    # themselves is down, with two such nodes or more. More than half: dead nodes' pairs are absent, so
+    # two dead of seven already read 33% of what is left, and that is NodesUnreachable; two dead of four
+    # read 67%. Nodes the controller added within NodeNetworkDown's for and the fast window are out of
+    # every arm. Also the share of its pairs that must be down for the view from one node.
+    pairsShare: 0.5
+    # Or at least this share of the pairs that touch no node past inboundShare (either way) is down,
+    # from three sources or more: a failure spread over pairs, no node down on its own (spec 3.5's 30%).
+    spreadShare: 0.3
+    for: 2m
+    severity: critical
+    labels: {}
+  # ClusterNetworkDegraded: probes failing across the cluster, from kconmon:pair_fail:ratio_fast
+  # against its 24h baseline (kconmon:cluster_fail:baseline24h, kconmon-slow). Pairs that are down or
+  # fail TCP alone, and the pairs of a node in a short break of its own (a fast episode, a failed scrape
+  # of its agent, as in a CNI rollout), are left out: those are node, pair or agent alerts.
+  # Also covers UDP degradation on at least half the nodes.
+  clusterNetworkDegraded:
+    enabled: true
+    # A source counts when its median pair failed at least this share of its probes over the fast
+    # window ...
+    failShare: 0.1
+    # ... and at least this many times the cluster's 24h failed share ...
+    baselineFactor: 20
+    # ... at this share of the sources or more (two at least); a source whose agent missed a scrape, its
+    # node in no fast episode, counts neither way.
+    sourcesShare: 0.5
+    for: 2m
+    severity: warning
+    labels: {}
+  # ZonePartition: zones that cannot reach each other. At least threshold of the raw cross-zone pairs
+  # of one zone pair down (lost nodes count), seen from two sources or more towards two destinations
+  # or more, and the other way down too or not measured (a zone with dead nodes still reaches out).
+  # Nodes without a zone label are not a zone. Wins over ClusterNetworkDown unless the pairs within
+  # zones are mostly down as well.
+  zonePartition:
+    enabled: true
+    threshold: 0.5
+    # Once a zone pair has held past threshold for `for`, it holds for two fast windows after that while
+    # this share stays down, both ways. At most threshold.
+    holdThreshold: 0.4
+    for: 2m
+    severity: critical
+    labels: {}
+  # NodesUnreachable: at least minNodes nodes at once in the NodeLost or NodeNetworkDown condition
+  # (before their `for`), one series with the node list. Where its count makes ClusterNetworkDown or
+  # ZonePartition plausible (the nodes at the cluster floor, two or more of them a whole zone, or either
+  # condition now) it waits `for` plus half the fast window and a resolution (1m at 15s, 3m at 60s), so
+  # the upper alert takes the event first; below that it pages after `for`. A `for` of zero
+  # fails the render while either upper alert is on.
+  nodesUnreachable:
+    enabled: true
+    minNodes: 2
+    for: 2m
+    severity: critical
+    labels: {}
+  # NodeLost{node}: a node dead or cut off whole. Its agent is lost and the node NotReady; where the
+  # controller says nothing about the node (no leader, not scraped), its agent is not scraped and its
+  # peers cannot reach it. Quiet during maintenance the leader recorded (a cordon before the incident;
+  # one issued after the hang does not count) or a recorded departure. Warning: a dead host
+  # also pages through KubeNodeNotReady and the host's own monitoring.
+  # The expression adds max(evaluationInterval, resolution) to the configured hold
+  # so closely spaced hangs can page once as NodesUnreachable.
+  # With NodeLost off, one hung node can go unreported by kconmon.
+  # NodesUnreachable still counts hung nodes. Keep host monitoring enabled.
+  nodeLost:
+    enabled: true
+    # The branch without the controller: more than this share of the node's checkers fail to reach it
+    # on the network ...
+    threshold: 0.5
+    # ... out of at least min(minPeers, N-1) checkers, never fewer than two: two nodes have no node
+    # verdict.
+    minPeers: 3
+    for: 2m
+    severity: warning
+    labels: {}
+  # NodeNetworkDown{node}: a node that is up while its network is down. With its agent registered or
+  # scraped, more than threshold of its pairs in one direction fail on the network (TCP timeouts and
+  # lost pings); or its agent is lost while the node stays Ready and its peers cannot reach it (a dead
+  # pod network; not with the ICMP checker off, where a hung agent looks the same). Pairs with a peer
+  # that explains the failure itself (lost, in maintenance, starving, down both ways) are left out
+  # while such peers are fewer than half the nodes expected to run an agent. A Prometheus gap up to 5
+  # minutes holds the last verdict. The direction is in the annotation.
+  # With NodeNetworkDown off, pair, agent and target alerts use their own
+  # timers. NodesUnreachable still counts the affected node.
+  nodeNetworkDown:
+    enabled: true
+    threshold: 0.5
+    # Once the strict verdict has held for `for` (forWhenFlapping on a flapping node; not on a hang's
+    # episode), the alert holds while more than this share of the node's pairs in one direction stays
+    # down, however long: a pair coming and going at the threshold does not flap it, a recovery releases
+    # it at once, and at or under it the pairs still down page on their own.
+    # A planned removal of a cut peer or a scale-up cannot by itself resolve
+    # an active incident. A TCP-only failure or UDP loss on a reachable pair
+    # can page independently while the original cut is still held.
+    holdThreshold: 0.4
+    # At least min(minPeers, N-1) checkers, never fewer than two; N counts the nodes expected to run an
+    # in-cluster agent.
+    minPeers: 3
+    for: 5m
+    # On a flapping node (nodeNetworkFlapping.episodes in 7d) an episode pages only once it has lasted
+    # this long, the for included.
+    forWhenFlapping: 15m
+    severity: critical
+    labels: {}
+  # NodeNetworkFlapping{node}: at least `episodes` fast node episodes (more than half of the node's
+  # pairs in one direction down over the episode window, 30s at 15s resolution or 2m at 60s) in 7d.
+  # A shorter stall can cross the failure thresholds. An episode the node's agent came back from (a
+  # reboot, a crash, a rollout) does not count, nor does one the agent reports as a short break under
+  # agent.flap.minBreakRounds (a CNI rollout). NodeNetworkDown holds a flapping node's short episodes
+  # back by the same count.
+  nodeNetworkFlapping:
+    enabled: true
+    episodes: 3
+    for: 0s
+    severity: warning
+    labels: {}
+  # NodeNetworkLossChronic{node}: low UDP loss that lasts. More than half of the node's pairs (both
+  # directions, at least minPairs) lose more than `floor` over 24h and more than baselineFactor times
+  # the median of their zone pair (so a steady loss between two sites does not page). A pair's 24h
+  # loss is the median of its 15m windows that lost less than half: outages and short bursts do not
+  # make it chronic, loss on less than half of the day does not either. Needs the UDP checker.
+  nodeNetworkLossChronic:
+    enabled: true
+    floor: 0.0025
+    baselineFactor: 3
+    minPairs: 3
+    # Required 15m samples per pair for a daily median, 1h to 24h.
+    minCoverage: 12h
+    for: 1h
+    severity: warning
+    labels: {}
+  # NodeNetworkDegraded{node}: more than threshold of a node's pairs in one direction lose packets
+  # over 15m: their median fast-window UDP loss past lossFloor and past baselineFactor times their zone
+  # pair's 7d baseline (kconmon:pair_loss:baseline7d), and still losing now. Steps a source starved
+  # or a pair was broken (half its packets lost) do not count, and pairs whose other end explains them
+  # are left out. Quiet while half the nodes or more are degraded (a cluster-wide loss), and under the
+  # node and group alerts. UDP enters at 1.2 times the bar and stays at 0.8.
+  # Also checks outbound TCP failures with successful pings when TCP and ICMP run.
+  # A sustained member can bridge bursts. Allow about 5m for recovery at 15s
+  # resolution and 8 to 9m at 60s for an 8% loss.
+  nodeNetworkDegraded:
+    enabled: true
+    # Median 15m loss a pair must pass, 0.0-1.0.
+    lossFloor: 0.02
+    # ... and this many times its zone pair's 7d baseline.
+    baselineFactor: 5
+    # More than this share of the node's pairs in one direction.
+    threshold: 0.5
+    # At least min(minPeers, N-1) pairs, never fewer than two.
+    minPeers: 3
+    # Also exceed this multiple of covered daily pair loss. Zero disables it.
+    ownBaselineFactor: 2
+    # for: 2m, 1m at a resolution of 1m or more.
+    severity: warning
+    labels: {}
+  # NodeUplinkDegraded{node}: the node loses packets to its gateway or past it (config.checkers.uplink)
+  # while its traffic to other nodes does not carry the loss: the provider side of this node. The 15m
+  # median loss of the gateway or the anchors must pass max(floor, baselineFactor x its 24h median),
+  # youngFloor before the node has 12h of history, and the gateway arm says nothing past
+  # gatewaySilent (a gateway that stops answering echo is policy, not loss). Quiet while the node's
+  # pair packets lose pairsShare of the uplink loss or more (NodeNetworkDegraded and NodeNetworkDown
+  # take it), and under NodeLost, NodeNetworkDown and the agent alerts. With clusterShare of the
+  # nodes or more (two at least) it is one series without node: the cluster's egress. Without anchors
+  # a cut uplink cannot page from this alert. for stays at least nodeNetworkDegraded.for + 1m while
+  # NodeNetworkDegraded is on, so that alert takes a loss both see; the render refuses less.
+  nodeUplinkDegraded:
+    enabled: true
+    # Median 15m loss the gateway or the anchors must pass, 0.0-1.0.
+    floor: 0.02
+    # The bar before the node has 24 half-hour steps (12h) of uplink history.
+    youngFloor: 0.06
+    # ... and this many times the node's own 24h median.
+    baselineFactor: 3
+    # Gateway loss at or above this reads as a gateway that stopped answering echo, not as loss.
+    gatewaySilent: 0.9
+    # The node's pair packets losing this share of the uplink loss or more explain it.
+    pairsShare: 0.5
+    # This share of the nodes with uplink data (two at least) turns the per-node series into one.
+    clusterShare: 0.5
+    for: 3m
+    severity: warning
+    labels: {}
+  # The pair alerts, one series per direction {source_node, destination_node}. Each stays quiet while
+  # an end explains it (its node in the NodeLost or NodeNetworkDown condition, lost, departed, in
+  # maintenance or new; for TCP and UDP also a destination agent that is down or
+  # KconmonAgentUnresponsive's), under ClusterNetworkDown and ZonePartition, and the TCP ones under
+  # TCPProbesFailingClusterWide, pending included.
+  # PairNetworkDown: the pair verdict kconmon:pair_down:bool (TCP timeouts and lost pings), held by the
+  # slow verdict once it has lasted `for`.
+  pairNetworkDown:
+    enabled: true
+    for: 3m
+    severity: warning
+    labels: {}
+  # TCPChecksFailing: TCP fails on the pair while pings answer (kconmon:pair_tcp_only_down:bool, bar
+  # verdicts.tcpOnlyShare). The 2.5.2 threshold is removed: anything but its old default (0.05) fails
+  # the render. Not rendered with the ICMP checker off.
   tcpChecksFailing:
     enabled: true
-    # Failure ratio, 0.0-1.0.
-    threshold: 0.05
-    for: 5m
+    for: 3m
     severity: warning
-  # Full-size datagrams lost without ICMP frag-needed on a pair: an MTU black hole. Reads the pmtu
-  # results that agents 2.5.0+ export; on older agents the rule is silently inert. The same knobs
-  # drive ZonePathMTUBlackHole, the zone-pair variant that fires only where Prometheus holds no
-  # per-pair pmtu series (agent.metrics.detail=zone-only).
+    labels: {}
+  # UDPLossHigh: UDP loss over the fast window (kconmon:pair_udp_loss:ratio_fast, 0.0-1.0) above
+  # threshold, while the pair is not down and TCP still works.
+  udpLossHigh:
+    enabled: true
+    threshold: 0.5
+    # Once the loss has held above threshold for `for`, the alert holds while it stays above this; at
+    # most threshold. Absent (a 2.5.2 block kept by --reuse-values), 0.8 x threshold.
+    holdThreshold: 0.4
+    for: 3m
+    severity: warning
+    labels: {}
+  # TCPProbesFailingClusterWide: at least threshold of the pairs fail TCP while pings answer, from two
+  # sources and towards two destinations at least (a policy on the probe port over the whole cluster),
+  # pairs towards agents that are down left out; one series. Once that has held for `for`, it holds for
+  # two fast windows after while holdThreshold of the pairs still fail.
+  # It also follows covered destinations still failing to half their checkers.
+  tcpProbesFailingClusterWide:
+    enabled: true
+    threshold: 0.5
+    holdThreshold: 0.4
+    for: 2m
+    severity: warning
+    labels: {}
+  # Full-size datagrams lost without ICMP frag-needed: an MTU black hole, from the pmtu result
+  # counters that agents 2.5.0+ export (on older agents the rules are silently inert). One block for
+  # three alerts: NodePathMTUBlackHole{node} when nodeShare of a node's pairs as source are in a black
+  # hole, ZonePathMTUBlackHole{source_zone,destination_zone} when zoneShare of a zone pair's pairs are
+  # (two sources and two destinations at least; from the zone family where no per-pair series exist,
+  # agent.metrics.detail=zone-only), PathMTUBlackHole per pair for the rest. An unreachable probe
+  # adds no result. A reduced size can page even with working ICMP.
   pathMtuBlackHole:
     enabled: true
     # Failure ratio of path MTU probes over 10m, 0.0-1.0.
@@ -804,89 +1253,222 @@ prometheusRule:
     # Failure ratio over 30m, 0.0-1.0, that also pages while a probe failed in the last 10m: a
     # black hole on one of several ECMP paths fails only the probes hashed onto it. 1 turns it off.
     sustainedThreshold: 0.1
+    nodeShare: 0.5
+    zoneShare: 0.5
+    # Compare outbound sizes with the source zone. Disable for intentional MTU mixes.
+    sizeOutlier: true
+    # Never under config.checkers.pmtu.interval + resolution + evaluationInterval, at most 5m (1m45s at 15s): at a hole
+    # between zones each source's pairs fail at its own probe phase, and the zone alert must hold the
+    # node and pair alerts before their for runs out. The render refuses less.
     for: 5m
     severity: warning
-  # Most peers fail TCP to one node: one alert instead of a pair alert per peer.
-  nodeUnreachable:
-    enabled: true
-    # Share of the node's probing peers that fail to reach it, 0.0-1.0.
-    threshold: 0.5
-    # Fewer probing peers than this cannot tell a dead node from a dead link; the rule stays quiet.
-    minPeers: 2
-    for: 5m
-    severity: critical
-  # One node fails TCP to most of the peers it probes: its own egress is broken.
-  nodeIsolated:
-    enabled: true
-    threshold: 0.5
-    minPeers: 2
-    for: 5m
-    severity: critical
-  # A pair probed within the last hour that now reports nothing.
-  pairWentSilent:
-    enabled: true
-    for: 10m
-    severity: warning
-  # DNS failure ratio above threshold per host/resolver.
+    labels: {}
+  # DNSChecksFailing{node,host,resolver}: one node fails to resolve a name with a resolver, and
+  # DNSFailingClusterWide does not explain it, nor the node, group or agent alerts (its node in NodeLost
+  # or NodeNetworkDown, ClusterNetworkDown, ZonePartition, a starving agent).
   dnsChecksFailing:
     enabled: true
-    # Failure ratio, 0.0-1.0.
+    # Dense failures over the hold or intermittent failures over 10m (15m at 60s).
+    # With one lookup per second expect silence below a quarter and a page from twice this share.
     threshold: 0.05
-    for: 5m
+    # How long the failure lasts before it pages: never less than the fast window + 60s + one resolution
+    # (2m15s at 15s, 6m at 60s), so a 60 s outage pages nothing, and while dnsFailingClusterWide is on,
+    # never less than its hold + a resolution + an evaluation (3m at 15s, 7m30s at 60s).
+    for: 3m
     severity: warning
-  # External-target failure ratio above threshold; looser, it leaves the cluster.
+    labels: {}
+  # DNSFailingClusterWide{host,resolver}: at least nodesShare of the nodes with a registered agent, and
+  # two at least, fail the name with the resolver (dnsChecksFailing.threshold), for for. Once it has held,
+  # it stays while any node still fails, up to a node's hold + the fast window + an evaluation after the
+  # share last held (4m30s at 15s, 12m at 60s), so nodes recovering one at a time page nothing per node;
+  # a node failing longer pages on its own. Quiet under ClusterNetworkDown and ZonePartition.
+  dnsFailingClusterWide:
+    enabled: true
+    nodesShare: 0.5
+    # As dnsChecksFailing.for, with the same floor.
+    for: 2m
+    severity: warning
+    labels: {}
+  # ExternalChecksFailing{node,target}: one source fails its probes to an external target, as
+  # dnsChecksFailing, unless ExternalTargetDown or the node, group or agent alerts explain it.
   externalChecksFailing:
     enabled: true
-    # Failure ratio, 0.0-1.0.
+    # Failed share of the source's probes over the fast window, 0.0-1.0; looser, it leaves the cluster.
+    # A target probed less often than every half fast window can page on one failed probe.
     threshold: 0.1
-    for: 5m
+    for: 3m
     severity: warning
-  # Failure ratio across TCP+UDP+ICMP between a zone pair. Reads the zone metric family, which
-  # only agents new enough to export it serve — on older agents the rule is silently inert.
-  zoneChecksFailing:
+    labels: {}
+  # ExternalTargetDown{target}: at least sourcesShare of the sources probing the target, and minSources
+  # at least, fail it, with the hold and the hysteresis of DNSFailingClusterWide.
+  externalTargetDown:
     enabled: true
-    # Failure ratio, 0.0-1.0.
-    threshold: 0.05
-    for: 5m
+    sourcesShare: 0.5
+    minSources: 2
+    for: 2m
     severity: warning
-  # Packet loss between a zone pair, from the sent/received counters. Lower default than the
-  # per-pair UDPLossHigh: the zone aggregate dilutes any single link by the pair count N, so one
-  # dead link reads about 1/N. Below about 10 node pairs between two zones (up to 8 for a UDP-only
-  # break) that alone crosses 0.1 and this fires next to UDPLossHigh; raise it there if you
-  # want it to mean the fabric, not one link. zoneChecksFailing has the same arithmetic.
-  zoneLossHigh:
+    labels: {}
+  # The agent alerts. None fires for a node in the NodeLost or NodeNetworkDown condition (so not under
+  # NodesUnreachable either), nor under ClusterNetworkDown or ZonePartition.
+  # KconmonAgentUnresponsive{node}: peers reach the node by ping while its agent fails their TCP probes
+  # (kconmon:pair_tcp_only_down:bool), not while its pod is pending or crashlooping, its agent lost,
+  # absent or departed, or it starves. Not rendered with the ICMP checker off.
+  kconmonAgentUnresponsive:
     enabled: true
-    # Loss ratio, 0.0-1.0.
-    threshold: 0.1
-    for: 5m
+    # At least this share of the node's checkers fail TCP while their pings pass ...
+    threshold: 0.5
+    # ... and at least min(minPeers, N-1) of them, never fewer than two.
+    minPeers: 3
+    # Not under 1.5 x config.controllerAgentTtl + 30s (1m15s), including a 30s margin.
+    # There is no additional grace after eviction. The render refuses less.
+    for: 3m
     severity: warning
-  # Registered agents below the expected count (schedulable nodes, plus cordoned ones whose agent is
-  # registered); needs leaderElection.
+    labels: {}
+  # KconmonAgentsMissing{node}: the agent pod pending, crashlooping, not ready (with its agent not
+  # registered) or absent for more than half of podWindow counting only Ready evaluations; or the agent lost
+  # for lostFor while the node is reachable. Once that holds for clusterShare of the nodes expected to
+  # run an agent (two at least), one series for the cluster, the nodes in its summary or `nodes`
+  # annotation; once that has held for `for`, it holds while any node is missing (up to `for` +
+  # podWindow after the share last held), so a fleet that recovers node by node pages once. A
+  # crashloop (CrashLoopBackOff seen for max(1m, 3 x resolution) within podWindow) holds until about
+  # 6 minutes after its last restart (the kubelet's back-off cap); a lone restart does not. `for`
+  # only smooths after the windows: above half the shorter of podWindow and lostFor the render
+  # refuses it, which catches a 2.5.2 `for: 10m` kept by --reuse-values.
   kconmonAgentsMissing:
     enabled: true
-    for: 10m
+    podWindow: 15m
+    lostFor: 10m
+    clusterShare: 0.5
+    for: 1m
     severity: warning
-  # No controller reports itself leader; needs leaderElection.
+    labels: {}
+  # KconmonAgentNotReporting{node}: an agent the controller holds registered (in-cluster or external)
+  # without one successful scrape in notScrapedFor; at clusterShare of the registered agents (two at
+  # least), one series for the cluster, held like KconmonAgentsMissing's (up to `for` + the window).
+  # The window is at least 5m + 2 x resolution, so a Prometheus restart or scrape gap of up to
+  # 5 minutes does not trigger a page.
+  kconmonAgentNotReporting:
+    enabled: true
+    notScrapedFor: 10m
+    clusterShare: 0.5
+    for: 1m
+    severity: warning
+    labels: {}
+  # The self alerts. Controller targets are the up series of a job matching the controller's
+  # fullname or ".*kconmon.*controller.*". A controller silent for up to factBridge (a failover, a
+  # rollout) says nothing yet; for counts after that.
+  # KconmonControllerDown: no controller has reported itself leader, and no controller target fails
+  # its scrape (that is KconmonControllerNotScraped). for is never under gapBridge - factBridge + 30s
+  # (5m from a 15s resolution up): a Prometheus restart or a scrape gap up to 5 minutes pages nothing.
   kconmonControllerDown:
     enabled: true
     for: 5m
-    severity: critical
-  # An external agent the controller's SD endpoint lists but Prometheus cannot scrape: up == 0 on
-  # a job whose name contains "agent-external" (the scrapeConfig.externalAgents default, and the
-  # plain-Prometheus job in docs/external-agents.md) or on scrapeConfig.externalAgents.jobName.
-  # Off by default: the job only exists with one of those.
-  externalAgentDown:
-    enabled: false
+    severity: warning
+    labels: {}
+  # KconmonControllerNotScraped: no leader seen while a controller target fails scrapes: no
+  # controller data at all, so the node and agent alerts that need it are blind. Not under
+  # ClusterNetworkDown or ZonePartition, which explain a Prometheus cut off the controller. The same
+  # floor on for.
+  kconmonControllerNotScraped:
+    enabled: true
     for: 5m
     severity: warning
-  # Extra rules appended verbatim; write metric names with your own prefix.
+    labels: {}
+  # KconmonControllerDegraded: the leader runs degraded (controller_degraded, any reason), an informer
+  # unsynced for a factBridge, or state ConfigMap errors within the last max(2m, 2 x resolution + 1m);
+  # one series, the reasons in its summary.
+  kconmonControllerDegraded:
+    enabled: true
+    for: 5m
+    severity: warning
+    labels: {}
+  # KconmonRecordsMissing checks pair_down and, with ClusterNetworkDown enabled,
+  # node_down or cluster_down. Needs two scraped, non-starved agents throughout
+  # gapBridge + evaluationInterval. A stopped rule engine needs its own watchdog.
+  kconmonRecordsMissing:
+    enabled: true
+    for: 1m
+    severity: critical
+    labels: {}
+  # KconmonExternalAgentDown{node}: an external agent the controller holds lost (no heartbeat past
+  # config.controllerAgentTtl). The last word holds until a healthy leader reports again, so a
+  # controller failover, a scrape gap or a controller outage does not resolve it. for is never under 1m: an external
+  # agent's restart under a minute pages nothing. At clusterShare of the external agents registered
+  # or lost (two at least), one series for the cluster (a gateway outage). An agent counts after `for`
+  # less a minute and the rule waits the last minute; the cluster series holds while any counted
+  # agent is lost, up to 2 x `for` + factBridge - 1m after the share last held.
+  externalAgentDown:
+    enabled: true
+    clusterShare: 0.5
+    for: 5m
+    severity: warning
+    labels: {}
+  # The console's own alerts render with console.enabled, one series each (scope self). They are quiet
+  # under ClusterNetworkDown and ZonePartition.
+  # KconmonConsoleDown: the console (any replica, once per scrape) scraped on fewer than half of the
+  # scrapes over 2 x (5m + 2 x resolution) and over max(3m, 3 x resolution), so a rollout or a
+  # Prometheus gap up to 5 minutes pages nothing, a crashloop pages once and a console that is back
+  # clears within 2m at 15s.
+  # Quiet while a node the console ran on within a day is in the NodeLost or NodeNetworkDown condition,
+  # while its node was NotReady within 5m + 2 x resolution (needs the node label the chart's
+  # ServiceMonitor puts on build_info), and for 5m + 2 x resolution after ClusterNetworkDown or
+  # ZonePartition. enabled unset: on while serviceMonitor.enabled scrapes the console; set true with a
+  # scrape of your own.
+  kconmonConsoleDown:
+    for: 2m
+    severity: warning
+    labels: {}
+  # KconmonConsoleIngesterDisconnected: no console replica holds the controller's event stream over the
+  # fast window and a scrape, while the controller has a leader (no leader, or no controller data, is the
+  # controller alerts' page).
+  kconmonConsoleIngesterDisconnected:
+    enabled: true
+    for: 5m
+    severity: warning
+    labels: {}
+  # KconmonConsoleStoreErrors: at least minErrors failed database queries and errorShare of the queries
+  # the database answered over window (never under the fast window); once met, it holds down to half
+  # of both. Queries a caller cancelled (a closed browser tab) are neither, so a lasting failure pages
+  # at any share: errorShare 0 by default, raise it only if your console's own sporadic errors page.
+  # for must be window + 1m or more: a burst stays in the window that long, and a database switchover
+  # must not page.
+  kconmonConsoleStoreErrors:
+    enabled: true
+    window: 5m
+    minErrors: 10
+    errorShare: 0
+    for: 10m
+    severity: warning
+    labels: {}
+  # KconmonConsoleWebhookDeliveryFailing: one series per webhook endpoint (label endpoint, its id) whose
+  # last delivery failed after all retries, from that failure to the endpoint's next success. An
+  # endpoint whose last delivery failed while ClusterNetworkDown or ZonePartition held stays quiet to
+  # its next delivery.
+  kconmonConsoleWebhookDeliveryFailing:
+    enabled: true
+    for: 1m
+    severity: warning
+    labels: {}
+  # Extra rules appended verbatim to the kconmon-alerts group; write metric names with your own
+  # prefix.
   additionalRules: []
+  # Objects the rules ship in, one or both: PrometheusRule (operator CRD; the VictoriaMetrics operator
+  # converts it into a VMRule) and ConfigMap, a rule file for vmalert or Prometheus run without an
+  # operator. Mount the ConfigMap and pass its file to -rule (vmalert) or rule_files (Prometheus).
+  kinds: [PrometheusRule]
+  # The rules ConfigMap, <release fullname>-rules, with one key: kconmon-ng-rules.yaml.
+  configMap:
+    # Empty renders into the release namespace; set it to your vmalert's, a pod mounts ConfigMaps of
+    # its own namespace only.
+    namespace: ""
+    labels: {}
+    annotations: {}
 
 # == 9. Kubernetes == identity, network and disruption plumbing.
 
-# ServiceAccount for the agent and controller.
+# ServiceAccount for the controller; the agent has its own (agent.serviceAccount).
 serviceAccount:
-  # False binds the pods to an existing ServiceAccount instead of creating one.
+  # False binds the pods to existing ServiceAccounts instead of creating them.
   create: true
   # Empty generates the name from the release name; required when create is false.
   name: ""
@@ -966,6 +1548,14 @@ networkPolicy:
   clusterCIDRs: []
   # Egress to DNS resolvers outside the cluster (config.checkers.dns.resolvers).
   resolverEgress: []
+  # Egress to the node's gateway, the first router past the node (config.checkers.uplink). The gateway
+  # is found at runtime, so the chart cannot name it: while this is empty and the agent is on the pod
+  # network, the agents get gateway discovery off and probe the anchors only (NOTES lists it). Set it to
+  # turn discovery on; omit ports (ICMP echo), e.g. [{to: [{ipBlock: {cidr: 213.133.96.0/19}}]}]. The
+  # anchors render as their own /32 (or /128) rules; traces to peers go to node addresses through
+  # nodeCidrs (on Cilium through the agent's CiliumNetworkPolicy to remote-node), so set those too or
+  # the pair traces read 100% past the node.
+  uplinkEgress: []
   # Cluster DNS egress for the agent, controller and console policies. Empty renders UDP/TCP 53 to
   # any pod in any namespace. A namespaceSelector never matches a host-network resolver, so with
   # NodeLocal DNSCache list its address, e.g. [{to: [{ipBlock: {cidr: 169.254.20.10/32}},

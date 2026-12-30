@@ -1,0 +1,43 @@
+# P22 review guard. The episode oracle allows one evaluation on each boundary.
+name: rv-p22-starved-hover-60s
+description: >-
+  Four-minute bursts on n6 never justify a fleet page. Only n3 through n5 starve continuously.
+source: 'harvested from persist/probes/p22-review/c1/tree/hack/alert-sim/scenarios/zp22rev2/starved-hover-60s.yaml
+  (was: review)'
+model: '3.0'
+cluster:
+  nodes: 7
+  scrape: 60s
+  dedup: 60s
+  duration: 55m
+timeline:
+- at: 0
+  event: agent_starve
+  node: n3
+  for: 45m
+- at: 0
+  event: agent_starve
+  node: n4
+  for: 45m
+- at: 0
+  event: agent_starve
+  node: n5
+  for: 45m
+- at: 2m
+  event: agent_starve
+  node: n6
+  for: 4m
+- at: 14m
+  event: agent_starve
+  node: n6
+  for: 4m
+- at: 26m
+  event: agent_starve
+  node: n6
+  for: 4m
+- at: 38m
+  event: agent_starve
+  node: n6
+  for: 4m
+expect:
+  - {alert: KconmonAgentStarved, labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}, from: 11m, to: [48m30s, 49m30s]}

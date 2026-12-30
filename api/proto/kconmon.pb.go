@@ -86,9 +86,26 @@ type AgentMeta struct {
 	// Listener ports this agent serves PEERS on. 0 = not reported (an agent older
 	// than this field); the probing agent then falls back to its OWN configured
 	// port, which is the pre-2.4 fleet-wide contract.
-	HttpPort      uint32 `protobuf:"varint,8,opt,name=http_port,json=httpPort,proto3" json:"http_port,omitempty"`           // TCP probe target: connect + GET /readyz (config httpPort)
-	UdpPort       uint32 `protobuf:"varint,9,opt,name=udp_port,json=udpPort,proto3" json:"udp_port,omitempty"`              // UDP echo probe target (config grpcPort on an agent)
-	MetricsPort   uint32 `protobuf:"varint,10,opt,name=metrics_port,json=metricsPort,proto3" json:"metrics_port,omitempty"` // /metrics listener; never probed, published for scrape discovery
+	HttpPort    uint32 `protobuf:"varint,8,opt,name=http_port,json=httpPort,proto3" json:"http_port,omitempty"`           // TCP probe target: connect + GET /readyz (config httpPort)
+	UdpPort     uint32 `protobuf:"varint,9,opt,name=udp_port,json=udpPort,proto3" json:"udp_port,omitempty"`              // UDP echo probe target (config grpcPort on an agent)
+	MetricsPort uint32 `protobuf:"varint,10,opt,name=metrics_port,json=metricsPort,proto3" json:"metrics_port,omitempty"` // /metrics listener; never probed, published for scrape discovery
+	// pod_uid is the agent pod's UID (Downward API, KCONMON_NG_POD_UID), the key the controller joins
+	// registrations and departures to its pod informer on. Empty from external agents and agents
+	// older than 3.0.0.
+	PodUid string `protobuf:"bytes,11,opt,name=pod_uid,json=podUid,proto3" json:"pod_uid,omitempty"`
+	// lost is set by the controller in FULL_SYNC on a peer whose pod exists while its agent has gone
+	// silent. Agents probe a lost peer like any other and never treat it as departed: those probes
+	// are the evidence of what is happening to the node. Always false from controllers older than
+	// 3.0.0.
+	Lost bool `protobuf:"varint,12,opt,name=lost,proto3" json:"lost,omitempty"`
+	// host_ip is the agent's node address (the first of status.hostIPs, KCONMON_NG_HOST_IPS): where a
+	// peer's trace toward this node goes, because the provider's routers are on the underlay, not the
+	// pod network. Empty from agents older than 3.0.0 and where the env is not set.
+	HostIp string `protobuf:"bytes,13,opt,name=host_ip,json=hostIp,proto3" json:"host_ip,omitempty"`
+	// uplink_gateway is the first router past the agent's node as its uplink checker discovered it;
+	// empty while undiscovered. The controller relays it in FULL_SYNC so each agent can tell the peers
+	// behind its own gateway (its segment) from the rest. Ignored by controllers older than 3.0.0.
+	UplinkGateway string `protobuf:"bytes,14,opt,name=uplink_gateway,json=uplinkGateway,proto3" json:"uplink_gateway,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -191,6 +208,34 @@ func (x *AgentMeta) GetMetricsPort() uint32 {
 		return x.MetricsPort
 	}
 	return 0
+}
+
+func (x *AgentMeta) GetPodUid() string {
+	if x != nil {
+		return x.PodUid
+	}
+	return ""
+}
+
+func (x *AgentMeta) GetLost() bool {
+	if x != nil {
+		return x.Lost
+	}
+	return false
+}
+
+func (x *AgentMeta) GetHostIp() string {
+	if x != nil {
+		return x.HostIp
+	}
+	return ""
+}
+
+func (x *AgentMeta) GetUplinkGateway() string {
+	if x != nil {
+		return x.UplinkGateway
+	}
+	return ""
 }
 
 type RegisterRequest struct {
@@ -317,9 +362,11 @@ func (x *RegisterResponse) GetFleetEchoes() []*EchoEndpoint {
 }
 
 type HeartbeatRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	Timestamp     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AgentId   string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Timestamp *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=timestamp,proto3" json:"timestamp,omitempty"`
+	// uplink_gateway: see AgentMeta.uplink_gateway. A changed value is relayed to the peers.
+	UplinkGateway string `protobuf:"bytes,3,opt,name=uplink_gateway,json=uplinkGateway,proto3" json:"uplink_gateway,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -368,6 +415,13 @@ func (x *HeartbeatRequest) GetTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *HeartbeatRequest) GetUplinkGateway() string {
+	if x != nil {
+		return x.UplinkGateway
+	}
+	return ""
+}
+
 type WatchPeersRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
@@ -413,8 +467,11 @@ func (x *WatchPeersRequest) GetAgentId() string {
 }
 
 type DeregisterRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	AgentId string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	// pod_uid is what the controller records the departure against (AgentMeta.pod_uid); empty from
+	// external agents and agents older than 3.0.0.
+	PodUid        string `protobuf:"bytes,2,opt,name=pod_uid,json=podUid,proto3" json:"pod_uid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -452,6 +509,13 @@ func (*DeregisterRequest) Descriptor() ([]byte, []int) {
 func (x *DeregisterRequest) GetAgentId() string {
 	if x != nil {
 		return x.AgentId
+	}
+	return ""
+}
+
+func (x *DeregisterRequest) GetPodUid() string {
+	if x != nil {
+		return x.PodUid
 	}
 	return ""
 }
@@ -888,8 +952,15 @@ type TaskRequest struct {
 	// external_target is set INSTEAD OF target (field 3) when the destination is not a registered
 	// agent.
 	ExternalTarget *ExternalTarget `protobuf:"bytes,5,opt,name=external_target,json=externalTarget,proto3" json:"external_target,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// trace is set on an mtr task that asks for an episode-shaped trace (the controller's reverse
+	// trace): the agent starts it under its own trace limits, answers at once whether it did, and
+	// delivers the report with ReportTrace. Agents older than 3.0.0 ignore it and run a plain mtr.
+	Trace *TraceSpec `protobuf:"bytes,6,opt,name=trace,proto3" json:"trace,omitempty"`
+	// mtr_cycles is how many cycles an on-demand mtr runs; 0 is the agent's default (10). Agents older
+	// than 3.0.0 ignore it.
+	MtrCycles     uint32 `protobuf:"varint,7,opt,name=mtr_cycles,json=mtrCycles,proto3" json:"mtr_cycles,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskRequest) Reset() {
@@ -955,6 +1026,20 @@ func (x *TaskRequest) GetExternalTarget() *ExternalTarget {
 		return x.ExternalTarget
 	}
 	return nil
+}
+
+func (x *TaskRequest) GetTrace() *TraceSpec {
+	if x != nil {
+		return x.Trace
+	}
+	return nil
+}
+
+func (x *TaskRequest) GetMtrCycles() uint32 {
+	if x != nil {
+		return x.MtrCycles
+	}
+	return 0
 }
 
 type TaskResult struct {
@@ -1329,6 +1414,7 @@ type Event struct {
 	//	*Event_MtrTriggered
 	//	*Event_MtrCompleted
 	//	*Event_DiagnosticProgress
+	//	*Event_TraceCompleted
 	Payload       isEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1430,6 +1516,15 @@ func (x *Event) GetDiagnosticProgress() *DiagnosticProgress {
 	return nil
 }
 
+func (x *Event) GetTraceCompleted() *TraceCompleted {
+	if x != nil {
+		if x, ok := x.Payload.(*Event_TraceCompleted); ok {
+			return x.TraceCompleted
+		}
+	}
+	return nil
+}
+
 type isEvent_Payload interface {
 	isEvent_Payload()
 }
@@ -1454,6 +1549,10 @@ type Event_DiagnosticProgress struct {
 	DiagnosticProgress *DiagnosticProgress `protobuf:"bytes,7,opt,name=diagnostic_progress,json=diagnosticProgress,proto3,oneof"`
 }
 
+type Event_TraceCompleted struct {
+	TraceCompleted *TraceCompleted `protobuf:"bytes,8,opt,name=trace_completed,json=traceCompleted,proto3,oneof"`
+}
+
 func (*Event_TopologyChanged) isEvent_Payload() {}
 
 func (*Event_CheckObserved) isEvent_Payload() {}
@@ -1463,6 +1562,8 @@ func (*Event_MtrTriggered) isEvent_Payload() {}
 func (*Event_MtrCompleted) isEvent_Payload() {}
 
 func (*Event_DiagnosticProgress) isEvent_Payload() {}
+
+func (*Event_TraceCompleted) isEvent_Payload() {}
 
 // TopologyChanged is a lightweight "refetch" signal for a LIVE Console: it names the subject of one
 // change.
@@ -1946,11 +2047,235 @@ func (x *DiagnosticProgress) GetState() string {
 	return ""
 }
 
+// TraceReportRequest carries one model.TraceReport as JSON, the same convention as
+// TaskResult.details_json: the report's shape belongs to the trace engine, not to the wire.
+type TraceReportRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	ReportJson    []byte                 `protobuf:"bytes,2,opt,name=report_json,json=reportJson,proto3" json:"report_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TraceReportRequest) Reset() {
+	*x = TraceReportRequest{}
+	mi := &file_kconmon_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraceReportRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraceReportRequest) ProtoMessage() {}
+
+func (x *TraceReportRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kconmon_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraceReportRequest.ProtoReflect.Descriptor instead.
+func (*TraceReportRequest) Descriptor() ([]byte, []int) {
+	return file_kconmon_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *TraceReportRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *TraceReportRequest) GetReportJson() []byte {
+	if x != nil {
+		return x.ReportJson
+	}
+	return nil
+}
+
+// TraceSpec is an episode-shaped trace the controller asks an agent for.
+type TraceSpec struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	DestinationAddress string                 `protobuf:"bytes,1,opt,name=destination_address,json=destinationAddress,proto3" json:"destination_address,omitempty"`
+	DestinationName    string                 `protobuf:"bytes,2,opt,name=destination_name,json=destinationName,proto3" json:"destination_name,omitempty"` // the node the trace goes to
+	Cycles             uint32                 `protobuf:"varint,3,opt,name=cycles,proto3" json:"cycles,omitempty"`
+	Size               uint32                 `protobuf:"varint,4,opt,name=size,proto3" json:"size,omitempty"`
+	IntervalNs         int64                  `protobuf:"varint,5,opt,name=interval_ns,json=intervalNs,proto3" json:"interval_ns,omitempty"`
+	ReverseOf          string                 `protobuf:"bytes,6,opt,name=reverse_of,json=reverseOf,proto3" json:"reverse_of,omitempty"` // the id of the report this trace answers
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *TraceSpec) Reset() {
+	*x = TraceSpec{}
+	mi := &file_kconmon_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraceSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraceSpec) ProtoMessage() {}
+
+func (x *TraceSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_kconmon_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraceSpec.ProtoReflect.Descriptor instead.
+func (*TraceSpec) Descriptor() ([]byte, []int) {
+	return file_kconmon_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *TraceSpec) GetDestinationAddress() string {
+	if x != nil {
+		return x.DestinationAddress
+	}
+	return ""
+}
+
+func (x *TraceSpec) GetDestinationName() string {
+	if x != nil {
+		return x.DestinationName
+	}
+	return ""
+}
+
+func (x *TraceSpec) GetCycles() uint32 {
+	if x != nil {
+		return x.Cycles
+	}
+	return 0
+}
+
+func (x *TraceSpec) GetSize() uint32 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *TraceSpec) GetIntervalNs() int64 {
+	if x != nil {
+		return x.IntervalNs
+	}
+	return 0
+}
+
+func (x *TraceSpec) GetReverseOf() string {
+	if x != nil {
+		return x.ReverseOf
+	}
+	return ""
+}
+
+// TraceCompleted announces an episode trace the leader stored for the first time (trace.completed).
+type TraceCompleted struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	SourceNode         string                 `protobuf:"bytes,2,opt,name=source_node,json=sourceNode,proto3" json:"source_node,omitempty"`
+	DestinationKind    string                 `protobuf:"bytes,3,opt,name=destination_kind,json=destinationKind,proto3" json:"destination_kind,omitempty"`
+	DestinationName    string                 `protobuf:"bytes,4,opt,name=destination_name,json=destinationName,proto3" json:"destination_name,omitempty"`
+	DestinationAddress string                 `protobuf:"bytes,5,opt,name=destination_address,json=destinationAddress,proto3" json:"destination_address,omitempty"`
+	ReportJson         []byte                 `protobuf:"bytes,6,opt,name=report_json,json=reportJson,proto3" json:"report_json,omitempty"` // model.TraceReport
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *TraceCompleted) Reset() {
+	*x = TraceCompleted{}
+	mi := &file_kconmon_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraceCompleted) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraceCompleted) ProtoMessage() {}
+
+func (x *TraceCompleted) ProtoReflect() protoreflect.Message {
+	mi := &file_kconmon_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraceCompleted.ProtoReflect.Descriptor instead.
+func (*TraceCompleted) Descriptor() ([]byte, []int) {
+	return file_kconmon_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *TraceCompleted) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TraceCompleted) GetSourceNode() string {
+	if x != nil {
+		return x.SourceNode
+	}
+	return ""
+}
+
+func (x *TraceCompleted) GetDestinationKind() string {
+	if x != nil {
+		return x.DestinationKind
+	}
+	return ""
+}
+
+func (x *TraceCompleted) GetDestinationName() string {
+	if x != nil {
+		return x.DestinationName
+	}
+	return ""
+}
+
+func (x *TraceCompleted) GetDestinationAddress() string {
+	if x != nil {
+		return x.DestinationAddress
+	}
+	return ""
+}
+
+func (x *TraceCompleted) GetReportJson() []byte {
+	if x != nil {
+		return x.ReportJson
+	}
+	return nil
+}
+
 var File_kconmon_proto protoreflect.FileDescriptor
 
 const file_kconmon_proto_rawDesc = "" +
 	"\n" +
-	"\rkconmon.proto\x12\fkconmonng.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xf5\x02\n" +
+	"\rkconmon.proto\x12\fkconmonng.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1bgoogle/protobuf/empty.proto\"\xe2\x03\n" +
 	"\tAgentMeta\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tnode_name\x18\x02 \x01(\tR\bnodeName\x12\x19\n" +
@@ -1962,7 +2287,11 @@ const file_kconmon_proto_rawDesc = "" +
 	"\thttp_port\x18\b \x01(\rR\bhttpPort\x12\x19\n" +
 	"\budp_port\x18\t \x01(\rR\audpPort\x12!\n" +
 	"\fmetrics_port\x18\n" +
-	" \x01(\rR\vmetricsPort\x1a9\n" +
+	" \x01(\rR\vmetricsPort\x12\x17\n" +
+	"\apod_uid\x18\v \x01(\tR\x06podUid\x12\x12\n" +
+	"\x04lost\x18\f \x01(\bR\x04lost\x12\x17\n" +
+	"\ahost_ip\x18\r \x01(\tR\x06hostIp\x12%\n" +
+	"\x0euplink_gateway\x18\x0e \x01(\tR\ruplinkGateway\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"@\n" +
@@ -1974,14 +2303,16 @@ const file_kconmon_proto_rawDesc = "" +
 	"\vserver_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"serverTime\x12-\n" +
 	"\x05agent\x18\x04 \x01(\v2\x17.kconmonng.v1.AgentMetaR\x05agent\x12=\n" +
-	"\ffleet_echoes\x18\x05 \x03(\v2\x1a.kconmonng.v1.EchoEndpointR\vfleetEchoes\"g\n" +
+	"\ffleet_echoes\x18\x05 \x03(\v2\x1a.kconmonng.v1.EchoEndpointR\vfleetEchoes\"\x8e\x01\n" +
 	"\x10HeartbeatRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x128\n" +
-	"\ttimestamp\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\".\n" +
+	"\ttimestamp\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12%\n" +
+	"\x0euplink_gateway\x18\x03 \x01(\tR\ruplinkGateway\".\n" +
 	"\x11WatchPeersRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\".\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"G\n" +
 	"\x11DeregisterRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\xac\x02\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x17\n" +
+	"\apod_uid\x18\x02 \x01(\tR\x06podUid\"\xac\x02\n" +
 	"\n" +
 	"PeerUpdate\x127\n" +
 	"\x04type\x18\x01 \x01(\x0e2#.kconmonng.v1.PeerUpdate.UpdateTypeR\x04type\x12-\n" +
@@ -2019,14 +2350,17 @@ const file_kconmon_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
 	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x12\n" +
-	"\x04port\x18\x04 \x01(\rR\x04port\"\xd3\x01\n" +
+	"\x04port\x18\x04 \x01(\rR\x04port\"\xa1\x02\n" +
 	"\vTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1d\n" +
 	"\n" +
 	"check_type\x18\x02 \x01(\tR\tcheckType\x12/\n" +
 	"\x06target\x18\x03 \x01(\v2\x17.kconmonng.v1.AgentMetaR\x06target\x12\x14\n" +
 	"\x05plane\x18\x04 \x01(\tR\x05plane\x12E\n" +
-	"\x0fexternal_target\x18\x05 \x01(\v2\x1c.kconmonng.v1.ExternalTargetR\x0eexternalTarget\"\xcd\x01\n" +
+	"\x0fexternal_target\x18\x05 \x01(\v2\x1c.kconmonng.v1.ExternalTargetR\x0eexternalTarget\x12-\n" +
+	"\x05trace\x18\x06 \x01(\v2\x17.kconmonng.v1.TraceSpecR\x05trace\x12\x1d\n" +
+	"\n" +
+	"mtr_cycles\x18\a \x01(\rR\tmtrCycles\"\xcd\x01\n" +
 	"\n" +
 	"TaskResult\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
@@ -2051,7 +2385,7 @@ const file_kconmon_proto_rawDesc = "" +
 	"\apayload\x18\x02 \x01(\fR\apayload\x128\n" +
 	"\ttimestamp\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\"/\n" +
 	"\x12WatchEventsRequest\x12\x19\n" +
-	"\blast_seq\x18\x01 \x01(\x04R\alastSeq\"\xcb\x03\n" +
+	"\blast_seq\x18\x01 \x01(\x04R\alastSeq\"\x94\x04\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x128\n" +
 	"\ttimestamp\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\ttimestamp\x12J\n" +
@@ -2059,7 +2393,8 @@ const file_kconmon_proto_rawDesc = "" +
 	"\x0echeck_observed\x18\x04 \x01(\v2\x1b.kconmonng.v1.CheckObservedH\x00R\rcheckObserved\x12A\n" +
 	"\rmtr_triggered\x18\x05 \x01(\v2\x1a.kconmonng.v1.MTRTriggeredH\x00R\fmtrTriggered\x12A\n" +
 	"\rmtr_completed\x18\x06 \x01(\v2\x1a.kconmonng.v1.MTRCompletedH\x00R\fmtrCompleted\x12S\n" +
-	"\x13diagnostic_progress\x18\a \x01(\v2 .kconmonng.v1.DiagnosticProgressH\x00R\x12diagnosticProgressB\t\n" +
+	"\x13diagnostic_progress\x18\a \x01(\v2 .kconmonng.v1.DiagnosticProgressH\x00R\x12diagnosticProgress\x12G\n" +
+	"\x0ftrace_completed\x18\b \x01(\v2\x1c.kconmonng.v1.TraceCompletedH\x00R\x0etraceCompletedB\t\n" +
 	"\apayload\"\xf3\x01\n" +
 	"\x0fTopologyChanged\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x1b\n" +
@@ -2109,7 +2444,29 @@ const file_kconmon_proto_rawDesc = "" +
 	"\vsource_node\x18\x03 \x01(\tR\n" +
 	"sourceNode\x12)\n" +
 	"\x10destination_node\x18\x04 \x01(\tR\x0fdestinationNode\x12\x14\n" +
-	"\x05state\x18\x05 \x01(\tR\x05state2\xad\x04\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\"P\n" +
+	"\x12TraceReportRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1f\n" +
+	"\vreport_json\x18\x02 \x01(\fR\n" +
+	"reportJson\"\xd3\x01\n" +
+	"\tTraceSpec\x12/\n" +
+	"\x13destination_address\x18\x01 \x01(\tR\x12destinationAddress\x12)\n" +
+	"\x10destination_name\x18\x02 \x01(\tR\x0fdestinationName\x12\x16\n" +
+	"\x06cycles\x18\x03 \x01(\rR\x06cycles\x12\x12\n" +
+	"\x04size\x18\x04 \x01(\rR\x04size\x12\x1f\n" +
+	"\vinterval_ns\x18\x05 \x01(\x03R\n" +
+	"intervalNs\x12\x1d\n" +
+	"\n" +
+	"reverse_of\x18\x06 \x01(\tR\treverseOf\"\xe9\x01\n" +
+	"\x0eTraceCompleted\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
+	"\vsource_node\x18\x02 \x01(\tR\n" +
+	"sourceNode\x12)\n" +
+	"\x10destination_kind\x18\x03 \x01(\tR\x0fdestinationKind\x12)\n" +
+	"\x10destination_name\x18\x04 \x01(\tR\x0fdestinationName\x12/\n" +
+	"\x13destination_address\x18\x05 \x01(\tR\x12destinationAddress\x12\x1f\n" +
+	"\vreport_json\x18\x06 \x01(\fR\n" +
+	"reportJson2\xf6\x04\n" +
 	"\rAgentRegistry\x12I\n" +
 	"\bRegister\x12\x1d.kconmonng.v1.RegisterRequest\x1a\x1e.kconmonng.v1.RegisterResponse\x12C\n" +
 	"\tHeartbeat\x12\x1e.kconmonng.v1.HeartbeatRequest\x1a\x16.google.protobuf.Empty\x12I\n" +
@@ -2120,7 +2477,8 @@ const file_kconmon_proto_rawDesc = "" +
 	"\n" +
 	"WatchTasks\x12\x1f.kconmonng.v1.WatchTasksRequest\x1a\x19.kconmonng.v1.TaskRequest0\x01\x12D\n" +
 	"\x10ReportTaskResult\x12\x18.kconmonng.v1.TaskResult\x1a\x16.google.protobuf.Empty\x12h\n" +
-	"\x13WatchExternalChecks\x12(.kconmonng.v1.WatchExternalChecksRequest\x1a%.kconmonng.v1.ExternalCheckAssignment0\x012\xa4\x01\n" +
+	"\x13WatchExternalChecks\x12(.kconmonng.v1.WatchExternalChecksRequest\x1a%.kconmonng.v1.ExternalCheckAssignment0\x01\x12G\n" +
+	"\vReportTrace\x12 .kconmonng.v1.TraceReportRequest\x1a\x16.google.protobuf.Empty2\xa4\x01\n" +
 	"\fProbeService\x12I\n" +
 	"\bTCPProbe\x12\x1d.kconmonng.v1.TCPProbeRequest\x1a\x1e.kconmonng.v1.TCPProbeResponse\x12I\n" +
 	"\bUDPProbe\x12\x1d.kconmonng.v1.UDPProbeRequest\x1a\x1e.kconmonng.v1.UDPProbeResponse2U\n" +
@@ -2140,7 +2498,7 @@ func file_kconmon_proto_rawDescGZIP() []byte {
 }
 
 var file_kconmon_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kconmon_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_kconmon_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_kconmon_proto_goTypes = []any{
 	(PeerUpdate_UpdateType)(0),         // 0: kconmonng.v1.PeerUpdate.UpdateType
 	(*AgentMeta)(nil),                  // 1: kconmonng.v1.AgentMeta
@@ -2170,66 +2528,73 @@ var file_kconmon_proto_goTypes = []any{
 	(*MTRHop)(nil),                     // 25: kconmonng.v1.MTRHop
 	(*MTRCompleted)(nil),               // 26: kconmonng.v1.MTRCompleted
 	(*DiagnosticProgress)(nil),         // 27: kconmonng.v1.DiagnosticProgress
-	nil,                                // 28: kconmonng.v1.AgentMeta.LabelsEntry
-	nil,                                // 29: kconmonng.v1.TopologyChanged.LabelsEntry
-	(*timestamppb.Timestamp)(nil),      // 30: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),              // 31: google.protobuf.Empty
+	(*TraceReportRequest)(nil),         // 28: kconmonng.v1.TraceReportRequest
+	(*TraceSpec)(nil),                  // 29: kconmonng.v1.TraceSpec
+	(*TraceCompleted)(nil),             // 30: kconmonng.v1.TraceCompleted
+	nil,                                // 31: kconmonng.v1.AgentMeta.LabelsEntry
+	nil,                                // 32: kconmonng.v1.TopologyChanged.LabelsEntry
+	(*timestamppb.Timestamp)(nil),      // 33: google.protobuf.Timestamp
+	(*emptypb.Empty)(nil),              // 34: google.protobuf.Empty
 }
 var file_kconmon_proto_depIdxs = []int32{
-	28, // 0: kconmonng.v1.AgentMeta.labels:type_name -> kconmonng.v1.AgentMeta.LabelsEntry
+	31, // 0: kconmonng.v1.AgentMeta.labels:type_name -> kconmonng.v1.AgentMeta.LabelsEntry
 	1,  // 1: kconmonng.v1.RegisterRequest.agent:type_name -> kconmonng.v1.AgentMeta
 	1,  // 2: kconmonng.v1.RegisterResponse.peers:type_name -> kconmonng.v1.AgentMeta
-	30, // 3: kconmonng.v1.RegisterResponse.server_time:type_name -> google.protobuf.Timestamp
+	33, // 3: kconmonng.v1.RegisterResponse.server_time:type_name -> google.protobuf.Timestamp
 	1,  // 4: kconmonng.v1.RegisterResponse.agent:type_name -> kconmonng.v1.AgentMeta
 	8,  // 5: kconmonng.v1.RegisterResponse.fleet_echoes:type_name -> kconmonng.v1.EchoEndpoint
-	30, // 6: kconmonng.v1.HeartbeatRequest.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 6: kconmonng.v1.HeartbeatRequest.timestamp:type_name -> google.protobuf.Timestamp
 	0,  // 7: kconmonng.v1.PeerUpdate.type:type_name -> kconmonng.v1.PeerUpdate.UpdateType
 	1,  // 8: kconmonng.v1.PeerUpdate.peers:type_name -> kconmonng.v1.AgentMeta
-	30, // 9: kconmonng.v1.PeerUpdate.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 9: kconmonng.v1.PeerUpdate.timestamp:type_name -> google.protobuf.Timestamp
 	8,  // 10: kconmonng.v1.PeerUpdate.fleet_echoes:type_name -> kconmonng.v1.EchoEndpoint
 	13, // 11: kconmonng.v1.ExternalCheckSpec.target:type_name -> kconmonng.v1.ExternalTarget
 	11, // 12: kconmonng.v1.ExternalCheckAssignment.specs:type_name -> kconmonng.v1.ExternalCheckSpec
-	30, // 13: kconmonng.v1.ExternalCheckAssignment.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 13: kconmonng.v1.ExternalCheckAssignment.timestamp:type_name -> google.protobuf.Timestamp
 	1,  // 14: kconmonng.v1.TaskRequest.target:type_name -> kconmonng.v1.AgentMeta
 	13, // 15: kconmonng.v1.TaskRequest.external_target:type_name -> kconmonng.v1.ExternalTarget
-	30, // 16: kconmonng.v1.TaskResult.timestamp:type_name -> google.protobuf.Timestamp
-	30, // 17: kconmonng.v1.TCPProbeRequest.timestamp:type_name -> google.protobuf.Timestamp
-	30, // 18: kconmonng.v1.TCPProbeResponse.timestamp:type_name -> google.protobuf.Timestamp
-	30, // 19: kconmonng.v1.UDPProbeRequest.timestamp:type_name -> google.protobuf.Timestamp
-	30, // 20: kconmonng.v1.UDPProbeResponse.timestamp:type_name -> google.protobuf.Timestamp
-	30, // 21: kconmonng.v1.Event.timestamp:type_name -> google.protobuf.Timestamp
-	22, // 22: kconmonng.v1.Event.topology_changed:type_name -> kconmonng.v1.TopologyChanged
-	23, // 23: kconmonng.v1.Event.check_observed:type_name -> kconmonng.v1.CheckObserved
-	24, // 24: kconmonng.v1.Event.mtr_triggered:type_name -> kconmonng.v1.MTRTriggered
-	26, // 25: kconmonng.v1.Event.mtr_completed:type_name -> kconmonng.v1.MTRCompleted
-	27, // 26: kconmonng.v1.Event.diagnostic_progress:type_name -> kconmonng.v1.DiagnosticProgress
-	29, // 27: kconmonng.v1.TopologyChanged.labels:type_name -> kconmonng.v1.TopologyChanged.LabelsEntry
-	25, // 28: kconmonng.v1.MTRCompleted.hops:type_name -> kconmonng.v1.MTRHop
-	2,  // 29: kconmonng.v1.AgentRegistry.Register:input_type -> kconmonng.v1.RegisterRequest
-	4,  // 30: kconmonng.v1.AgentRegistry.Heartbeat:input_type -> kconmonng.v1.HeartbeatRequest
-	5,  // 31: kconmonng.v1.AgentRegistry.WatchPeers:input_type -> kconmonng.v1.WatchPeersRequest
-	6,  // 32: kconmonng.v1.AgentRegistry.Deregister:input_type -> kconmonng.v1.DeregisterRequest
-	9,  // 33: kconmonng.v1.AgentRegistry.WatchTasks:input_type -> kconmonng.v1.WatchTasksRequest
-	15, // 34: kconmonng.v1.AgentRegistry.ReportTaskResult:input_type -> kconmonng.v1.TaskResult
-	10, // 35: kconmonng.v1.AgentRegistry.WatchExternalChecks:input_type -> kconmonng.v1.WatchExternalChecksRequest
-	16, // 36: kconmonng.v1.ProbeService.TCPProbe:input_type -> kconmonng.v1.TCPProbeRequest
-	18, // 37: kconmonng.v1.ProbeService.UDPProbe:input_type -> kconmonng.v1.UDPProbeRequest
-	20, // 38: kconmonng.v1.EventStream.WatchEvents:input_type -> kconmonng.v1.WatchEventsRequest
-	3,  // 39: kconmonng.v1.AgentRegistry.Register:output_type -> kconmonng.v1.RegisterResponse
-	31, // 40: kconmonng.v1.AgentRegistry.Heartbeat:output_type -> google.protobuf.Empty
-	7,  // 41: kconmonng.v1.AgentRegistry.WatchPeers:output_type -> kconmonng.v1.PeerUpdate
-	31, // 42: kconmonng.v1.AgentRegistry.Deregister:output_type -> google.protobuf.Empty
-	14, // 43: kconmonng.v1.AgentRegistry.WatchTasks:output_type -> kconmonng.v1.TaskRequest
-	31, // 44: kconmonng.v1.AgentRegistry.ReportTaskResult:output_type -> google.protobuf.Empty
-	12, // 45: kconmonng.v1.AgentRegistry.WatchExternalChecks:output_type -> kconmonng.v1.ExternalCheckAssignment
-	17, // 46: kconmonng.v1.ProbeService.TCPProbe:output_type -> kconmonng.v1.TCPProbeResponse
-	19, // 47: kconmonng.v1.ProbeService.UDPProbe:output_type -> kconmonng.v1.UDPProbeResponse
-	21, // 48: kconmonng.v1.EventStream.WatchEvents:output_type -> kconmonng.v1.Event
-	39, // [39:49] is the sub-list for method output_type
-	29, // [29:39] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	29, // 16: kconmonng.v1.TaskRequest.trace:type_name -> kconmonng.v1.TraceSpec
+	33, // 17: kconmonng.v1.TaskResult.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 18: kconmonng.v1.TCPProbeRequest.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 19: kconmonng.v1.TCPProbeResponse.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 20: kconmonng.v1.UDPProbeRequest.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 21: kconmonng.v1.UDPProbeResponse.timestamp:type_name -> google.protobuf.Timestamp
+	33, // 22: kconmonng.v1.Event.timestamp:type_name -> google.protobuf.Timestamp
+	22, // 23: kconmonng.v1.Event.topology_changed:type_name -> kconmonng.v1.TopologyChanged
+	23, // 24: kconmonng.v1.Event.check_observed:type_name -> kconmonng.v1.CheckObserved
+	24, // 25: kconmonng.v1.Event.mtr_triggered:type_name -> kconmonng.v1.MTRTriggered
+	26, // 26: kconmonng.v1.Event.mtr_completed:type_name -> kconmonng.v1.MTRCompleted
+	27, // 27: kconmonng.v1.Event.diagnostic_progress:type_name -> kconmonng.v1.DiagnosticProgress
+	30, // 28: kconmonng.v1.Event.trace_completed:type_name -> kconmonng.v1.TraceCompleted
+	32, // 29: kconmonng.v1.TopologyChanged.labels:type_name -> kconmonng.v1.TopologyChanged.LabelsEntry
+	25, // 30: kconmonng.v1.MTRCompleted.hops:type_name -> kconmonng.v1.MTRHop
+	2,  // 31: kconmonng.v1.AgentRegistry.Register:input_type -> kconmonng.v1.RegisterRequest
+	4,  // 32: kconmonng.v1.AgentRegistry.Heartbeat:input_type -> kconmonng.v1.HeartbeatRequest
+	5,  // 33: kconmonng.v1.AgentRegistry.WatchPeers:input_type -> kconmonng.v1.WatchPeersRequest
+	6,  // 34: kconmonng.v1.AgentRegistry.Deregister:input_type -> kconmonng.v1.DeregisterRequest
+	9,  // 35: kconmonng.v1.AgentRegistry.WatchTasks:input_type -> kconmonng.v1.WatchTasksRequest
+	15, // 36: kconmonng.v1.AgentRegistry.ReportTaskResult:input_type -> kconmonng.v1.TaskResult
+	10, // 37: kconmonng.v1.AgentRegistry.WatchExternalChecks:input_type -> kconmonng.v1.WatchExternalChecksRequest
+	28, // 38: kconmonng.v1.AgentRegistry.ReportTrace:input_type -> kconmonng.v1.TraceReportRequest
+	16, // 39: kconmonng.v1.ProbeService.TCPProbe:input_type -> kconmonng.v1.TCPProbeRequest
+	18, // 40: kconmonng.v1.ProbeService.UDPProbe:input_type -> kconmonng.v1.UDPProbeRequest
+	20, // 41: kconmonng.v1.EventStream.WatchEvents:input_type -> kconmonng.v1.WatchEventsRequest
+	3,  // 42: kconmonng.v1.AgentRegistry.Register:output_type -> kconmonng.v1.RegisterResponse
+	34, // 43: kconmonng.v1.AgentRegistry.Heartbeat:output_type -> google.protobuf.Empty
+	7,  // 44: kconmonng.v1.AgentRegistry.WatchPeers:output_type -> kconmonng.v1.PeerUpdate
+	34, // 45: kconmonng.v1.AgentRegistry.Deregister:output_type -> google.protobuf.Empty
+	14, // 46: kconmonng.v1.AgentRegistry.WatchTasks:output_type -> kconmonng.v1.TaskRequest
+	34, // 47: kconmonng.v1.AgentRegistry.ReportTaskResult:output_type -> google.protobuf.Empty
+	12, // 48: kconmonng.v1.AgentRegistry.WatchExternalChecks:output_type -> kconmonng.v1.ExternalCheckAssignment
+	34, // 49: kconmonng.v1.AgentRegistry.ReportTrace:output_type -> google.protobuf.Empty
+	17, // 50: kconmonng.v1.ProbeService.TCPProbe:output_type -> kconmonng.v1.TCPProbeResponse
+	19, // 51: kconmonng.v1.ProbeService.UDPProbe:output_type -> kconmonng.v1.UDPProbeResponse
+	21, // 52: kconmonng.v1.EventStream.WatchEvents:output_type -> kconmonng.v1.Event
+	42, // [42:53] is the sub-list for method output_type
+	31, // [31:42] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_kconmon_proto_init() }
@@ -2243,6 +2608,7 @@ func file_kconmon_proto_init() {
 		(*Event_MtrTriggered)(nil),
 		(*Event_MtrCompleted)(nil),
 		(*Event_DiagnosticProgress)(nil),
+		(*Event_TraceCompleted)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2250,7 +2616,7 @@ func file_kconmon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kconmon_proto_rawDesc), len(file_kconmon_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   29,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

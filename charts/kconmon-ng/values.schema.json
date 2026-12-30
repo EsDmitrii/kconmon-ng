@@ -6,9 +6,9 @@
     "positiveDuration": {
       "description": "A Go duration above zero, e.g. 500ms, 30s or 1m30s. The agent, the controller and the console refuse zero, negative and unit-less durations at startup.",
       "type": "string",
-      "pattern": "^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+$",
+      "pattern": "^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
       "not": {
-        "pattern": "^((0+(\\.0*)?|\\.0+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+$"
+        "pattern": "^((0+(\\.0*)?|\\.0+)(ns|us|µs|μs|ms|s|m|h))+$"
       }
     },
     "checkerInterval": {
@@ -19,7 +19,7 @@
         }
       ],
       "not": {
-        "pattern": "^((0+(\\.0*)?|\\.0+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))*((0*[0-9]{1,8}(\\.[0-9]*)?|\\.[0-9]+)ns|(0*[0-9]{1,5}(\\.[0-9]*)?|\\.[0-9]+)(us|\u00b5s|\u03bcs)|(0*[0-9]{1,2}(\\.[0-9]*)?|\\.[0-9]+)ms|0*\\.0[0-9]*s)((0+(\\.0*)?|\\.0+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))*$"
+        "pattern": "^((0+(\\.0*)?|\\.0+)(ns|us|µs|μs|ms|s|m|h))*((0*[0-9]{1,8}(\\.[0-9]*)?|\\.[0-9]+)ns|(0*[0-9]{1,5}(\\.[0-9]*)?|\\.[0-9]+)(us|µs|μs)|(0*[0-9]{1,2}(\\.[0-9]*)?|\\.[0-9]+)ms|0*\\.0[0-9]*s)((0+(\\.0*)?|\\.0+)(ns|us|µs|μs|ms|s|m|h))*$"
       }
     },
     "checkerTimeout": {
@@ -30,13 +30,13 @@
         }
       ],
       "not": {
-        "pattern": "^((0+(\\.0*)?|\\.0+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))*((0*[0-9]{1,6}(\\.[0-9]*)?|\\.[0-9]+)ns|(0*[0-9]{1,3}(\\.[0-9]*)?|\\.[0-9]+)(us|\u00b5s|\u03bcs)|(0*(\\.[0-9]*)?|\\.[0-9]+)ms|0*\\.000[0-9]*s)((0+(\\.0*)?|\\.0+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))*$"
+        "pattern": "^((0+(\\.0*)?|\\.0+)(ns|us|µs|μs|ms|s|m|h))*((0*[0-9]{1,6}(\\.[0-9]*)?|\\.[0-9]+)ns|(0*[0-9]{1,3}(\\.[0-9]*)?|\\.[0-9]+)(us|µs|μs)|(0*(\\.[0-9]*)?|\\.[0-9]+)ms|0*\\.000[0-9]*s)((0+(\\.0*)?|\\.0+)(ns|us|µs|μs|ms|s|m|h))*$"
       }
     },
     "zeroDuration": {
       "description": "A Go duration of zero: 0, 0s, 0m0s and the like.",
       "type": "string",
-      "pattern": "^(0|((0+(\\.0*)?|\\.0+)(ns|us|\u00b5s|\u03bcs|ms|s|m|h))+)$"
+      "pattern": "^(0|((0+(\\.0*)?|\\.0+)(ns|us|µs|μs|ms|s|m|h))+)$"
     },
     "objectName": {
       "description": "A Kubernetes object name (DNS-1123 subdomain): lowercase alphanumerics, '-' or '.', starting and ending alphanumeric, at most 253 characters. The console refuses anything else at startup.",
@@ -58,10 +58,13 @@
           "type": "boolean"
         },
         "for": {
-          "type": "string"
+          "$ref": "#/$defs/ruleDuration"
         },
         "severity": {
           "type": "string"
+        },
+        "labels": {
+          "$ref": "#/$defs/ruleLabels"
         }
       }
     },
@@ -116,27 +119,12 @@
         }
       }
     },
-    "nodeRollupAlert": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "threshold": {
-          "$ref": "#/$defs/thresholdAlert/properties/threshold"
-        },
-        "minPeers": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "for": {
-          "type": "string"
-        },
-        "severity": {
-          "type": "string"
-        }
-      }
+    "removedAlert": {
+      "description": "A rule block 3.0.0 removed. Permissive here so the template's refusal, which names the alerts that replace the rule, wins over a bare schema error: the block renders, and is ignored, only while it equals its 2.5.2 defaults.",
+      "type": [
+        "object",
+        "null"
+      ]
     },
     "cidr": {
       "description": "An IPv4 or IPv6 prefix with its length, e.g. 10.0.0.0/8 or fd00::/8. A bare address has no prefix length, and the agent, the console and the apiserver refuse it.",
@@ -161,11 +149,26 @@
         "sustainedThreshold": {
           "$ref": "#/$defs/thresholdAlert/properties/threshold"
         },
+        "nodeShare": {
+          "description": "NodePathMTUBlackHole: at least this share of the node's probed pairs as source in a black hole, out of two at least.",
+          "$ref": "#/$defs/thresholdAlert/properties/threshold"
+        },
+        "zoneShare": {
+          "description": "ZonePathMTUBlackHole: at least this share of a zone pair's probed pairs in a black hole, from two sources or more towards two destinations or more.",
+          "$ref": "#/$defs/thresholdAlert/properties/threshold"
+        },
+        "sizeOutlier": {
+          "description": "NodePathMTUBlackHole also pages a node whose paths carry less than the usual probe size of its zone (the median of its sources' largest pmtu_probe_bytes) on every probe of the last three, nodeShare of them and two at least. false for fleets that mix MTUs inside one zone on purpose.",
+          "type": "boolean"
+        },
         "for": {
-          "type": "string"
+          "$ref": "#/$defs/ruleDuration"
         },
         "severity": {
           "type": "string"
+        },
+        "labels": {
+          "$ref": "#/$defs/ruleLabels"
         }
       }
     },
@@ -177,7 +180,7 @@
           "type": "boolean"
         },
         "threshold": {
-          "description": "A RATIO in 0.0-1.0, never a percent. Every rule using this shape compares a rate ratio directly, so a percent-shaped 5 renders `> 5` and can never fire \u2014 silently, because the render succeeds and the alert simply never triggers. The bound is what turns that into a refusal at install time.",
+          "description": "A RATIO in 0.0-1.0, never a percent. Every rule using this shape compares a rate ratio directly, so a percent-shaped 5 renders `> 5` and can never fire — silently, because the render succeeds and the alert simply never triggers. The bound is what turns that into a refusal at install time.",
           "type": [
             "number",
             "string"
@@ -187,11 +190,31 @@
           "pattern": "^(0(\\.[0-9]+)?|1(\\.0+)?)$"
         },
         "for": {
-          "type": "string"
+          "$ref": "#/$defs/ruleDuration"
         },
         "severity": {
           "type": "string"
+        },
+        "labels": {
+          "$ref": "#/$defs/ruleLabels"
         }
+      }
+    },
+    "ruleDuration": {
+      "description": "A Prometheus duration: whole numbers with units from y down to ms, largest first, e.g. 15s, 1m or 1m30s. Zero is refused by the template, which says why.",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(([0-9]+)y)?(([0-9]+)w)?(([0-9]+)d)?(([0-9]+)h)?(([0-9]+)m)?(([0-9]+)s)?(([0-9]+)ms)?$"
+    },
+    "ruleLabels": {
+      "description": "Labels added to built-in alerts; values render as strings, so shadow: true and shadow: \"true\" are the same label. The template refuses a name outside the Prometheus label syntax, and severity, scope and namespace, naming the key (a schema error here would name another path).",
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
       }
     }
   },
@@ -216,11 +239,41 @@
           "type": "object"
         },
         "replicaCount": {
-          "type": "integer",
+          "description": "Controller replicas; null means 2 with leaderElection and 1 without.",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1
         },
         "leaderElection": {
           "type": "boolean"
+        },
+        "stateConfigMap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 253,
+              "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+            }
+          }
+        },
+        "presence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "departureBound": {
+              "description": "How long an uncordoned node whose agent left with a Deregister reads departed before it reads lost, counted from the Deregister. At least 20m30s; a shorter one fails the render.",
+              "$ref": "#/$defs/positiveDuration"
+            }
+          }
+        },
+        "callerBinding": {
+          "description": "Where an agent's Register and Deregister may come from: strict (a pod-network agent's pod IPs), node (also its node's addresses and spec.podCIDRs, and an address nothing lists as a counted first use bound to the pod UID: kube-proxy masqueradeAll, with or without an overlay), off (any caller, logged and counted, for a mesh sidecar on the controller).",
+          "type": "string",
+          "enum": ["strict", "node", "off"]
         },
         "events": {
           "type": "object",
@@ -388,6 +441,11 @@
         "priorityClassName": {
           "type": "string"
         },
+        "terminationGracePeriodSeconds": {
+          "description": "The controller pod's grace period in whole seconds; the leader's shutdown takes up to about 28s.",
+          "type": "integer",
+          "minimum": 1
+        },
         "pdb": {
           "type": "object",
           "additionalProperties": false,
@@ -415,12 +473,23 @@
           "additionalProperties": false,
           "properties": {
             "detail": {
-              "description": "Scrape-time cardinality valve on the agent ServiceMonitor. full keeps everything (~70 series per directed pair); counters-only drops the four per-pair histograms (~10/pair left); zone-only drops every per-pair series (~0/pair, zone family plus the linear DNS/HTTP/external families remain). Anything but full requires serviceMonitor.enabled.",
+              "description": "Scrape-time cardinality valve on the agent ServiceMonitor. full keeps everything (82 series per directed pair); counters-only drops the four per-pair histograms (16/pair left); zone-only drops every per-pair series (~0/pair, zone family plus the linear DNS/HTTP/external families remain). Anything but full requires serviceMonitor.enabled.",
               "enum": [
                 "full",
                 "counters-only",
                 "zone-only"
               ]
+            }
+          }
+        },
+        "flap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "minBreakRounds": {
+              "description": "Rounds of the tcp checker (icmp while tcp is off) a break of an agent's peer probing lasts before agent_peer_breaks_long_total counts it; 5 at the 5s interval puts the bar between a 20s and a 30s break. Agent images from 3.0.0.",
+              "type": "integer",
+              "minimum": 1
             }
           }
         },
@@ -636,6 +705,11 @@
         "priorityClassName": {
           "type": "string"
         },
+        "terminationGracePeriodSeconds": {
+          "description": "The agent pod's grace period in whole seconds, also passed to the agent as its deregister deadline; the agent refuses to start on anything but a whole number of at least 1.",
+          "type": "integer",
+          "minimum": 1
+        },
         "updateStrategy": {
           "type": "object",
           "additionalProperties": false,
@@ -664,6 +738,15 @@
                   ]
                 }
               }
+            }
+          }
+        },
+        "serviceAccount": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
             }
           }
         }
@@ -730,7 +813,7 @@
               }
             },
             "defaultRole": {
-              "description": "Role for an authenticated subject no binding matches; empty means none. A custom role name is not resolved here \u2014 the console refuses it at startup.",
+              "description": "Role for an authenticated subject no binding matches; empty means none. A custom role name is not resolved here — the console refuses it at startup.",
               "type": "string",
               "enum": [
                 "",
@@ -1228,6 +1311,9 @@
             },
             "alertPollInterval": {
               "type": "string"
+            },
+            "externalURL": {
+              "$ref": "#/$defs/baseURL"
             }
           }
         },
@@ -1666,8 +1752,10 @@
       ],
       "properties": {
         "metricsPrefix": {
+          "description": "Prefix of every exported metric. At most 44 characters: the built-in rules repeat it in every raw selector, and the rules are linted at that length against vmselect's -search.maxQueryLen.",
           "type": "string",
-          "pattern": "^[a-z][a-z0-9_]*$"
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "maxLength": 44
         },
         "httpPort": {
           "type": "integer",
@@ -1717,6 +1805,7 @@
                   "type": "string"
                 },
                 "timeout": {
+                  "description": "One deadline for the connect and GET /readyz together; must be below interval (the template refuses it otherwise). Default 3s since 3.0.0, 1s before.",
                   "type": "string"
                 }
               },
@@ -1751,7 +1840,14 @@
                 "interval": {
                   "type": "string"
                 },
+                "probeTimeout": {
+                  "type": "string"
+                },
+                "packetGap": {
+                  "type": "string"
+                },
                 "timeout": {
+                  "description": "Removed in 3.0.0: the per-packet wait of 2.x. Accepted only as its old default 250ms, and ignored; any other value fails the render with a pointer to probeTimeout.",
                   "type": "string"
                 },
                 "packets": {
@@ -1775,8 +1871,19 @@
                   "interval": {
                     "$ref": "#/$defs/checkerInterval"
                   },
-                  "timeout": {
+                  "probeTimeout": {
                     "$ref": "#/$defs/checkerTimeout"
+                  },
+                  "packetGap": {
+                    "description": "Spacing of the burst's packets: a Go duration, 0s sends them back to back.",
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/positiveDuration"
+                      },
+                      {
+                        "$ref": "#/$defs/zeroDuration"
+                      }
+                    ]
                   }
                 }
               }
@@ -1897,6 +2004,11 @@
                     "type": "string"
                   }
                 },
+                "clusterDomain": {
+                  "description": "Cluster domain of the default host when hosts is empty; empty reads it from the Pod's resolv.conf search list.",
+                  "type": "string",
+                  "pattern": "^(\\.?[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*\\.?)?$"
+                },
                 "resolvers": {
                   "type": "array",
                   "items": {
@@ -2007,17 +2119,138 @@
                 }
               }
             },
+            "uplink": {
+              "description": "Loss to the node's gateway and past it (anchors): ICMP echo bursts, packets x packetGap + probeTimeout below interval. Off its defaults it needs agent images 3.0.0 or newer.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "interval": {
+                  "type": "string"
+                },
+                "packets": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "packetGap": {
+                  "type": "string"
+                },
+                "probeTimeout": {
+                  "type": "string"
+                },
+                "gateway": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "discovery": {
+                      "description": "auto: the route table under agent.hostNetwork, else a TTL walk to the first router past the node; route or trace force one; off for clusters with an egress gateway.",
+                      "type": "string",
+                      "enum": ["auto", "route", "trace", "off"]
+                    }
+                  }
+                },
+                "anchors": {
+                  "description": "Addresses past the gateway; the series carry the name, never the address. The name gateway is the gateway's own target and is refused.",
+                  "type": ["array", "null"],
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["name", "address"],
+                    "properties": {
+                      "name": { "type": "string", "minLength": 1, "maxLength": 63, "not": { "const": "gateway" } },
+                      "address": { "description": "An IPv4 or IPv6 address, not a name.", "type": "string", "pattern": "^[0-9A-Fa-f:.]+$" }
+                    }
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "interval": {
+                    "$ref": "#/$defs/checkerInterval"
+                  },
+                  "probeTimeout": {
+                    "$ref": "#/$defs/checkerTimeout"
+                  },
+                  "packetGap": {
+                    "description": "Spacing of the burst's echoes: a positive Go duration; the agent measures a late burst in gaps.",
+                    "$ref": "#/$defs/positiveDuration"
+                  }
+                }
+              }
+            },
             "mtr": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
                 "cooldown": {
-                  "$ref": "#/$defs/positiveDuration"
+                  "description": "Removed in 3.0.0: the 2.x gap per pair. Accepted only as its old default 60s, and ignored; any other value fails the render with a pointer to targetCooldown.",
+                  "type": "string"
                 },
                 "maxHops": {
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 64
+                },
+                "cycles": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "interval": {
+                  "$ref": "#/$defs/positiveDuration"
+                },
+                "size": {
+                  "description": "IP-level bytes per probe.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65000
+                },
+                "targetCooldown": {
+                  "$ref": "#/$defs/positiveDuration"
+                },
+                "maxConcurrent": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "maxPerHour": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "trigger": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "window": {
+                      "$ref": "#/$defs/positiveDuration"
+                    },
+                    "lostPackets": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "lossRatio": {
+                      "description": "A ratio in (0, 1], never a percent; --set passes it as a string.",
+                      "type": [
+                        "number",
+                        "string"
+                      ],
+                      "exclusiveMinimum": 0,
+                      "maximum": 1,
+                      "pattern": "^(0?\\.[0-9]*[1-9][0-9]*|1(\\.0*)?)$"
+                    }
+                  }
                 }
               }
             },
@@ -2089,7 +2322,7 @@
       "additionalProperties": false,
       "properties": {
         "mode": {
-          "description": "full probes every peer from every agent (today's behaviour); sparse trims the plan to a ring over sorted node names plus cross-zone chords. Emitted into the shared config only when sparse, because a pre-2.3.0 controller image rejects the key.",
+          "description": "Default sparse, which still probes the full mesh below sparse.autoThreshold (76) nodes. full probes every peer from every agent (the 2.x behaviour, supported through 75 nodes); sparse trims the plan to probersPerNode targets and as many probers per node, picked by hashing the node names, with every ordered zone pair probed. Emitted into the shared config only when sparse, because a pre-2.3.0 controller image rejects the key.",
           "type": "string",
           "enum": [
             "full",
@@ -2100,19 +2333,23 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "ringDegree": {
-              "description": "Ring successors per node; at least 1, or the plan loses the connectivity guarantee.",
+            "probersPerNode": {
+              "description": "Targets per node and probers per node, an even number from 2 to 16, default 6: up to 4, two independent hash permutations of the node names, half from each; above 4, one hashed ring with probersPerNode successors. Fleets of at most this many nodes are full mesh.",
               "type": "integer",
-              "minimum": 1
+              "minimum": 2,
+              "maximum": 16,
+              "multipleOf": 2
+            },
+            "ringDegree": {
+              "description": "Removed in 3.0.0 (the 2.x ring by node name); only the old default, 2, renders, and is ignored. Use probersPerNode.",
+              "type": "integer"
             },
             "zoneChords": {
-              "description": "Cross-zone chords per agent, 0-64; 0 leaves zone coverage to whatever the ring happens to cross, and a fleet that wants more wants the full mesh.",
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 64
+              "description": "Removed in 3.0.0 (the 2.x cross-zone chords); only the old default, 2, renders, and is ignored. Use probersPerNode.",
+              "type": "integer"
             },
             "autoThreshold": {
-              "description": "Fleets smaller than this many nodes get the full mesh regardless of mode; 0 disables the floor.",
+              "description": "Fleets smaller than this many nodes get the full mesh regardless of mode; 0 disables the floor. Default 76: full mesh through 75 nodes, sparse above.",
               "type": "integer",
               "minimum": 0
             }
@@ -2149,6 +2386,78 @@
           "type": "object",
           "additionalProperties": {
             "type": "string"
+          }
+        },
+        "kinds": {
+          "description": "Objects the dashboards ship as: ConfigMap for the Grafana sidecar, GrafanaDashboard for the grafana-operator, or both.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ConfigMap",
+              "GrafanaDashboard"
+            ]
+          }
+        },
+        "grafanaDashboard": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "instanceSelector": {
+              "description": "A label selector (matchLabels, matchExpressions) of the Grafana instances to import into; empty selects every one in the namespace.",
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "matchLabels": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "matchExpressions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "key",
+                      "operator"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "operator": {
+                        "enum": [
+                          "In",
+                          "NotIn",
+                          "Exists",
+                          "DoesNotExist"
+                        ]
+                      },
+                      "values": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "allowCrossNamespaceImport": {
+              "type": "boolean"
+            },
+            "folderUID": {
+              "type": "string"
+            },
+            "resyncPeriod": {
+              "description": "Empty for the operator default, else a Go duration as the CRD accepts it, e.g. 10m or 1h.",
+              "type": "string",
+              "pattern": "^(([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)?$"
+            }
           }
         }
       }
@@ -2209,49 +2518,945 @@
         "enabled": {
           "type": "boolean"
         },
+        "resolution": {
+          "description": "Data resolution the rule windows are sized from, max(scrape interval, dedup interval). Empty takes serviceMonitor.interval while serviceMonitor.enabled; otherwise a render with the rules on fails.",
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 0
+            },
+            {
+              "$ref": "#/$defs/ruleDuration"
+            }
+          ]
+        },
+        "evaluationInterval": {
+          "description": "Interval of the kconmon-verdicts, kconmon-records and kconmon-alerts groups: at most half the fast window, max(1m, 4 x resolution).",
+          "$ref": "#/$defs/ruleDuration"
+        },
+        "slowInterval": {
+          "description": "Interval of the kconmon-slow group (24h and 7d windows): not below evaluationInterval.",
+          "$ref": "#/$defs/ruleDuration"
+        },
+        "evalDelay": {
+          "description": "vmalert's -rule.evalDelay (default 30s, meant to equal vmselect's -search.latencyOffset): slow records are read over 2 x slowInterval plus this. 0s is allowed.",
+          "$ref": "#/$defs/ruleDuration"
+        },
+        "additionalLabels": {
+          "$ref": "#/$defs/ruleLabels"
+        },
+        "consoleURL": {
+          "description": "Base URL of the console the locus annotation's trace links to; empty takes console.webhooks.externalURL, and with neither the annotation holds the kubectl command.",
+          "type": "string"
+        },
+        "verdicts": {
+          "description": "Thresholds of the kconmon-verdicts recording rules every built-in alert reads.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "tcpDownShare": {
+              "description": "kconmon:pair_down:bool: network-class TCP failures (timeout, unreachable, refused; without ICMP timeout and unreachable) above this share of a pair's TCP probes.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "icmpDownShare": {
+              "description": "kconmon:pair_down:bool: and lost pings above this share.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "tcpOnlyShare": {
+              "description": "kconmon:pair_tcp_only_down:bool: TCP failures of any reason above this share.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "icmpAliveShare": {
+              "description": "kconmon:pair_tcp_only_down:bool: while lost pings stay below this share.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "episodeShare": {
+              "description": "kconmon:node_episode:bool: more than this share of a node's pairs in one direction down over the episode window.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "episodeMinPairs": {
+              "description": "kconmon:node_episode:bool: a direction with fewer pairs than this gives no episode.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "kconmonAgentStarved": {
+          "description": "CPU starvation of an agent: while one of its gauges is above its threshold within a verdict's window, its probes are left out of the verdict.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "schedLatencyP99": {
+              "description": "p99 Go scheduling latency in seconds (agent_sched_latency_p99_seconds), above 0. A string is accepted for --set, which passes decimals as strings.",
+              "type": [
+                "number",
+                "string"
+              ],
+              "exclusiveMinimum": 0,
+              "pattern": "^([0-9]*[1-9][0-9]*(\\.[0-9]*)?|[0-9]*\\.[0-9]*[1-9][0-9]*)$"
+            },
+            "throttledRatio": {
+              "description": "Share of CFS periods throttled (agent_cpu_throttled_ratio).",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "pressureRatio": {
+              "description": "PSI cpu some avg10 of the agent's cgroup as a ratio (agent_cpu_pressure_some_ratio).",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "enabled": {
+              "description": "KconmonAgentStarved{node}: a gauge above its threshold within every fast window for `for`. The thresholds apply to the verdicts either way.",
+              "type": "boolean"
+            },
+            "clusterShare": {
+              "description": "From this share of the agents that report their gauges (two at least), one series for the cluster.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "description": "Never under 1m30s + the fast window (at most max(4m, resolution + 30s)); the template refuses a shorter one.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "clusterNetworkDown": {
+          "description": "ClusterNetworkDown: a large part of the cluster unreachable, from raw pair verdicts without attribution; one series for the cluster, the nodes in its summary or nodes annotation. Not while ZonePartition explains the event.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "inboundShare": {
+              "description": "A node counts when more than this share of its inbound pairs is down (strictly above), seen by two checkers or more.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "holdInboundShare": {
+              "description": "Once the condition has held for its for, the alert holds for two fast windows after that while one node fewer than the floor (two at least) stays past this share; at most inboundShare.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "minNodes": {
+              "description": "At least this many such nodes, and at least nodesShare of the nodes with inbound pair verdicts.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "nodesShare": {
+              "description": "Share of the nodes with inbound pair verdicts that must count (at least minNodes).",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "pairsShare": {
+              "description": "Or more than this share of the pairs from nodes not past inboundShare themselves down (strictly above), with two counted nodes or more. New nodes are out of every arm.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "spreadShare": {
+              "description": "Or at least this share of the pairs that touch no node past inboundShare, either way, down from three sources or more: a failure spread over pairs.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "clusterNetworkDegraded": {
+          "description": "ClusterNetworkDegraded: at half the sources or more, the source's median pair fails past failShare and baselineFactor times the 24h baseline (kconmon:cluster_fail:baseline24h); pairs that are down or fail TCP alone, and pairs of a node in a fast episode or with a failed agent scrape, left out",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "failShare": {
+              "description": "A source counts when at least this share of its probes failed over the fast window ...",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "baselineFactor": {
+              "description": "... and at least this many times the cluster's 24h failed share.",
+              "type": [
+                "number",
+                "string"
+              ],
+              "exclusiveMinimum": 0,
+              "pattern": "^([0-9]*[1-9][0-9]*(\\.[0-9]*)?|[0-9]*\\.[0-9]*[1-9][0-9]*)$"
+            },
+            "sourcesShare": {
+              "description": "At least this share of the sources with probes must count.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "zonePartition": {
+          "description": "ZonePartition: most raw cross-zone pairs of a zone pair down, seen from two sources or more towards two destinations or more, the other way down or not measured; one series for the cluster, the zone pairs in its summary.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Share of a zone pair's cross-zone pairs that must be down (at least this).",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "holdThreshold": {
+              "description": "Once a zone pair has held past threshold for its for, it holds for two fast windows after that while this share stays down, both ways; at most threshold.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodesUnreachable": {
+          "description": "NodesUnreachable: two or more nodes at once in the NodeLost or NodeNetworkDown condition, below the cluster and zone alerts; one series, the nodes in its summary or nodes annotation. NodeLost and NodeNetworkDown stay quiet once its count has held for the shorter for.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minNodes": {
+              "description": "Nodes at once in the NodeLost or NodeNetworkDown condition.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodeLost": {
+          "description": "NodeLost{node}: the node dead or cut off whole. threshold and minPeers drive the branch without controller data.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "More than this share of the node's checkers in one direction must fail on the network (strictly above), counting only pairs whose other end does not explain the failure.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "minPeers": {
+              "description": "The node verdict needs at least min(minPeers, N-1) checkers, never fewer than two: two nodes have no node verdict.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodeNetworkDegraded": {
+          "description": "NodeNetworkDegraded{node}: more than threshold of the node's pairs in one direction hold their median 15m UDP loss past lossFloor and baselineFactor times the zone pair's 7d baseline, and still lose. Needs the UDP checker.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "lossFloor": {
+              "description": "The median 15m loss a pair must pass.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "baselineFactor": {
+              "description": "... and this many times its zone pair's 7d baseline.",
+              "type": [
+                "number",
+                "string"
+              ],
+              "exclusiveMinimum": 0,
+              "pattern": "^([0-9]*[1-9][0-9]*(\\.[0-9]*)?|[0-9]*\\.[0-9]*[1-9][0-9]*)$"
+            },
+            "threshold": {
+              "description": "More than this share of the node's pairs in one direction must be degraded (strictly above).",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "minPeers": {
+              "description": "At least min(minPeers, N-1) pairs, never fewer than two: two nodes have no verdict.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "ownBaselineFactor": {
+              "description": "A pair with a covered 24h loss of its own (kconmon:pair_loss:ratio_24h, while NodeNetworkLossChronic renders) counts only above this many times it, so a NIC that always loses a little is NodeNetworkLossChronic's alone. 0 switches the term off.",
+              "type": [
+                "number",
+                "string"
+              ],
+              "minimum": 0,
+              "pattern": "^([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodeUplinkDegraded": {
+          "description": "NodeUplinkDegraded{node}: the 15m median loss to the node's gateway or anchors past max(floor, baselineFactor x its 24h median), youngFloor while young, with the node's pair packets clean of it. One series without node when clusterShare of the nodes have it. for must stay at least nodeNetworkDegraded.for + 1m while NodeNetworkDegraded is on.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "floor": {
+              "description": "The median 15m loss the gateway or the anchors must pass.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "youngFloor": {
+              "description": "The bar before the node has 12h of uplink history.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "baselineFactor": {
+              "description": "... and this many times the node's own 24h median.",
+              "type": [
+                "number",
+                "string"
+              ],
+              "exclusiveMinimum": 0,
+              "pattern": "^([0-9]*[1-9][0-9]*(\\.[0-9]*)?|[0-9]*\\.[0-9]*[1-9][0-9]*)$"
+            },
+            "gatewaySilent": {
+              "description": "Gateway loss at or above this reads as a gateway that stopped answering echo, not as loss.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "pairsShare": {
+              "description": "The node's pair packets losing this share of the uplink loss or more explain it.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "clusterShare": {
+              "description": "This share of the nodes with uplink data, two at least, makes it one series without node.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodeNetworkDown": {
+          "description": "NodeNetworkDown{node}: the node up and its network down, in either direction, or its pod network dead.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "More than this share of the node's checkers in one direction must fail on the network (strictly above), counting only pairs whose other end does not explain the failure.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "holdThreshold": {
+              "description": "Once the strict verdict has held for for (forWhenFlapping on a flapping node; not on a hang's episode), NodeNetworkDown holds while more than this share of the node's pairs in one direction stays down, however long; at or under it the alert resolves and the pairs still down page on their own; at most threshold.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "minPeers": {
+              "description": "The node verdict needs at least min(minPeers, N-1) checkers, never fewer than two: two nodes have no node verdict.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "forWhenFlapping": {
+              "description": "On a flapping node (prometheusRule.nodeNetworkFlapping.episodes fast episodes in 7d) an episode pages only once it has lasted this long, the for included; not shorter than for.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodeNetworkFlapping": {
+          "description": "NodeNetworkFlapping{node}: episodes fast node episodes in 7d that ended without the node's agent restarting and outside ClusterNetworkDown, ZonePartition or a cluster where most nodes are in an episode together (kconmon:node_flaps:count7d). NodeNetworkDown holds a flapping node's short episodes back by its own count (kconmon:node_episodes:count7d).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "episodes": {
+              "description": "Episodes in 7d from which a node counts as flapping.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "nodeNetworkLossChronic": {
+          "description": "NodeNetworkLossChronic{node}: more than half of the node's pairs (both directions, at least minPairs) lose more UDP over 24h than floor and than baselineFactor times their zone pair's median (kconmon:pair_loss:ratio_24h, kconmon:zone_pair_loss:baseline24h). A pair's 24h loss is the median of its 15m windows that lost less than half, so outages do not count. A chronic node stays chronic down to 0.8 x floor and more than 0.4 of its pairs (kconmon:node_loss:chronic24h).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "floor": {
+              "description": "A pair counts when its 24h loss is above this ratio ...",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "baselineFactor": {
+              "description": "... and above this many times its zone pair's 24h median.",
+              "type": ["number", "string"],
+              "exclusiveMinimum": 0,
+              "pattern": "^([0-9]*[1-9][0-9]*(\\.[0-9]*)?|[0-9]*\\.[0-9]*[1-9][0-9]*)$"
+            },
+            "minPairs": {
+              "description": "The node needs at least this many pairs with a 24h loss.",
+              "type": "integer",
+              "minimum": 3
+            },
+            "minCoverage": {
+              "description": "A pair has a 24h loss only once this much of its 15m windows is in, 1h to 24h (the record's window): a young pair's few windows do not make a chronic loss.",
+              "type": "string",
+              "pattern": "^(24h|([1-9]|1[0-9]|2[0-3])h([1-5]?[0-9]m)?)$"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "pairNetworkDown": {
+          "description": "PairNetworkDown{source_node,destination_node}: the pair verdict kconmon:pair_down:bool (TCP timeouts and lost pings) not explained by an end, a group alert or the cluster; held by the slow verdict once it has lasted for. A for under 60s + 2 x evaluationInterval + evaluationInterval fails the render.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
         "udpLossHigh": {
-          "$ref": "#/$defs/thresholdAlert"
+          "description": "UDPLossHigh{source_node,destination_node}: UDP loss over the fast window above threshold while the pair is not down and TCP works; held above holdThreshold once it has lasted for. A for under 60s + 2 x evaluationInterval + evaluationInterval fails the render.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Loss ratio over the fast window that raises the alert.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "holdThreshold": {
+              "description": "Loss ratio a firing pair must stay above; at most threshold. Absent, 0.8 x threshold.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "tcpChecksFailing": {
-          "$ref": "#/$defs/thresholdAlert"
+          "description": "TCPChecksFailing{source_node,destination_node}: TCP fails on the pair while pings answer (kconmon:pair_tcp_only_down:bool), not explained by an end, a destination agent, KconmonAgentUnresponsive, a group alert or TCPProbesFailingClusterWide. Not rendered with the ICMP checker off.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Removed in 3.0.0: the bar is prometheusRule.verdicts.tcpOnlyShare. Only the 2.5.2 default, 0.05, renders, and is ignored.",
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "tcpProbesFailingClusterWide": {
+          "description": "TCPProbesFailingClusterWide: at least threshold of the pairs fail TCP while pings answer, from two sources and towards two destinations at least (pairs towards agents that are down left out); one series, held on holdThreshold for two fast windows once it has lasted for. Not rendered with the ICMP checker off.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Share of the pairs that raises the alert.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "holdThreshold": {
+              "description": "Share a firing alert must stay above while its latch holds; at most threshold.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "pathMtuBlackHole": {
           "$ref": "#/$defs/pmtuAlert"
         },
         "nodeUnreachable": {
-          "$ref": "#/$defs/nodeRollupAlert"
+          "description": "Removed in 3.0.0, replaced by NodeLost and NodeNetworkDown (prometheusRule.nodeLost, prometheusRule.nodeNetworkDown); only the 2.5.2 defaults render, and are ignored.",
+          "$ref": "#/$defs/removedAlert"
         },
         "nodeIsolated": {
-          "$ref": "#/$defs/nodeRollupAlert"
+          "description": "Removed in 3.0.0, replaced by NodeNetworkDown (prometheusRule.nodeNetworkDown); only the 2.5.2 defaults render, and are ignored.",
+          "$ref": "#/$defs/removedAlert"
         },
         "pairWentSilent": {
-          "$ref": "#/$defs/alert"
+          "description": "Removed in 3.0.0, replaced by PairNetworkDown and KconmonAgentsMissing (prometheusRule.pairNetworkDown, prometheusRule.kconmonAgentsMissing); only the 2.5.2 defaults render, and are ignored.",
+          "$ref": "#/$defs/removedAlert"
         },
         "dnsChecksFailing": {
-          "$ref": "#/$defs/thresholdAlert"
+          "description": "DNSChecksFailing{node,host,resolver}: one node fails to resolve a name with a resolver, not explained by DNSFailingClusterWide or the node, group and agent alerts.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Failed share of the node's probes over the fast window; the failure holds while the share stays above half of it.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "description": "How long the failure lasts before it pages; never less than the fast window + 60s + one resolution, whatever is set.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "dnsFailingClusterWide": {
+          "description": "DNSFailingClusterWide{host,resolver}: at least nodesShare of the nodes with a registered agent, and two at least, fail one name with one resolver (dnsChecksFailing.threshold).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "nodesShare": {
+              "description": "Share of the nodes with a registered agent.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "for": {
+              "description": "How long the share holds before it pages; never less than the fast window + 60s + one resolution, whatever is set.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "externalChecksFailing": {
-          "$ref": "#/$defs/thresholdAlert"
+          "description": "ExternalChecksFailing{node,target}: one source fails its probes to an external target, not explained by ExternalTargetDown or the node, group and agent alerts.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "Failed share of the node's probes over the fast window; the failure holds while the share stays above half of it.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "description": "How long the failure lasts before it pages; never less than the fast window + 60s + one resolution, whatever is set.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "externalTargetDown": {
+          "description": "ExternalTargetDown{target}: at least sourcesShare of the sources probing the target, and minSources at least, fail it (externalChecksFailing.threshold).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "sourcesShare": {
+              "description": "Share of the sources probing the target.",
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "minSources": {
+              "description": "At least this many failing sources.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "for": {
+              "description": "How long the share holds before it pages; never less than the fast window + 60s + one resolution, whatever is set.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "zoneChecksFailing": {
-          "$ref": "#/$defs/thresholdAlert"
+          "description": "Removed in 3.0.0, replaced by ZonePartition (prometheusRule.zonePartition); only the 2.5.2 defaults render, and are ignored.",
+          "$ref": "#/$defs/removedAlert"
         },
         "zoneLossHigh": {
-          "$ref": "#/$defs/thresholdAlert"
+          "description": "Removed in 3.0.0, replaced by ZonePartition and NodeNetworkDegraded (prometheusRule.zonePartition, prometheusRule.nodeNetworkDegraded); only the 2.5.2 defaults render, and are ignored.",
+          "$ref": "#/$defs/removedAlert"
+        },
+        "kconmonAgentUnresponsive": {
+          "description": "KconmonAgentUnresponsive{node}: peers reach the node by ping while its agent fails their TCP probes. Not rendered with the ICMP checker off. A for under 1.5 x config.controllerAgentTtl + 30s fails the render.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "threshold": {
+              "description": "At least this share of the node's checkers fail TCP while their pings pass.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "minPeers": {
+              "description": "At least min(minPeers, N-1) failing checkers, never fewer than two.",
+              "type": "integer",
+              "minimum": 2
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "kconmonAgentsMissing": {
-          "$ref": "#/$defs/alert"
+          "description": "KconmonAgentsMissing{node}: no working agent on a Ready node (pod pending, crashlooping, not ready or absent for most of podWindow), or the agent lost for lostFor on a reachable node; one series for the cluster at clusterShare of the expected agents. A for above half the shorter of podWindow and lostFor fails the render (2.5.2 for was the whole wait).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "podWindow": {
+              "description": "The pod must be out of service for more than half of this window.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "lostFor": {
+              "description": "How long the agent must have been lost.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "clusterShare": {
+              "description": "From this share of the nodes expected to run an agent (two at least), one series for the cluster.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "kconmonAgentNotReporting": {
+          "description": "KconmonAgentNotReporting{node}: an agent registered at the controller without a successful scrape for notScrapedFor; one series for the cluster at clusterShare of the registered agents.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "notScrapedFor": {
+              "description": "Registered all of this window without one successful scrape; the rule uses at least 5m + 2 x resolution.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "clusterShare": {
+              "description": "From this share of the registered agents (two at least), one series for the cluster.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "kconmonControllerDown": {
           "$ref": "#/$defs/alert"
         },
-        "externalAgentDown": {
+        "kconmonControllerNotScraped": {
           "$ref": "#/$defs/alert"
+        },
+        "kconmonControllerDegraded": {
+          "$ref": "#/$defs/alert"
+        },
+        "kconmonRecordsMissing": {
+          "$ref": "#/$defs/alert"
+        },
+        "externalAgentDown": {
+          "description": "KconmonExternalAgentDown{node}: an external agent the controller holds lost; one series for the cluster at clusterShare of the external agents registered or lost.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "clusterShare": {
+              "description": "From this share of the external agents registered or lost (two at least), one series for the cluster.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "kconmonConsoleDown": {
+          "description": "KconmonConsoleDown: the console (any replica, once per scrape) scraped on fewer than half of the scrapes over 2 x (5m + 2 x resolution) and over max(3m, 3 x resolution); renders with console.enabled, and with enabled unset only while serviceMonitor.enabled.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": ["boolean", "null"]
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "kconmonConsoleIngesterDisconnected": {
+          "description": "KconmonConsoleIngesterDisconnected: no console replica holds the controller's event stream over the fast window and a scrape while the controller has a leader.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "kconmonConsoleStoreErrors": {
+          "description": "KconmonConsoleStoreErrors: failed console database queries over window, above both minErrors and errorShare.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "window": {
+              "description": "The window errors are counted over; the rule uses at least the fast window.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "minErrors": {
+              "description": "At least this many failed queries in the window.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "errorShare": {
+              "description": "At least this share of the queries the database answered in the window failed (cancelled queries are left out); 0, the default, sets no share bar.",
+              "$ref": "#/$defs/thresholdAlert/properties/threshold"
+            },
+            "for": {
+              "description": "At least window + 1m, or the render fails: a burst under a minute stays in the window that long.",
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
+        },
+        "kconmonConsoleWebhookDeliveryFailing": {
+          "description": "KconmonConsoleWebhookDeliveryFailing: one series per webhook endpoint whose last delivery failed after all retries, until its next success.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "for": {
+              "$ref": "#/$defs/ruleDuration"
+            },
+            "severity": {
+              "type": "string"
+            },
+            "labels": {
+              "$ref": "#/$defs/ruleLabels"
+            }
+          }
         },
         "additionalRules": {
           "type": "array",
           "items": {
             "type": "object"
+          }
+        },
+        "kinds": {
+          "description": "Objects the rules ship in: PrometheusRule (the VictoriaMetrics operator converts it), ConfigMap (a rule file for vmalert or Prometheus without an operator), or both.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "PrometheusRule",
+              "ConfigMap"
+            ]
+          }
+        },
+        "configMap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {
+              "description": "Empty for the release namespace, else a namespace name.",
+              "type": "string",
+              "maxLength": 63,
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         }
       }
@@ -2321,6 +3526,13 @@
           }
         },
         "resolverEgress": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "uplinkEgress": {
+          "description": "Egress rules to the node's gateway (config.checkers.uplink), ports omitted for ICMP. Empty on the pod network turns the agents' gateway discovery off: the gateway is found at runtime and the chart cannot name it.",
           "type": "array",
           "items": {
             "type": "object"
@@ -2405,14 +3617,14 @@
           "minimum": 0
         },
         "mode": {
-          "description": "REMOVED \u2014 a DSN is the whole configuration. The chart fails with instructions.",
+          "description": "REMOVED — a DSN is the whole configuration. The chart fails with instructions.",
           "type": [
             "string",
             "null"
           ]
         },
         "cnpg": {
-          "description": "REMOVED \u2014 the chart does not install PostgreSQL. The chart fails with instructions.",
+          "description": "REMOVED — the chart does not install PostgreSQL. The chart fails with instructions.",
           "type": [
             "object",
             "null"
@@ -2438,14 +3650,14 @@
           "$ref": "#/$defs/positiveDuration"
         },
         "mode": {
-          "description": "REMOVED \u2014 a DSN is the whole configuration. The chart fails with instructions.",
+          "description": "REMOVED — a DSN is the whole configuration. The chart fails with instructions.",
           "type": [
             "string",
             "null"
           ]
         },
         "address": {
-          "description": "REMOVED \u2014 the DSN carries the host. The chart fails with instructions.",
+          "description": "REMOVED — the DSN carries the host. The chart fails with instructions.",
           "type": [
             "string",
             "null"
@@ -2461,14 +3673,14 @@
       ]
     },
     "valkey": {
-      "description": "REMOVED \u2014 no subcharts. The chart fails with instructions.",
+      "description": "REMOVED — no subcharts. The chart fails with instructions.",
       "type": [
         "object",
         "null"
       ]
     },
     "cnpg-operator": {
-      "description": "REMOVED \u2014 no subcharts. The chart fails with instructions.",
+      "description": "REMOVED — no subcharts. The chart fails with instructions.",
       "type": [
         "object",
         "null"

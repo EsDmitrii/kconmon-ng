@@ -1,0 +1,19 @@
+# Two of zone-b's four nodes hang for 20 minutes.
+name: dead-nodes-in-one-zone
+description: >-
+  Dead nodes in one zone are not a split: half of zone-a's pairs into zone-b are down, from four
+  sources towards two destinations, but zone-b's live nodes still reach zone-a, so ZonePartition
+  holds back and the two nodes are NodesUnreachable.
+source: alerting design 3.0, section 3.5 (ZonePartition, NodesUnreachable)
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n8, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "2 nodes unreachable: n7, n8"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m, 8m], to: [20m, 24m]}

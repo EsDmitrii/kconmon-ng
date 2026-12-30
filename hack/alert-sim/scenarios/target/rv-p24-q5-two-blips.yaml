@@ -1,0 +1,48 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H3 (guard).
+# Short outages that fill their scrape intervals do not add up (owner call 6): nothing pages.
+# 60s-three25s: three 25s outages, each under half of its 60s interval.
+name: rv-p24-q5-two-blips
+description: probe, two separate 60 s outages
+source: harvested from persist/probes/p24-review/c1/sc/q5-two-blips.yaml
+model: '3.0'
+cluster: {nodes: 7, duration: 25m}
+timeline:
+- {at: 0, event: coredns_down, for: 60s}
+- {at: 5m, event: coredns_down, for: 60s}
+expect_silent: true
+profiles:
+  node:
+    timeline:
+    - {at: 0, event: dns_fail, node: n4, for: 60s}
+    - {at: 5m, event: dns_fail, node: n4, for: 60s}
+  node45:
+    timeline:
+    - {at: 0, event: dns_fail, node: n4, for: 45s}
+    - {at: 4m, event: dns_fail, node: n4, for: 45s}
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 30m}
+    timeline:
+    - {at: 0, event: coredns_down, for: 60s}
+    - {at: 8m, event: coredns_down, for: 60s}
+  60s-node:
+    cluster: {scrape: 60s, dedup: 60s, duration: 30m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n4, for: 60s}
+    - {at: 8m, event: dns_fail, node: n4, for: 60s}
+  60s-three25s:
+    # A flat failure counter inside the window breaks the streak on both engines.
+    row: P24
+    cluster: {scrape: 60s, dedup: 60s, duration: 30m}
+    timeline:
+    - {at: 10s, event: dns_fail, node: n4, for: 25s}
+    - {at: 4m10s, event: dns_fail, node: n4, for: 25s}
+    - {at: 8m10s, event: dns_fail, node: n4, for: 25s}
+  60s-three110s:
+    # Three 110s breaks 7m apart at 60s: each fills one interval and leaves a 40% edge on either side. The
+    # edges sit beside a full interval, so they are not sparse evidence and nothing adds up (owner call 6);
+    # counted, six of them start a page (mutant sparse-edges).
+    cluster: {scrape: 60s, dedup: 60s, duration: 30m}
+    timeline:
+    - {at: 35s, event: dns_fail, node: n4, for: 110s}
+    - {at: 7m35s, event: dns_fail, node: n4, for: 110s}
+    - {at: 14m35s, event: dns_fail, node: n4, for: 110s}

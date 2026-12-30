@@ -1,0 +1,22 @@
+# TCP to n5's agent is dropped from three of its six checkers for 15 minutes; pings pass.
+name: unresponsive-half-checkers
+description: >-
+  KconmonAgentUnresponsive's thresholds: half of the checkers and three of them is enough (at least
+  half, as spec 3.5 says); two of six is not.
+source: alerting design 3.0, section 3.5 (KconmonAgentUnresponsive)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: tcp_block, src: [n1, n2, n3], dst: n5, for: 15m}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [3m30s, 5m], to: [15m30s, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [4m, 8m], to: [16m, 21m]}
+  "two-of-six":
+    timeline:
+      - {at: 0, event: tcp_block, src: [n1, n2], dst: n5, for: 15m}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [15m30s, 17m]}

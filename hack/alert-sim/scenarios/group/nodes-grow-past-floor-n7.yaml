@@ -1,0 +1,22 @@
+# Two of seven nodes hang; 8 minutes later a third node loses its egress.
+name: nodes-grow-past-floor-n7
+description: >-
+  NodesUnreachable pages for the two dead nodes. The third node's egress cut is a NodeNetworkDown
+  condition, so the count reaches the ClusterNetworkDown floor and the cluster event becomes plausible
+  from the node conditions; but its inbound pairs work, so the cluster condition never holds. A
+  NodesUnreachable that had paged before anything was plausible keeps paging: the wait for an upper
+  alert applies to a young one only. Nothing resolves and pages again.
+source: alerting design 3.0, sections 2.1 and 3.5 (NodesUnreachable); T4.3c (the band)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 8m, event: iptables, node: n5, direction: egress, scope: probes, for: 12m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

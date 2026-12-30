@@ -1,0 +1,62 @@
+name: rv-fable-fb-nnd-then-reboot-fix
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+timeline:
+- at: 0
+  event: iptables
+  node: n5
+  direction: ingress
+  for: 45m
+- at: 12m
+  event: reboot
+  node: n5
+  for: 3m
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-nnd-then-reboot-fix.yaml
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 6m
+  - 6m30s
+  to:
+  - 12m
+  - 14m
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 20m20s
+  - 22m50s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 7m
+      - 10m30s
+      to:
+      - 12m
+      - 16m
+    - alert: NodeNetworkDown
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 22m20s
+      - 26m20s

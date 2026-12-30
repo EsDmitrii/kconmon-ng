@@ -1,0 +1,69 @@
+name: lv-u6-lost-recover-then-group
+description: 'Levels card line U6 (L1): n5 hangs alone 6m (NodeLost), comes back, then dies again with n6: NodesUnreachable
+  only for the group.'
+source: cards/levels.md section 2, line U6
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 32m}
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 6m, recover: resume}
+- {at: 7m, event: node_hang, node: n5, for: 20m}
+- {at: 7m, event: node_hang, node: n6, for: 20m}
+expect:
+- alert: NodeLost
+  labels: {node: n5, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [6m, 7m30s]
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [9m30s, 11m30s]
+  to: [27m, 28m30s]
+profiles:
+  30s:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 6m, recover: resume}
+    - {at: 6m30s, event: node_hang, node: n5, for: 20m}
+    - {at: 6m30s, event: node_hang, node: n6, for: 20m}
+    expect:
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [3m, 4m]
+      to: [6m, 7m30s]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [9m, 11m]
+      to: [26m30s, 28m]
+  60s-after:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 6m, recover: resume}
+    - {at: 8m, event: node_hang, node: n5, for: 20m}
+    - {at: 8m, event: node_hang, node: n6, for: 20m}
+    expect:
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [3m, 4m]
+      to: [6m, 7m30s]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [10m30s, 12m30s]
+      to: [28m, 29m30s]
+  no-first:
+    timeline:
+    - {at: 7m, event: node_hang, node: n5, for: 20m}
+    - {at: 7m, event: node_hang, node: n6, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [9m30s, 11m30s]
+      to: [27m, 28m30s]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [3m30s, 5m30s]
+      to: [6m, 10m]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [11m, 16m]
+      to: [27m, 31m]

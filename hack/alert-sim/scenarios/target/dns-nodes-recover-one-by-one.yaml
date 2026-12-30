@@ -1,0 +1,23 @@
+# CoreDNS-like outage on every node, the nodes recover one at a time over 4 minutes.
+name: dns-nodes-recover-one-by-one
+description: >-
+  Hysteresis of DNSFailingClusterWide: once the share has held, the cluster series stays while any node
+  still fails, up to the latch (twice the fast window and an evaluation after the share last held), so
+  nodes recovering one at a time page nothing per node; the cluster series ends with the last of them.
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: dns_fail, node: [n1, n2], for: 8m}
+  - {at: 0, event: dns_fail, node: n3, for: 8m40s}
+  - {at: 0, event: dns_fail, node: n4, for: 9m20s}
+  - {at: 0, event: dns_fail, node: n5, for: 10m}
+  - {at: 0, event: dns_fail, node: n6, for: 10m30s}
+  - {at: 0, event: dns_fail, node: n7, for: 11m}
+expect:
+  - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [2m, 4m], to: [11m, 13m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 9m], to: [11m, 16m]}

@@ -1,0 +1,33 @@
+name: sparse-reuse-six
+description: >-
+  A reused sparse release has no probersPerNode key. All six checkers lose
+  TCP to n5, meeting the configured floor with the controller default.
+source: design sections 3.5 and 11 (13.12), sparse upgrade from 2.5.2
+model: "3.0"
+cluster: {nodes: 8, topology: sparse, auto_threshold: 0, duration: 30m}
+# The explicit control also renders on the pre-fix chart for the operator matrix.
+values:
+  topology.mode: sparse
+  topology.sparse.autoThreshold: 0
+  topology.sparse.probersPerNode: 6
+  prometheusRule.kconmonAgentUnresponsive.minPeers: 6
+timeline:
+  - {at: 0, event: tcp_block, dst: n5, for: 15m}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [3m30s, 5m], to: [15m30s, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect: &slow
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [4m, 8m], to: [16m, 21m]}
+  # Helm --set parses "null" as deletion, matching the old values map.
+  reuse:
+    values: &reuse
+      topology.mode: sparse
+      topology.sparse.autoThreshold: 0
+      topology.sparse.probersPerNode: "null"
+      prometheusRule.kconmonAgentUnresponsive.minPeers: 6
+  reuse-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    values: *reuse
+    expect: *slow

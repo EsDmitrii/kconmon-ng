@@ -1,0 +1,76 @@
+name: external-agent-down-controller-90m
+description: >-
+  Card agent-self E1-E4, E6, E7 (P31, triage row 79). The external agent is down 0-120m; every controller
+  replica is down 10m-100m. kconmon:external_agent_lost:bool keeps the leader's last word while no leader
+  speaks, so KconmonExternalAgentDown{ext1} is one page from the eviction to the first word of a leader
+  that has spoken for factWindow, not two pages with a gap from the returned leader's grace.
+source: card agent-self, lines E1-E4, E6, E7; triage row 79
+model: "3.0"
+cluster: {nodes: 4, external_agents: [ext1], duration: 130m}
+timeline:
+  - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+  - {at: 10m, event: controller_down, for: 90m}
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 7m], to: [120m, 122m]}
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [100m, 101m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 9m], to: [120m, 124m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m, 18m], to: [100m, 102m]}
+  "recovers-unseen":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 50m}
+      - {at: 10m, event: controller_down, for: 90m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 7m], to: [100m, 102m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [100m, 101m]}
+  "60s-recovers-unseen":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 50m}
+      - {at: 10m, event: controller_down, for: 90m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 9m], to: [100m, 104m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m, 18m], to: [100m, 102m]}
+  "down-during-outage":
+    timeline:
+      - {at: 0, event: controller_down, for: 90m}
+      - {at: 30m, event: external_agent_down, agent: ext1, for: end}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [95m30s, 98m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [90m, 91m]}
+  "agent-healthy":
+    timeline:
+      - {at: 10m, event: controller_down, for: 90m}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [100m, 101m]}
+  "60s-agent-healthy":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 10m, event: controller_down, for: 90m}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m, 18m], to: [100m, 102m]}
+  "leader-degraded":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+      - {at: 10m, event: controller_degraded, reason: forbidden, for: 90m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 7m], to: [120m, 122m]}
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [15m, 17m], to: [100m, 102m]}
+  "promdown5m":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+      - {at: 10m, event: controller_down, for: 90m}
+      - {at: 40m, event: prometheus_down, for: 5m}
+  "gap90s":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+      - {at: 10m, event: controller_down, for: 90m}
+      - {at: 40m, event: scrape_gap, targets: all, for: 90s}
+  "hole5m":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+      - {at: 10m, event: controller_down, for: 90m}
+      - {at: 40m, event: rule_hole, for: 5m}

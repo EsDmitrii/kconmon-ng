@@ -1,0 +1,16 @@
+# Three nodes join; until their pod network is up they resolve nothing.
+name: dns-new-nodes-fail
+description: >-
+  Planned (spec 2.2): nodes joining the cluster fail DNS until their datapath is up. They are new
+  nodes, so DNSChecksFailing stays silent for them, and three of ten is below the cluster share.
+source: alerting design 3.0, section 2.2
+model: "3.0"
+cluster: {nodes: 10}
+timeline:
+  - {at: 0, event: node_add, node: n08, pull: 60s}
+  - {at: 0, event: node_add, node: n09, pull: 60s}
+  - {at: 0, event: node_add, node: n10, pull: 60s}
+  - {at: 0, event: dns_fail, node: [n08, n09, n10], for: 5m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

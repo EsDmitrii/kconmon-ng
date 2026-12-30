@@ -1,0 +1,35 @@
+# Task STV (stand overload-1, 2 of 2 runs: NodeNetworkDegraded on the starved worker before KconmonAgentStarved,
+# Prometheus +7m40, vmalert +8m08): one agent under a CPU quota, no restart. Its probes fail and its peers' probes to
+# it fail, in runs its own /metrics scrapes miss (up for seconds, down up to 7m), so the starved gauges the verdicts
+# leave a starving source out on are not there at every step and the node record held the agent's own failures.
+# NodeNetworkDegraded now stays quiet under kconmon:agent_starving:bool, KconmonAgentStarved's per-node record
+# (the bridged reading), read as TCPChecksFailing reads it. A real loss on a node whose agent is fine still pages.
+family: degraded
+card: cards/degraded.md
+cells:
+  - degraded/starved-inbound-loss.yaml
+  - degraded/inbound-loss-agent-fine.yaml
+  - agent/starved-scrape-gaps.yaml
+  - agent/starved-inbound-tcp.yaml
+  - agent/agent-starved.yaml
+  - stand/overload-starved.yaml
+  - stand/overload-1.yaml
+base:
+  - spec: degraded/starved-inbound-loss.yaml
+    subject: n3
+    anchors: {firing: 17m}
+operators: [O3]
+readers: []
+mutants:
+  # the record is read as a state that is never 1: nothing is explained
+  - id: starving-unless-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'bool[%s:%s]) == 1)[%s:%s])" $am'
+    new: 'bool[%s:%s]) == 2)[%s:%s])" $am'
+    cell: degraded/starved-inbound-loss.yaml
+  # every node explained: a real loss on a node with a fine agent pages nothing
+  - id: starving-unless-every-node
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'bool[%s:%s]) == 1)[%s:%s])" $am'
+    new: 'bool[%s:%s]) >= 0)[%s:%s])" $am'
+    cell: degraded/inbound-loss-agent-fine.yaml

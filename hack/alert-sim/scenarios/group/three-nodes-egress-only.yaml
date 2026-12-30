@@ -1,0 +1,12 @@
+# Three nodes; n3 loses its egress for 15 minutes.
+name: three-nodes-egress-only
+description: >-
+  At N=3 one node cut egress-only is a third of all pairs down, none of them into a counted node: the
+  spread arm wants its down pairs from three sources, and this is n3's NodeNetworkDown (egress).
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown spread arm)
+model: "3.0"
+cluster: {nodes: 3, prometheus: n1, duration: 25m}
+timeline:
+  - {at: 0, event: iptables, node: n3, direction: egress, scope: all, for: 15m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [15m, 17m]}

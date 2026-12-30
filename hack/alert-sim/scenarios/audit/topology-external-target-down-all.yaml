@@ -1,0 +1,14 @@
+# External target api-gw unreachable from every node.
+name: topology-external-target-down-all
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate: N alerts. 3.0 target: ExternalTargetDown (catalogue 31).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw}
+expect:
+  - {alert: ExternalChecksFailing, labels: {check_type: tcp, source_node: [n001, n002, n006], source_zone: auto, target: api-gw, target_kind: host}, from: 5m30s, to: end, engine: prometheus}
+  - {alert: ExternalChecksFailing, labels: {check_type: tcp, source_node: [n000, n003, n004, n005], source_zone: auto, target: api-gw, target_kind: host}, from: 6m, to: end}
+  - {alert: ExternalChecksFailing, labels: {check_type: tcp, source_node: [n001, n002, n006], source_zone: auto, target: api-gw, target_kind: host}, from: 6m30s, to: end, engine: vmalert}

@@ -1,0 +1,106 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H9.
+# A 0-5m outage, then 10% or 8% to 25m, on each node.
+name: rv-p24-t1-outage-tail-nodes
+description: probe
+source: 'harvested from persist/probes/p24-review/c3/sc/t1-outage-tail-nodes.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: dns_fail, node: n1, for: 5m}
+- {at: 5m, event: dns_fail, node: n1, ratio: 0.1, for: 20m}
+expect:
+- alert: DNSChecksFailing
+  labels: {node: n1, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 5m]
+  to: [25m, 31m30s]
+profiles:
+  n2:
+    timeline:
+    - {at: 0, event: dns_fail, node: n2, for: 5m}
+    - {at: 5m, event: dns_fail, node: n2, ratio: 0.1, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n2, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n3:
+    timeline:
+    - {at: 0, event: dns_fail, node: n3, for: 5m}
+    - {at: 5m, event: dns_fail, node: n3, ratio: 0.1, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n4:
+    timeline:
+    - {at: 0, event: dns_fail, node: n4, for: 5m}
+    - {at: 5m, event: dns_fail, node: n4, ratio: 0.1, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n6:
+    timeline:
+    - {at: 0, event: dns_fail, node: n6, for: 5m}
+    - {at: 5m, event: dns_fail, node: n6, ratio: 0.1, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n7:
+    timeline:
+    - {at: 0, event: dns_fail, node: n7, for: 5m}
+    - {at: 5m, event: dns_fail, node: n7, ratio: 0.1, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n7, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n1r08:
+    timeline:
+    - {at: 0, event: dns_fail, node: n1, for: 5m}
+    - {at: 5m, event: dns_fail, node: n1, ratio: 0.08, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n1, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n2r08:
+    timeline:
+    - {at: 0, event: dns_fail, node: n2, for: 5m}
+    - {at: 5m, event: dns_fail, node: n2, ratio: 0.08, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n2, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n4r08:
+    timeline:
+    - {at: 0, event: dns_fail, node: n4, for: 5m}
+    - {at: 5m, event: dns_fail, node: n4, ratio: 0.08, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n6r08:
+    timeline:
+    - {at: 0, event: dns_fail, node: n6, for: 5m}
+    - {at: 5m, event: dns_fail, node: n6, ratio: 0.08, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n7r08:
+    timeline:
+    - {at: 0, event: dns_fail, node: n7, for: 5m}
+    - {at: 5m, event: dns_fail, node: n7, ratio: 0.08, for: 20m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n7, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]

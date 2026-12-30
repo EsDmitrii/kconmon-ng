@@ -1,0 +1,38 @@
+# A pair hole whose destination n4 leaves the cluster: drained at 14m, Node deleted a minute after the removal.
+name: pmtu-dest-removed
+description: >-
+  Task PMT, sweep D8. The pair n3 -> n4 black-holes for the whole run and n4 is drained and removed at 15m.
+  The pair gets no results any more and its 30m verdict would page once the node-level alerts are over
+  (pmtu-recover.O8-remove-peer: PathMTUBlackHole 39m30s..40m30s). A destination whose Node is deleted (no
+  presence series at all for gapBridge) cuts its pairs, so PathMTUBlackHole ends gapBridge after the Node
+  is gone. Profile reboot: the destination only reboots for 20m (cordoned, deregistered, the Node stays), the
+  pair keeps its verdict through it as in card pmtu O7. Profile node: n5 holes every path and n7 is removed,
+  the sweep cell's own shape, nothing but NodePathMTUBlackHole{n5}.
+source: task-SWEEP-report.md D8; cards/pmtu.md O7, O8
+model: "3.0"
+cluster: {zones: 2, duration: 60m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 60m}
+  - {at: 14m, event: drain, node: n4, for: 1m}
+  - {at: 15m, event: node_remove, node: n4, drained: true}
+expect:
+  - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [20m, 24m]}
+profiles:
+  "60s":
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 60m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 12m], to: [21m, 25m]}
+  reboot:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 60m}
+      - {at: 14m, event: cordon, node: n4, for: 23m}
+      - {at: 15m, event: reboot, node: n4, for: 20m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: end}
+  node:
+    cluster: {zones: 2, duration: 45m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+      - {at: 11m, event: node_remove, node: n7, drained: true}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [23m, 26m]}

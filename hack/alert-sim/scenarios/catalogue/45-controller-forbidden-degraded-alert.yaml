@@ -1,0 +1,49 @@
+# The controller loses its RBAC on pods and ConfigMaps (403) for 20 minutes.
+name: 45-controller-forbidden-degraded-alert
+description: >-
+  Spec 4.1 #45, the self-alert part: one KconmonControllerDegraded while the controller runs degraded,
+  for 5m after the flag, the reason in its summary (the 403 also leaves the pod informer unsynced, which
+  is the same trouble, not a second series). It resolves with the first sample without the flag.
+source: alerting design 3.0, section 4.1, entry 45
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: controller_degraded, reason: forbidden, for: 20m}
+expect:
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [5m, 6m], to: [20m, 21m], annotations: {summary: "kconmon-ng controller: degraded, forbidden"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [5m, 7m30s], to: [20m, 22m30s], annotations: {summary: "kconmon-ng controller: degraded, forbidden"}}
+  "shifted":
+    timeline:
+      - {at: 15s, event: controller_degraded, reason: forbidden, for: 20m}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [5m15s, 6m15s], to: [20m15s, 21m15s], annotations: {summary: "kconmon-ng controller: degraded, forbidden"}}
+  "store":
+    timeline:
+      - {at: 0, event: controller_degraded, reason: store, for: 20m}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [5m, 6m], to: [20m, 21m], annotations: {summary: "kconmon-ng controller: degraded, store"}}
+  "unsynced":
+    timeline:
+      - {at: 0, event: controller_degraded, reason: unsynced, for: 20m}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [5m, 6m], to: [20m, 21m], annotations: {summary: "kconmon-ng controller: degraded, unsynced"}}
+  # for at its minimum (0s): one page from the first flagged sample, a failover in the middle keeps it.
+  "for0":
+    values: {prometheusRule.kconmonControllerDegraded.for: 0s}
+    timeline:
+      - {at: 0, event: controller_degraded, reason: forbidden, for: 20m}
+      - {at: 8m, event: controller_crash, replica: leader, restart_after: 30s}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 1m], to: [20m, 21m]}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonControllerDegraded.for: 0s}
+    timeline:
+      - {at: 0, event: controller_degraded, reason: forbidden, for: 20m}
+      - {at: 8m, event: controller_crash, replica: leader, restart_after: 30s}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 2m30s], to: [20m, 22m30s]}

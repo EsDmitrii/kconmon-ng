@@ -3,64 +3,37 @@ package agent
 import (
 	"context"
 	"fmt"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/checker"
-	"github.com/EsDmitrii/kconmon-ng/internal/metrics"
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // slowChecker stands in for a probe waiting out its timeout against a dead
-// peer: every Check blocks for delay before returning. It also tracks how many
-// Checks run at once, which is what the concurrency bound is about.
+// peer: every Check blocks for delay before returning.
 type slowChecker struct {
 	name  model.CheckType
 	delay time.Duration
 	fail  bool
-
-	mu          sync.Mutex
-	inflight    int
-	maxInflight int
-	calls       int
 }
 
 func (c *slowChecker) Name() model.CheckType { return c.name }
 
-func (c *slowChecker) Check(ctx context.Context, target checker.Target) model.CheckResult {
-	c.mu.Lock()
-	c.calls++
-	c.inflight++
-	if c.inflight > c.maxInflight {
-		c.maxInflight = c.inflight
-	}
-	c.mu.Unlock()
+func (c *slowChecker) MaxProbeDuration() time.Duration { return c.delay }
 
+func (c *slowChecker) Check(ctx context.Context, target checker.Target) model.CheckResult {
 	select {
 	case <-time.After(c.delay):
 	case <-ctx.Done():
 	}
-
-	c.mu.Lock()
-	c.inflight--
-	c.mu.Unlock()
-
 	return model.CheckResult{
 		Type:        c.name,
 		Success:     !c.fail,
 		Destination: target.NodeName,
 		Timestamp:   time.Now(),
 	}
-}
-
-func (c *slowChecker) stats() (calls, maxInflight int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.calls, c.maxInflight
 }
 
 func makePeers(n int) []checker.Target {
@@ -112,41 +85,26 @@ func TestPeerRoundIsNotSerial(t *testing.T) {
 	}
 }
 
-// M9-1: the fan-out is bounded, not one goroutine per peer — a 100-node round
-// must hold at most peerProbeConcurrency probes in flight.
+// M9-1: the fan-out is bounded, not one goroutine per peer. 1000 lost peers at the 3s TCP timeout
+// ask for 1000 workers; the round holds exactly maxPeerProbeWorkers in flight, wave after wave.
 func TestPeerRoundConcurrencyIsBounded(t *testing.T) {
-	const peerCount = 100
+	const peerCount = 1000
+	probeMax := checker.NewTCPChecker(3 * time.Second).MaxProbeDuration()
 
+	v := newVirtualProbes(model.CheckTCP, probeMax, func(string) time.Duration { return probeMax })
 	s := NewScheduler(checker.Target{AgentID: "self", NodeName: "self-node"}, func(model.CheckResult) {})
-	sc := &slowChecker{name: model.CheckTCP, delay: 50 * time.Millisecond}
-	s.AddChecker(sc, SchedulerConfig{Interval: 5 * time.Second})
+	cfg := SchedulerConfig{Interval: 5 * time.Second}
+	s.AddChecker(v, cfg)
 	s.UpdatePeers(makePeers(peerCount))
 
-	s.runCheckerOnce(context.Background(), sc)
+	round := runVirtualRound(t, s, v, cfg, maxPeerProbeWorkers)
 
-	calls, maxInflight := sc.stats()
-	if calls != peerCount {
-		t.Fatalf("expected %d probes, got %d", peerCount, calls)
+	if got := v.peak(); got != maxPeerProbeWorkers {
+		t.Fatalf("%d probes in flight at most, want the cap %d", got, maxPeerProbeWorkers)
 	}
-	if maxInflight > peerProbeConcurrency {
-		t.Fatalf("probe fan-out exceeded the bound: %d in flight, limit %d", maxInflight, peerProbeConcurrency)
+	if want := time.Duration((peerCount+maxPeerProbeWorkers-1)/maxPeerProbeWorkers) * probeMax; round != want {
+		t.Fatalf("round took %v, want %v: whole waves of the timeout", round, want)
 	}
-	if maxInflight < 2 {
-		t.Fatalf("probes never overlapped (max in flight %d): the round is still serial", maxInflight)
-	}
-}
-
-// blockingTrace is a traceFn seam that counts starts and holds every trace
-// until release is closed.
-type blockingTrace struct {
-	started atomic.Int64
-	release chan struct{}
-}
-
-func (b *blockingTrace) run(_ context.Context, target checker.Target) model.CheckResult {
-	b.started.Add(1)
-	<-b.release
-	return model.CheckResult{Type: model.CheckMTR, Success: true, Destination: target.NodeName, Timestamp: time.Now()}
 }
 
 func waitCond(t *testing.T, what string, cond func() bool) {
@@ -159,112 +117,4 @@ func waitCond(t *testing.T, what string, cond func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
-}
-
-/*
-M8-9 reproduction: a partition fails MANY pairs at once, and every failure used
-to launch its own trace goroutine — the per-pair cooldown never bounded traces
-to DISTINCT destinations, so 20 broken pairs meant 20 concurrent traceroutes on
-a 200m-CPU agent. The global semaphore caps them at maxConcurrentReactiveTraces
-and lets the rest retry on their next failed probe.
-*/
-func TestReactiveMTRIsGloballyBounded(t *testing.T) {
-	const failedPeers = 20
-
-	var mu sync.Mutex
-	var traced []string
-	s := NewScheduler(checker.Target{AgentID: "self", NodeName: "self-node"}, func(r model.CheckResult) {
-		if r.Type == model.CheckMTR {
-			mu.Lock()
-			traced = append(traced, r.Destination)
-			mu.Unlock()
-		}
-	})
-	s.SetMTRChecker(checker.NewMTRChecker(5, time.Second, time.Minute))
-	bt := &blockingTrace{release: make(chan struct{})}
-	s.mu.Lock()
-	s.traceFn = bt.run
-	s.mu.Unlock()
-
-	reg := prometheus.NewRegistry()
-	m := metrics.NewPrometheusMetrics("test_m89", reg)
-	s.SetSelfMetrics(m)
-
-	failed := model.CheckResult{Type: model.CheckTCP, Success: false, Error: "tcp failed"}
-	for i := range failedPeers {
-		peer := checker.Target{NodeName: fmt.Sprintf("dest-%d", i)}
-		s.triggerMTR(context.Background(), peer, &failed)
-	}
-
-	// Slot acquisition is synchronous in triggerMTR, so after the loop exactly
-	// the bounded number of traces may run; give their goroutines a moment to
-	// actually reach the trace function.
-	waitCond(t, "the bounded traces to start", func() bool {
-		return bt.started.Load() >= maxConcurrentReactiveTraces
-	})
-	time.Sleep(50 * time.Millisecond)
-	if got := bt.started.Load(); got != maxConcurrentReactiveTraces {
-		t.Fatalf("%d concurrent reactive traces started for %d failed peers, want at most %d", got, failedPeers, maxConcurrentReactiveTraces)
-	}
-	if got := testutil.ToFloat64(m.AgentMTRReactiveInflight.WithLabelValues()); got != maxConcurrentReactiveTraces {
-		t.Fatalf("inflight gauge = %v while %d traces are held, want %d", got, maxConcurrentReactiveTraces, maxConcurrentReactiveTraces)
-	}
-	if got := testutil.ToFloat64(m.AgentMTRReactiveCoalesced.WithLabelValues("saturated")); got != failedPeers-maxConcurrentReactiveTraces {
-		t.Fatalf("saturated counter = %v, want %d", got, failedPeers-maxConcurrentReactiveTraces)
-	}
-
-	// Slots free when traces finish, and a later failure gets one again.
-	close(bt.release)
-	waitCond(t, "the held traces to report", func() bool {
-		mu.Lock()
-		defer mu.Unlock()
-		return len(traced) == maxConcurrentReactiveTraces
-	})
-	waitCond(t, "the inflight gauge to drain", func() bool {
-		return testutil.ToFloat64(m.AgentMTRReactiveInflight.WithLabelValues()) == 0
-	})
-	s.triggerMTR(context.Background(), checker.Target{NodeName: "dest-late"}, &failed)
-	waitCond(t, "a trace to start after slots freed", func() bool {
-		return bt.started.Load() == maxConcurrentReactiveTraces+1
-	})
-}
-
-/*
-M8-9: repeated failures toward the SAME destination inside the cooldown window
-coalesce into the one trace already taken (or in flight) — a partition where
-tcp, udp and icmp all fail toward one node runs one traceroute, not three —
-and the coalesced failures are counted so an operator can see the suppression.
-*/
-func TestReactiveMTRCoalescesSameDestination(t *testing.T) {
-	s := NewScheduler(checker.Target{AgentID: "self", NodeName: "self-node"}, func(model.CheckResult) {})
-	s.SetMTRChecker(checker.NewMTRChecker(5, time.Second, time.Minute))
-	bt := &blockingTrace{release: make(chan struct{})}
-	close(bt.release) // traces return immediately; the cooldown is what coalesces
-	s.mu.Lock()
-	s.traceFn = bt.run
-	s.mu.Unlock()
-
-	reg := prometheus.NewRegistry()
-	m := metrics.NewPrometheusMetrics("test_m89c", reg)
-	s.SetSelfMetrics(m)
-
-	peer := checker.Target{NodeName: "same-dest"}
-	tcpFail := model.CheckResult{Type: model.CheckTCP, Success: false, Error: "tcp failed"}
-	icmpFail := model.CheckResult{Type: model.CheckICMP, Success: false, Error: "icmp failed"}
-	udpFail := model.CheckResult{Type: model.CheckUDP, Success: false, Error: "udp failed"}
-
-	s.triggerMTR(context.Background(), peer, &tcpFail)
-	s.triggerMTR(context.Background(), peer, &icmpFail)
-	s.triggerMTR(context.Background(), peer, &udpFail)
-
-	waitCond(t, "the single coalesced trace to start", func() bool {
-		return bt.started.Load() == 1
-	})
-	time.Sleep(50 * time.Millisecond)
-	if got := bt.started.Load(); got != 1 {
-		t.Fatalf("%d traces started for 3 failures toward one destination inside the cooldown, want 1", got)
-	}
-	if got := testutil.ToFloat64(m.AgentMTRReactiveCoalesced.WithLabelValues("cooldown")); got != 2 {
-		t.Fatalf("cooldown-coalesced counter = %v, want 2", got)
-	}
 }

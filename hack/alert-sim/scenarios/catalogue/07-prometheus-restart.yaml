@@ -1,0 +1,21 @@
+# Prometheus restarts (2 minutes without samples), then every target misses scrapes for 5 minutes.
+name: 07-prometheus-restart
+description: >-
+  Spec 4.1 #7 and 2.2: a restart and scrape gaps up to 5 minutes page nothing. The agents stay
+  registered, so the gap is the only thing KconmonAgentNotReporting could see, and its window is
+  longer than 5 minutes plus a resolution.
+source: alerting design 3.0, section 4.1, entry 7
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: prometheus_down, for: 2m}
+  - {at: 10m, event: scrape_gap, targets: all, for: 5m}
+  - {at: 25m, event: scrape_gap, targets: agents, for: 5m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}
+  "for0":
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}

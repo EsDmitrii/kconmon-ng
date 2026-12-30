@@ -1,0 +1,19 @@
+# Link n3<->n6 down 10m; n3's agent crash-restarts at 3m, n6's pod is replaced at 6m.
+name: timing-counter-reset-midfault
+description: >-
+  Audit of 2.5.2 (audit-timing.md): missed: UDPLossHigh n3->n6 never fires during 10m of 100% loss. 3.0 target: one link alert held (catalogue 40).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+  - {at: 3m, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 6m, event: agent_pending, node: n6, for: 2s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 5m30s, to: 14m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n3, destination_zone: auto, source_node: n6, source_zone: auto}, from: 5m30s, to: 14m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n3, destination_zone: auto, instance: '10.244.5.1:9091', job: kconmon-ng-agent, pod: agent-n6, source_node: n6, source_zone: auto}, from: 5m30s, to: 6m}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 6m, to: 15m, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z2}, from: 8m, to: 11m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 8m30s, to: 11m30s}

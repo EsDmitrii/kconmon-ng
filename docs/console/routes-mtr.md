@@ -25,15 +25,50 @@ For [Time Machine](time-machine.md) users: the destination and path-history endp
 
 ## Reading a trace
 
+On Linux MTR reads Time Exceeded from the error queue of an ICMP
+datagram socket (`IP_RECVERR` or `IPV6_RECVERR`). If the group cannot
+open one, it uses UDP from destination port 33434 and listens for Port
+Unreachable at the destination. Neither mode needs `NET_RAW`. Each
+cycle spreads one probe per TTL over the interval. A probe unanswered
+after 2s counts as lost.
+
+In the text report the headers give version, mode, size, cycles,
+interval, network, trigger and UTC start. The body follows `mtr -r`,
+using wide output for long addresses. Read Loss%, Snt, Last, Avg,
+Best, Wrst and StDev together. Silent hops show `???` and 100% loss.
+Alternate ECMP addresses follow on separate lines. Check downstream
+replies before attributing loss to a silent router.
+
+
 A trace walks up to `checkers.mtr.maxHops` hops (Helm `config.checkers.mtr.maxHops`, default 30, valid 1–64). The hop table shows per-hop addresses with loss and latency statistics per hop. A hop that never answered (`*`) reads a dash in the Loss column, as in its latency columns, rather than a red 100%: no reply there says nothing about loss on the path.
 
 With enrichment enabled, each hop row gains an expandable disclosure with up to three facts about the address: **Reverse DNS**, **Network** (from the MaxMind ASN database) and **Location** (city and country, from the City database). The facts are cached lookups, so a miss is simply an absent line and a partially-known address is a row with holes (a reverse DNS lookup that failed, rather than finding no PTR record, is retried after 5 minutes instead of `mtr.enrichment.ttl`, or after the TTL when that is shorter, whether or not GeoIP answered; the failure is kept in the console's memory, per replica, not in the cache table, so the `resolvedAt` that `GET /api/v1/mtr/snapshots/{id}?enrich=true` returns is the real lookup time, and after a console restart the first view of such a hop asks DNS again); the empty state distinguishes "enrichment is off" from "on, but no source knows this address". Everything is off by default (`console.mtr.enrichment` in the [Helm values](../reference/helm-values.md)) because reverse DNS is an egress footprint: rDNS and GeoIP gate independently, one lookup is bounded to 500 ms, and the GeoLite2 databases come either from a `geoipupdate` sidecar or a volume you mount.
 
 ## Reactive vs manual traces
 
-**Reactive.** Agents fire a traceroute automatically when a TCP, UDP or ICMP probe to a peer fails (DNS, HTTP, MTR, path MTU and external failures never trigger one; a trace walks the path with small packets, which is exactly what still crosses an MTU black hole). `checkers.mtr.cooldown` (Helm `config.checkers.mtr.cooldown`, default `60s`) is the minimum interval between traces for the same (source, destination) pair, enforced as a token the trace holds until it finishes. The cooldown exists because a trace is slow by construction (thirty hops at the tracer's timeout is on the order of thirty seconds to an unreachable peer), and it is what bounds how many traces one pair can have in flight. It is per pair, though: an outage that breaks fifty pairs still fires up to fifty traces per cooldown window, one each. Each trace runs in its own goroutine so the probe loop keeps measuring during exactly the outage that triggered it, and a trace that has started is finished and reported even if its probe round ends first. A reactive trace is recorded in the agent's MTR metrics (`kconmon_ng_mtr_triggered_total`, `kconmon_ng_mtr_hops`, `kconmon_ng_mtr_hop_rtt_seconds`, see [Metrics and alerting](../metrics.md#agent-mtr)) and in the agent log (`triggering MTR trace`). It is not an event, and it does not land in this page's path history, which holds the traces the console dispatched itself.
+**Episode traces.** The agent [selects paths during loss](../configuration.md#uplink-checks-and-episode-traces).
+An `episode` badge shows the trigger on hover. Expand the trace and
+choose **Copy as mtr report** to keep the headers and body intact.
+Peers appear by node name, anchors by name or address. A reverse trace
+appears under its tracing node with the affected node as destination.
+Peer and reverse traces use addresses verified against Kubernetes Node
+status. Both ends bound packet size, cycles and interval. Remote cycles
+may span at most one hour.
 
-**Manual.** The **Runner** tab is the same `POST /api/v1/runs` the [Run checks](run-checks.md) page uses, with the check type fixed to `mtr`; on-demand traces deliberately bypass the reactive cooldown, since an operator asking explicitly is not a storm. Controls: **Duration** (*Instant* for one trace per pair, or an interval run with the cadence spelled out before you press Start), **Trace interval** (*Auto* or a preset), **Destination** kind (*Nodes* / *Target* / *Ad-hoc*), **Sources** and **Destinations** pickers, and a live "~{count} pairs" estimate. Starting a run needs `runs:create`.
+With a database and the controller stream, the console saves each
+`trace.completed` as a finished one-pair MTR run initiated by
+`episode:<source>`, using the trace start and end. Success means
+the destination answered. The report ID, or a stable UUID derived
+from it, prevents duplicate runs. On reconnect to a controller
+advertising `traces` the console reads its recent reports back over
+`database.retentionDays` (24h when zero). Normal run retention applies.
+These reports bypass the live feed and events table.
+
+Episode runs require both `runs:read` and `mtr:read`. With only
+`runs:read` the list omits them. An explicit `initiatorKind=episode`
+filter or a request for one of their IDs returns 403.
+
+**Manual.** The **Runner** tab is the same `POST /api/v1/runs` the [Run checks](run-checks.md) page uses, with the check type fixed to `mtr`; on-demand traces deliberately bypass the episode limits, since an operator asking explicitly is not a storm. Controls: **Duration** (*Instant* for one trace per pair, or an interval run with the cadence spelled out before you press Start), **Trace interval** (*Auto* or a preset), **Destination** kind (*Nodes* / *Target* / *Ad-hoc*), **Sources** and **Destinations** pickers, and a live "~{count} pairs" estimate. Starting a run needs `runs:create`.
 
 An interval MTR is how you prove a flapping path: a route that alternates shows up as two distinct routes trading places in history, which a single instant trace cannot see.
 
@@ -50,7 +85,6 @@ An interval MTR is how you prove a flapping path: a route that alternates shows 
 <!-- verified against: web/src/pages/mtr.tsx, web/src/lib/i18n/dict/mtr.ts, web/src/components/mtr-hop-table.tsx
      (enrichmentFacts: rdns/network/location; geoText) + web/src/lib/i18n/dict/mtr-detail.ts (enrichment.empty),
      internal/console/checks/mtrproject.go (TraceFromResult) + internal/console/store HashPath/HashSilentPath,
-     internal/console/enrich/enrich.go (ASN/City readers), internal/agent/scheduler.go L255-280 (trigger types,
-     TryAcquire cooldown, own-goroutine + WithoutCancel), internal/agent/tasks.go L143 (on-demand bypasses cooldown),
-     charts/kconmon-ng/values.yaml (config.checkers.mtr.cooldown 60s, maxHops 30 (1-64), console.mtr.enrichment.*,
+     internal/console/enrich/enrich.go (ASN/City readers), internal/agent/episode_trace.go,
+     charts/kconmon-ng/values.yaml (config.checkers.mtr.targetCooldown 15m, maxHops 30 (1-64), console.mtr.enrichment.*,
      database.retentionDays 90). APIs: GET /api/v1/mtr/destinations, /api/v1/mtr/snapshots, POST /api/v1/runs. -->

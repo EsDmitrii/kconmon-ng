@@ -1,0 +1,97 @@
+# A policy lifted one destination at a time; the agent of the last blocked destination restarts while it
+# alone holds the fired alert.
+name: tcp-policy-tail-agent-restart
+description: >-
+  As tcp-policy-lifted-slowly, with n7 blocked to 50m. n7's agent crashes at 38m and restarts after 20s,
+  long after the latch ran out, while n7 alone holds TCPProbesFailingClusterWide. The pairs towards n7
+  leave the count while its agent is down and for factWindow after; the alert carries n7 through that,
+  so the policy is one page to 50m and no KconmonAgentUnresponsive for n7. The rollout profiles are the
+  planned form of the same restart (spec 2.2, 4.1 #1).
+source: kconmon-ng 3.0.0 triage, row 64 (P25 review, circle 1)
+model: "3.0"
+cluster: {nodes: 7, duration: 60m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - {at: 0, event: tcp_block, dst: n7, for: 50m}
+  - {at: 38m, event: agent_crash, node: n7, restart_after: 20s}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [50m, 52m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [50m, 55m]}
+  "rollout":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 50m}
+      - {at: 38m, event: rollout, maxUnavailable: 1}
+  "60s-rollout":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 50m}
+      - {at: 38m, event: rollout, maxUnavailable: 1}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [50m, 55m]}
+  # A 60s image pull: n7's agent is down a minute.
+  "60s-rollout-pull60":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 50m}
+      - {at: 38m, event: rollout, maxUnavailable: 1, pull: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [50m, 55m]}
+  # n7's agent restarts just before the hold bar lets go (n5 and n6 lifted together at 27m): n7 is last
+  # measured while the hold record is still set. The fleet latch is still
+  # armed, so n7 must stay on the same page at both resolutions.
+  "60s-crash-at-hold-drop":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 27m}
+      - {at: 0, event: tcp_block, dst: n7, for: 50m}
+      - {at: 26m20s, event: agent_crash, node: n7, restart_after: 20s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [50m, 55m]}
+  # KconmonAgentUnresponsive's threshold at 0.3: n7 is left blocked from n1 and n2 only (2/6) when its agent
+  # restarts. The carry ends on the tail's own bar, so 2/6 still fails and the page holds to n7's lift.
+  "kau-third-crash":
+    values: {prometheusRule.kconmonAgentUnresponsive.threshold: 0.3, prometheusRule.kconmonAgentUnresponsive.minPeers: 2}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 30m}
+      - {at: 30m, event: tcp_block, src: [n1, n2], dst: n7, for: 6m}
+      - {at: 33m, event: agent_crash, node: n7, restart_after: 20s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [36m, 38m]}

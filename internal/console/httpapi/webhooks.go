@@ -63,7 +63,7 @@ func (s *Server) webhooksUnavailable(w http.ResponseWriter) bool {
 }
 
 // webhookResponse is one endpoint on the wire; there is NO secret field, and that is the type-level
-// half of the guarantee.
+// half of the guarantee. URL is the displayed form, host only: the path or query can be a credential.
 type webhookResponse struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
@@ -71,6 +71,9 @@ type webhookResponse struct {
 	Events    []string `json:"events"`
 	Enabled   bool     `json:"enabled"`
 	HasSecret bool     `json:"hasSecret"`
+	Format    string   `json:"format"`
+	// ChatID is "" for every format but telegram, and always present so a reader never branches.
+	ChatID string `json:"chatId"`
 	// The last delivery outcome, kept on the endpoint row rather than in a delivery-log table.
 	LastStatus  string     `json:"lastStatus"`
 	LastAttempt *time.Time `json:"lastAttempt,omitempty"`
@@ -87,8 +90,10 @@ func webhookResponseFrom(h *store.Webhook) webhookResponse {
 		events = []string{}
 	}
 	return webhookResponse{
-		ID: h.ID, Name: h.Name, URL: h.URL, Events: events, Enabled: h.Enabled,
+		ID: h.ID, Name: h.Name, URL: store.WebhookURLForDisplay(h.URL), Events: events, Enabled: h.Enabled,
 		HasSecret:   len(h.SecretEnc) > 0,
+		Format:      store.WebhookFormatOrGeneric(h.Format),
+		ChatID:      h.ChatID,
 		LastStatus:  h.LastStatus,
 		LastAttempt: h.LastAttempt,
 		Failures:    h.Failures,
@@ -109,6 +114,10 @@ type webhookRequest struct {
 	Events  []string `json:"events"`
 	Secret  *string  `json:"secret"`
 	Enabled *bool    `json:"enabled"`
+	// Format absent is generic: a full replace like every other field, and the body a 2.x client
+	// was written against.
+	Format string `json:"format"`
+	ChatID string `json:"chatId"`
 }
 
 // webhookIDFrom resolves the {id} path parameter, answering 404 and reporting
@@ -145,8 +154,9 @@ func decodeWebhookRequest(w http.ResponseWriter, r *http.Request) (webhookReques
 	var req webhookRequest
 	if !decodeMutationBody(w, r, &req,
 		`a webhook body must be JSON with "name", "url" (http/https), "events" `+
-			`(a subset of incident.created, incident.resolved, incident.reopened), `+
-			`an optional "enabled", and a write-only "secret"`) {
+			`(a subset of incident.created, incident.resolved, incident.reopened, alert.fired, alert.resolved), `+
+			`an optional "enabled", an optional "format" (generic, slack, telegram, alertmanager) `+
+			`with "chatId" for telegram, and a write-only "secret"`) {
 		return webhookRequest{}, false
 	}
 	if req.Secret != nil && *req.Secret == "" {
@@ -230,6 +240,7 @@ func (s *Server) handleWebhooksCreate(w http.ResponseWriter, r *http.Request) {
 	in := store.WebhookInput{
 		Name: req.Name, URL: req.URL, Events: req.Events,
 		SecretEnc: sealed, Enabled: enabledOrDefault(req.Enabled),
+		Format: req.Format, ChatID: req.ChatID,
 	}
 	if err := in.Validate(); err != nil {
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid webhook", publicValidationDetail(err))
@@ -283,23 +294,26 @@ func (s *Server) handleWebhooksUpdate(w http.ResponseWriter, r *http.Request) {
 		if sealed, ok = s.sealWebhookSecret(w, *req.Secret); !ok {
 			return
 		}
-	} else {
-		// Read the stored ciphertext back so the full-replace UPDATE writes it
-		// unchanged. This also turns an unknown id into a 404 before anything
-		// is written, which is the same ordering handleIncidentsUpdate uses.
-		current, err := s.webhooks.GetWebhook(r.Context(), id)
-		if err != nil {
-			writeWebhookStoreError(w, "", id, err)
-			return
-		}
+	}
+	// Read the stored row back so the full-replace UPDATE writes the ciphertext, and the URL the GET
+	// showed redacted, unchanged. This also turns an unknown id into a 404 before anything is
+	// written, which is the same ordering handleIncidentsUpdate uses.
+	current, err := s.webhooks.GetWebhook(r.Context(), id)
+	if err != nil {
+		writeWebhookStoreError(w, "", id, err)
+		return
+	}
+	if req.Secret == nil {
 		sealed = current.SecretEnc
 	}
+	req.URL = store.KeepWebhookURL(&current, req.URL)
 
 	in := store.WebhookInput{
 		Name: req.Name, URL: req.URL, Events: req.Events,
 		SecretEnc: sealed, Enabled: enabledOrDefault(req.Enabled),
+		Format: req.Format, ChatID: req.ChatID,
 	}
-	if err := in.Validate(); err != nil {
+	if err = in.Validate(); err != nil {
 		writeProblem(w, http.StatusUnprocessableEntity, "invalid webhook", publicValidationDetail(err))
 		return
 	}

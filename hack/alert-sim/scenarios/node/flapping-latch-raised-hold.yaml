@@ -1,0 +1,22 @@
+# A flapping node with forWhenFlapping raised to 20m: an 8-minute cut, then a separate 9-minute cut.
+name: flapping-latch-raised-hold
+description: >-
+  The latch that keeps a NodeNetworkDown which paged before the flapping verdict landed lasts at most
+  gapBridge + for, not the whole hold. With forWhenFlapping at 20m the hold is 15m. Two stalls make
+  the node's first cut its third episode: it held for `for` while the node was not flapping yet, so
+  it pages. The second cut, 6 minutes after the first ends, is a separate episode of a flapping node
+  and shorter than forWhenFlapping: held. A latch over the whole hold carried the first cut's into
+  the second and paged it at 19m30s.
+source: alerting design 3.0, section 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, warmup: 70m, duration: 40m}
+values: {prometheusRule.nodeNetworkDown.forWhenFlapping: 20m}
+timeline:
+  - {at: -60m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: -45m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 8m}
+  - {at: 14m, event: iptables, node: n5, direction: ingress, scope: all, for: 9m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [8m, 10m]}
+  # The stand's Prometheus phase reads the episode records an evaluation later: from 11m there.
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [10m, 11m]}

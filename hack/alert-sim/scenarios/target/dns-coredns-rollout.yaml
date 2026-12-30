@@ -1,0 +1,35 @@
+# A CoreDNS rollout: each replaced replica costs every node a query or two, 40 to 90 s apart.
+name: dns-coredns-rollout
+description: >-
+  Planned (spec 2.2): a CoreDNS rollout, modelled as short outages on every node a replica step apart,
+  pages nothing, neither DNSFailingClusterWide nor DNSChecksFailing.
+source: alerting design 3.0, sections 2.2 and 2.4
+model: "3.0"
+cluster: {nodes: 7, zones: 2}
+timeline:
+  - {at: 0, event: coredns_down, for: 5s}
+  - {at: 40s, event: coredns_down, for: 5s}
+  - {at: 80s, event: coredns_down, for: 5s}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "two":
+    timeline:
+      - {at: 0, event: coredns_down, for: 5s}
+      - {at: 60s, event: coredns_down, for: 5s}
+  "60s-two":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: coredns_down, for: 5s}
+      - {at: 60s, event: coredns_down, for: 5s}
+  "half":
+    timeline:
+      - {at: 0, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.5, for: 30s}
+      - {at: 60s, event: dns_fail, node: [n1, n2, n3, n4, n5, n6, n7], ratio: 0.5, for: 30s}
+  "60s-three90":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: coredns_down, for: 5s}
+      - {at: 90s, event: coredns_down, for: 5s}
+      - {at: 180s, event: coredns_down, for: 5s}

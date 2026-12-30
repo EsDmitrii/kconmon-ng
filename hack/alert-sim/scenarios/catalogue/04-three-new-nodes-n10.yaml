@@ -1,0 +1,16 @@
+# Three nodes join at N=10; their pod network comes up 4 minutes after the agents start.
+name: 04-three-new-nodes-n10
+description: >-
+  Spec 4.1 #4 at the ClusterNetworkDown floor: three joins at N=10 are 30% of the cluster with their
+  pairs down for minutes. New nodes and the pairs touching them are left out of every arm of the cluster
+  condition, as out of NodesUnreachable's count: a planned scale-up pages nothing (spec 2.2).
+source: alerting design 3.0, section 4.1, entry 4; spec 2.2; re-review O1
+model: "3.0"
+cluster: {nodes: 10}
+timeline:
+  - {at: 0, event: node_add, node: n08, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_add, node: n09, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_add, node: n10, pull: 60s, cni_delay: 4m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

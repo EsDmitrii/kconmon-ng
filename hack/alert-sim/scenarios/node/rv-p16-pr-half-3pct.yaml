@@ -1,0 +1,21 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr-half-3pct
+description: probe, four of seven lose 3% for 30m
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 3, seed: 1, for: 30m}
+- {at: 0, event: loss, node: n2, pct: 3, seed: 2, for: 30m}
+- {at: 0, event: loss, node: n3, pct: 3, seed: 3, for: 30m}
+- {at: 0, event: loss, node: n4, pct: 3, seed: 4, for: 30m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 14m30s, to: [37m, 38m]}
+source: harvested from persist/probes/p16-review/c1/scen/pr-half-3pct.yaml
+row: P16
+# Same input and contract as degraded/cluster-moderate-loss.yaml@half-3pct (degraded card, DG5 recovery).
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 14m30s, to: [34m, 35m30s], engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 13m30s, to: [34m, 35m30s], engine: vmalert}

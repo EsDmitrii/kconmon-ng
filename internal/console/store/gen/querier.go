@@ -6,6 +6,7 @@ package gen
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -23,6 +24,7 @@ type Querier interface {
 	//
 	// This one matches BOTH pre-terminal states, so the abandon path can actually say what happened.
 	AbandonRun(ctx context.Context, arg AbandonRunParams) (int64, error)
+	ClaimEpisodeProjection(ctx context.Context, id pgtype.UUID) (int64, error)
 	// Runs this initiator has MID-FLIGHT right now, across every replica.
 	//
 	// The scheduler's overrun guard used to consult a map in the firing replica's memory. The advisory
@@ -121,6 +123,7 @@ type Querier interface {
 	// status + finished_at + both pair counters in one UPDATE.
 	FinishRun(ctx context.Context, arg FinishRunParams) (int64, error)
 	GetAlertRule(ctx context.Context, id pgtype.UUID) (AlertRule, error)
+	GetAlertWatcherState(ctx context.Context) (json.RawMessage, error)
 	GetAnnotation(ctx context.Context, id pgtype.UUID) (Annotation, error)
 	GetDefinition(ctx context.Context, id pgtype.UUID) (CheckDefinition, error)
 	// The read half of the TTL cache; callers ask for a whole trace's hop IPs at once (a snapshot
@@ -156,6 +159,11 @@ type Querier interface {
 	GetUserByUsername(ctx context.Context, username string) (User, error)
 	GetWebhook(ctx context.Context, id pgtype.UUID) (Webhook, error)
 	InsertAuditEntry(ctx context.Context, arg InsertAuditEntryParams) (InsertAuditEntryRow, error)
+	InsertEpisodeResult(ctx context.Context, arg InsertEpisodeResultParams) (CheckResult, error)
+	// An episode trace arrives finished, so its run is written terminal in one statement and stamped
+	// with the trace's own start and end. The id is the report's: a report already on file (another
+	// replica, a backfill after a reconnect) inserts nothing. A pending projection can still be retried.
+	InsertEpisodeRun(ctx context.Context, arg InsertEpisodeRunParams) (int64, error)
 	// The idempotent capture write; ON CONFLICT DO NOTHING over (uid, resource_ver) is the same shape
 	// InsertTopologyEvent uses over its own natural key.
 	InsertK8sEvent(ctx context.Context, arg InsertK8sEventParams) (int64, error)
@@ -209,8 +217,9 @@ type Querier interface {
 	ListMaintenanceWindows(ctx context.Context, arg ListMaintenanceWindowsParams) ([]MaintenanceWindow, error)
 	// The pair's route history, newest ROUTE first.
 	//
-	// Ordered and paged on first_seen, which never changes after the insert — not on last_seen, which
-	// every repeat trace bumps (UpsertPathSnapshot's ON CONFLICT). A keyset cursor over a mutable sort
+	// Ordered on first_seen. A delayed backfill can only move a route toward older pages, so it may
+	// repeat a row (mergeSnapshots deduplicates) but cannot skip an unseen one. A cursor on last_seen
+	// moves forward with each repeat trace. A keyset cursor over a mutable sort
 	// key drops rows: the reader takes page 1 (the routes with the largest last_seen), a route sitting
 	// just below the cursor is re-traced before they press "Load older", its last_seen jumps ABOVE the
 	// cursor, and page 2's predicate excludes it — from a page it was never on. The route then exists
@@ -283,6 +292,7 @@ type Querier interface {
 	MarkScheduleSkipped(ctx context.Context, arg MarkScheduleSkippedParams) (int64, error)
 	// The retention floor for the topology-at-t fold.
 	OldestTopologyEventTime(ctx context.Context) (time.Time, error)
+	PendingEpisodeResult(ctx context.Context, id pgtype.UUID) (CheckResult, error)
 	// Hard delete, guarded to rows that can no longer authenticate anything: callers reach this only
 	// for a token they have already read as revoked or expired.
 	PurgeToken(ctx context.Context, id pgtype.UUID) (int64, error)
@@ -324,6 +334,7 @@ type Querier interface {
 	// A login's hash upgrade: a password reset after the login read old_hash wins.
 	RehashUserPassword(ctx context.Context, arg RehashUserPasswordParams) (int64, error)
 	RevokeToken(ctx context.Context, id pgtype.UUID) (int64, error)
+	SaveAlertWatcherState(ctx context.Context, state json.RawMessage) error
 	// A disable bumps session_epoch, which ends every local session opened before it (authn.SessionStamp).
 	SetUserDisabled(ctx context.Context, arg SetUserDisabledParams) (int64, error)
 	// Callers must debounce this to at most once per minute per token themselves -- see auth.go's

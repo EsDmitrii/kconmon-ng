@@ -1,0 +1,20 @@
+# The controller runs degraded (403 on pods) when the node of its leader reboots gracefully for 20 minutes.
+name: controller-degraded-leader-node-graceful-reboot
+description: >-
+  SIGTERM reaches the leader and the agent on its node together, and the agent's Deregister lands
+  after the leader began to step down. A degraded leader still takes departures for its step-down
+  window and hands them over on the Lease, so the node that left is not listed by the next leader and
+  nothing pages for it (spec 2.2). KconmonControllerDegraded pages as in 45-controller-forbidden-degraded-alert.
+source: alerting design 3.0, section 3.1 (owner decision 14.11; T4.13 review B3)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: -5m, event: controller_degraded, reason: forbidden, for: 35m}
+  - {at: 0, event: reboot, node: n1, for: 20m}
+expect:
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 1m], to: [30m, 31m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 2m30s], to: [30m, 32m30s]}

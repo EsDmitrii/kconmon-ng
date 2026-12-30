@@ -1,0 +1,18 @@
+# A node hangs for an hour without cordon and comes back by reboot.
+name: 09-node-hang-1h
+description: >-
+  Spec 4.1 #9. NodeLost{node} within 2-4 minutes, held while the node is down, gone within 2
+  minutes of recovery. The hung node's pairs, its silent scrape and the missing agent are all
+  explained by NodeLost, so nothing else fires.
+source: alerting design 3.0, section 4.1, entry 9
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 1h, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [1h, 1h3m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [1h, 1h4m]}

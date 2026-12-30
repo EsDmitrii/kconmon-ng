@@ -1,0 +1,26 @@
+name: ingress-brief-fourth
+description: >-
+  Three ingress cuts last until 6m. A fourth, from 3m30s to 4m30s, reaches
+  the cluster floor too briefly for ClusterNetworkDown to take over.
+  The first three must still page NodesUnreachable on both engines.
+source: alerts.md handovers, levels U8
+model: "3.0"
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster:
+  nodes: 13
+  zones: {zone-a: [n01, n02, n03, n04], zone-b: [n05, n06, n07, n08], zone-c: [n09, n10, n11, n12], zone-d: [n13]}
+  controller: {nodes: [n13]}
+  prometheus: n13
+  coredns: [n13]
+  duration: 14m
+timeline:
+  - {at: 0s, event: iptables, node: n03, direction: ingress, scope: probes, for: 6m}
+  - {at: 1m, event: iptables, node: n04, direction: ingress, scope: probes, for: 5m}
+  - {at: 2m, event: iptables, node: n08, direction: ingress, scope: probes, for: 4m}
+  - {at: 3m30s, event: iptables, node: n12, direction: ingress, scope: probes, for: 1m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 5m, to: 7m30s}

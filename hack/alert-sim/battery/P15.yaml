@@ -1,0 +1,81 @@
+# Battery of P15 (cards/group-cluster.md section 2 lines C8-C15, section 3 and section 8: ClusterNetworkDown from
+# controller facts, owner decision 14.11 and the owner answers of 15.11). Built by P15S on integ 63c0828 with the
+# arm's cells marked `known: P15`; P15 dropped the marks with the rule, pinned the first green run inside the
+# card's windows and added the guards its mutants need (C13's agents-unscraped, C8's n4-share90 and n3-join-dead).
+# group/cni-dead-but-prometheus-node, T4.3b's pin of C8's timeline, now expects the arm's page too (P15).
+family: group_cluster
+card: cards/group-cluster.md
+cells:
+  # C8 (15s, @60s, @n4, @n12, @n4-share90, @n3-join-dead) and C15 (@staggered-end): one ClusterNetworkDown, the
+  # six nodes, its summary "view from one node, start with n2", no NodeNetworkDown{n2}, no KconmonAgentsMissing
+  - group/cnd-arm-cni-dead.yaml
+  # C8's timeline as T4.3b pinned it, now the arm's page with its 15s summary
+  - group/cni-dead-but-prometheus-node.yaml
+  # C9: two replicas, the leader on a dead node hands the Lease back (cluster.lease_handback)
+  - group/cnd-arm-leader-elsewhere.yaml
+  # C10 (owner answer 2): only the Prometheus and leader node is cut, streams included (iptables established)
+  - group/cnd-arm-prometheus-leader-node-cut.yaml
+  # C11 (guard): the leader's node hangs and a share of the agents dial the dead replica; N = 4, 7, 12, 15s and 60s
+  - group/leader-hang-dead-endpoint.yaml
+  - catalogue/10-leader-node-hang.yaml
+  # C12 (guard): no replica hears any agent, the network is fine
+  - group/controller-unreachable-fleet.yaml
+  # C13 (guards): lost agents whose peers answer or whose nodes are NotReady; one source whose pairs are up
+  - group/crashloop-fleet.yaml
+  - group/three-of-four-hung-one-source.yaml
+  - group/cnd-arm-agents-unscraped.yaml
+  - catalogue/01-rollout-sparse125-pull-60s.yaml
+  - catalogue/15-cni-cluster.yaml
+  - group/prometheus-node-isolated.yaml
+  # C14 (guard): N = 3, two lost nodes are under the floor
+  - group/cnd-arm-small-n3.yaml
+base:
+  # O1-O4, O6-O12 and O14 of section 3 on C8 (the measured node is n2). O5 is C13's pull-60s cell above; O13 (the
+  # arm's floor and share) is C8's n4-share90 and C14 (no event parameter to scale).
+  - spec: group/cnd-arm-cni-dead.yaml
+    subject: n2
+    anchors: {pending: 2m, firing: 8m, tail: 18m, after: 24m}
+    render: {neighbours: [prometheusRule.zonePartition.enabled, prometheusRule.kconmonAgentsMissing.enabled]}
+operators: [O1, O2, O3, O4, O6, O7, O8, O9, O10, O11, O12, O14]
+readers: [levels, group_nu, node, pair, agent, target, self]
+# Section 8's mutants against _rules_group_cluster.tpl. Re-pointed from the card where its cell cannot kill (task
+# report, rulings): the pairs term by C13's agents-unscraped, the floor by C8@n4-share90, the new-node term by
+# C8@n3-join-dead. No mutant for two of the arm's redundant locks, lost at every sample of factBridge and the
+# `< 2` sources term: alone, neither changes any page the sim can build (report).
+mutants:
+  - id: arm-off
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: '{{ include "kconmon-ng.group.clusterArm" (index . 0) | indent 2 }}'
+    new: '{{ include "kconmon-ng.group.clusterArm" (index . 0) | indent 2 }} and on () vector(0) < 0'
+    cell: group/cnd-arm-cni-dead.yaml
+    term: "no arm (C8)"
+  - id: arm-no-ready
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: ' and on (node) {{ printf $f $ready $t.factBridge $ready $t.gapBridge }}'
+    new: ''
+    cell: group/three-of-four-hung-one-source.yaml
+    term: "lostOn without the node_ready term"
+  - id: arm-no-pairs
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: 'avg({{ $pd }}) > {{ float64 $b.pairsShare }}'
+    new: 'avg({{ $pd }}) > -1'
+    cell: group/cnd-arm-agents-unscraped.yaml
+    term: "no avg(pairs) > pairsShare (one source whose pairs are up)"
+  - id: arm-floor-from-pairs
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: '{{ float64 $b.nodesShare }} * {{ $n }}, {{ int64 $b.minNodes }}'
+    new: '{{ float64 $b.nodesShare }} * count(count by (destination_node) ({{ $pd }})), {{ int64 $b.minNodes }}'
+    cell: group/cnd-arm-cni-dead.yaml@n4-share90
+    term: "floor from the pair record's N instead of the controller's"
+  - id: arm-new-nodes
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: '$ready $t.gapBridge }} unless on (node) {{ include "kconmon-ng.group.newNodes" . }})'
+    new: '$ready $t.gapBridge }})'
+    cell: group/cnd-arm-cni-dead.yaml@n3-join-dead
+    term: "unless newNodes dropped from lostOn (a node that joins with no pod network)"
+  - id: arm-annotations-raw
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: '{{ $one := and (not $n) (eq (len $src) 1) }}'
+    new: '{{ $one := false }}'
+    cell: group/cnd-arm-cni-dead.yaml
+    term: "summary and nodes from the raw list only, no lostOn fallback"

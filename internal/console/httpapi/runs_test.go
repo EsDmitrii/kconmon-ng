@@ -34,6 +34,8 @@ type fakeRunner struct {
 	started   []checks.Spec
 	cancelErr error
 	cancelled []string
+	// listFilter is what the last List was asked.
+	listFilter checks.ListFilter
 
 	// The zone-pair preset seam: what StartZonePair returns, and what it was asked.
 	zonePairRuns  []checks.ZonePairRun
@@ -96,11 +98,16 @@ func (f *fakeRunner) GetResults(_ context.Context, runID string) ([]store.RunRes
 	return rows, truncated, nil
 }
 
-func (f *fakeRunner) List(_ context.Context, _ checks.ListFilter) (checks.RunPage, error) { //nolint:gocritic // hugeParam: test double mirrors the real signature
+func (f *fakeRunner) List(_ context.Context, filter *checks.ListFilter) (checks.RunPage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.listFilter = *filter
 	out := make([]checks.Run, 0, len(f.runs))
 	for _, r := range f.runs {
+		if (filter.InitiatorKind != "" && r.InitiatorKind != filter.InitiatorKind) ||
+			(filter.ExcludeInitiatorKind != "" && r.InitiatorKind == filter.ExcludeInitiatorKind) {
+			continue
+		}
 		out = append(out, r)
 	}
 	return checks.RunPage{Runs: out}, nil

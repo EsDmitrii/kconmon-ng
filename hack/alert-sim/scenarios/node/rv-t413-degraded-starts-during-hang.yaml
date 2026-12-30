@@ -1,0 +1,69 @@
+# Reviewer probe (t413-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t413-degraded-starts-during-hang
+description: review probe - the leader goes degraded 6m into a 20m hang; NodeLost must page once and hold.
+source: 'harvested from persist/probes/t413-review/tree/hack/alert-sim/scenarios/node/zz-review-degraded-starts-during-hang.yaml
+  (was: review probe T4.13)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 20m
+  restart_after: 60s
+- at: 6m
+  event: controller_degraded
+  reason: forbidden
+  for: 30m
+expect:
+- alert: NodeLost
+  labels:
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 2m
+  - 5m
+  to:
+  - 20m
+  - 23m
+- alert: KconmonControllerDegraded
+  labels:
+    scope: self
+    severity: warning
+  from:
+  - 11m
+  - 12m
+  to:
+  - 36m
+  - 37m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeLost
+      labels:
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 25m
+    - alert: KconmonControllerDegraded
+      labels:
+        scope: self
+        severity: warning
+      from:
+      - 11m
+      - 13m30s
+      to:
+      - 36m
+      - 38m30s

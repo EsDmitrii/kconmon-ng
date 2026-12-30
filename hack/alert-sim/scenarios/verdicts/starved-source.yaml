@@ -1,0 +1,31 @@
+# n3 starves for CPU for 10m and fails 70% of its own probes; n4-n3 and n6-n7 are really cut.
+name: verdict-starved-source
+description: >-
+  Failures a starved source takes are no verdict on the network (spec 3.2): every pair record of
+  n3 as a source is absent while its CPU gauges crossed a threshold within the record's window
+  (fast for the fast records, slow for pair_down_slow), then comes back. Into n3 the healthy
+  sources still count: n4 -> n3 is down, n5 -> n3 is not. Without the exclusion n3's random
+  timeouts and ICMP losses would make most of its pairs down and give it an episode.
+source: alerting design 3.0, sections 3.2 and 3.4; 4.1 #25
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 14m}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, probe_fail: 0.7, for: 10m}
+  - {at: 0, event: pair_block, a: n4, b: n3, for: 10m}
+  - {at: 0, event: pair_block, a: n6, b: n7, for: 10m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning, node: n3}, from: 11m, to: 11m30s}
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n3, destination_node: n4}, from: 4m30s, to: 11m30s}
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n6, destination_node: n7}, from: 4m, to: 11m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n3, destination_node: [n1, n2, n4, n5, n6, n7]}, value: absent, from: [0s, 1m], to: [10m30s, 11m]}
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: n3, destination_node: [n1, n2, n4]}, value: absent, from: [0s, 1m], to: [10m30s, 11m]}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n3, destination_node: [n1, n2, n4]}, value: absent, from: [0s, 1m], to: [10m30s, 11m], else: any}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: n3, destination_node: [n1, n2, n4]}, value: absent, from: [0s, 1m], to: [10m30s, 11m], else: any}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: n3, destination_node: [n1, n2, n4]}, value: absent, from: [0s, 1m], to: [11m30s, 12m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n4, destination_node: n3}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n6, n7], destination_node: [n6, n7]}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: n4, destination_node: n3}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n6, n7], destination_node: [n6, n7]}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n2, n5], destination_node: n3}, value: 0}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

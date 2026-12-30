@@ -1,0 +1,35 @@
+# n5 loses 10% for 40 minutes; 15 minutes in, its ingress is cut as well.
+name: degraded-then-ingress-cut
+description: >-
+  A degraded node whose network then goes down: NodeNetworkDegraded{n5} pages on the loss and hands over
+  to NodeNetworkDown{n5} from the start of its pending (the node_down record), so the two never fire
+  together for more than an evaluation. The cut ends at 25m while the loss goes on: the quiet after
+  NodeNetworkDown is the pair alerts' explanation window (4m at 15s, 8m at 60s), and once the cut pairs'
+  medians hold enough measured steps again the loss that is left pages NodeNetworkDegraded{n5} a second
+  time (degraded card X1).
+source: alerting design 3.0, section 2.1 (one trouble, one alert) and 3.5 (NodeNetworkDegraded)
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, duration: 50m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 40m}
+  - {at: 15m, event: iptables, node: n5, direction: ingress, scope: probes, for: 10m}
+expect:
+  # At the stand's Prometheus phase: Prometheus 11m30s..16m (was 10m..15m), vmalert 11m30s..16m30s.
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 11m30s, to: [16m, 16m30s]}
+  # L1, cards/levels.md:38-41. The 15m cut starts its own 5-7m clock in both engines.
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: 21m30s, to: 26m}
+  # The loss left after the cut: cut end + [4m, 8m] (card X1), measured 33m (Prometheus) and 32m30s (vmalert).
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [32m30s, 33m], to: [45m, 46m30s]}
+profiles:
+  # At 60s: the second page 13-14m after the cut. Card X1 bounds it at cut end + [8m, 13m] once row 42 is
+  # in too (for 1m at 60s); with the quiet alone Prometheus pages a minute past that.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    # degraded card A2 (row 42): for 1m at a 1m resolution, both pages a minute earlier than with 2m
+    # (scratch: first P 11m, V 12m30s; second V 37m, P 38m)
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [11m, 13m30s], to: [17m30s, 19m]}
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: 22m30s, to: 27m30s, engine: prometheus}
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: 24m, to: 27m30s, engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [37m, 39m], to: [47m, 50m30s]}

@@ -1,0 +1,17 @@
+name: new-one-tick
+description: A new node must not mask a lost established node after a rule hole.
+source: group-nu gap control
+model: "3.0"
+cluster:
+  nodes: 5
+  duration: 12m
+  controller: {nodes: [n4, n5]}
+  prometheus: n5
+  coredns: [n4, n5]
+timeline:
+  - {at: 0, event: node_add, node: n2, pull: 15s}
+  - {at: 0, event: node_hang, node: n1, for: 4m, recover: resume}
+  - {at: 1m30s, event: node_hang, node: n2, for: 3m, recover: resume}
+  - {at: 1m30s, event: rule_hole, for: 2m}
+expect:
+  - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [4m, 4m], to: [4m, 4m]}

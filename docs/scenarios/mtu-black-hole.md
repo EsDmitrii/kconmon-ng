@@ -26,7 +26,7 @@ TCP is in [The path MTU plane](../concepts/mesh-and-planes.md#the-path-mtu-plane
 | echoed back | `ok` | full-size traffic crosses |
 | refused with ICMP frag-needed | `reduced` | the path is smaller, and says so; TCP adapts, UDP without its own discovery does not |
 | lost while the small one crosses | `blackhole` | the path is smaller and silent; large transfers stall |
-| the small one is lost too, or loss leaves no size that crosses reliably | none (`unreachable`) | a connectivity or loss problem, the UDP plane reports it |
+| the small one is lost too, or loss leaves no size that crosses reliably | none (`unreachable`) | a connectivity or loss problem, the UDP plane reports it; the pair has no `pmtu_bytes` until the next verdict |
 
 On a black hole the agent bisects the size and reports the largest datagram
 that still crosses: `kconmon_ng_pmtu_bytes` for the pair, next to
@@ -69,7 +69,18 @@ Remove the rule with the same command and `-D` in place of `-I`. The next
 probe crosses at full size, but the cell stays red while any probe of the
 last 3 minutes failed. Once those 3 minutes are clean it reads amber
 *recovering*, and green when the failures leave the 5-minute window. The
-alert resolves up to 10 minutes after the last failed probe.
+alert for a full hole lasting 10m clears after three clean probes,
+typically 3-5m at 15s resolution or 3-7m at 60s. A younger hole can
+take 10m. One stray failure after repair does not page again. A node
+outage alone does not clear a hole.
+
+Even if ICMP works, [NodePathMTUBlackHole](../reference/alerts.md#nodepathmtublackhole)
+can flag a smaller MTU on one node. Compare its paths to the source
+zone's usual probe size. The default needs at least half the outbound
+paths, two or more, below that size. One small node can page even in a
+two-node zone or a cluster of three or four. To exclude a zone pair as a
+shared reduction, at least two sources must each see a majority of smaller
+paths and the affected pair share must reach `zoneShare`.
 
 A black hole on one of several ECMP paths fails only the probes hashed onto
 it. It keeps failing some probes in every 3-minute window, so the cell stays

@@ -1,0 +1,18 @@
+# n4 hangs for 30 minutes with NodesUnreachable off.
+name: node-hang-nu-off
+description: >-
+  The agent alerts read kconmon:node_down:bool whether NodesUnreachable is on or not: a hung node is
+  NodeLost alone, its lost agent and its missing scrapes are not agent alerts.
+source: alerting design 3.0, sections 2.1 and 3.5 (KconmonAgentsMissing, KconmonAgentNotReporting)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+values: {prometheusRule.nodesUnreachable.enabled: false}
+timeline:
+  - {at: 0, event: node_hang, node: n4, for: 30m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n4, scope: node, severity: warning}, from: [2m, 4m], to: [30m, 31m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n4, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 32m]}

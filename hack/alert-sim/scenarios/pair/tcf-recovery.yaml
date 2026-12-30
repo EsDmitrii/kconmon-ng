@@ -1,0 +1,17 @@
+# TCP n3 -> n6 blocked 15 minutes, one way; pings pass.
+name: tcf-recovery
+description: >-
+  Degraded card row 69: TCPChecksFailing ends within the End window after the fix: its hold reads
+  max(2m, fast) instead of the slow window, so at 60s it no longer outlives the fix by 5-6 minutes.
+source: degraded card T5 (probe zcard/tcf-recovery, P18)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: tcp_block, src: n3, dst: n6, for: 15m}
+expect:
+  - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, scope: pair, severity: warning}, from: [3m30s, 4m], to: [15m30s, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, scope: pair, severity: warning}, from: [5m, 6m], to: [17m, 19m]}

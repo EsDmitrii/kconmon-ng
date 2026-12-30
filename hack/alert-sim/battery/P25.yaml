@@ -1,0 +1,178 @@
+# Battery of P25 (card target, part I: triage rows 64, 67, 68 and the gap row X1). Cells are the card's
+# behaviour table, part I; the operators perturb row 64's policy; the mutants are the card's section 8 for
+# part I. The reader families of section 6 (agent, pair) have no family battery yet: their scenarios that
+# read the TCP records are card cells here (L3, L9).
+family: target
+card: cards/target.md
+cells:
+  # L1, L2 (kau-third), A3 (names)
+  - target/tcp-policy-lifted-slowly.yaml
+  # L3
+  - agent/tcp-policy-cluster-wide.yaml
+  # L4
+  - target/tcp-policy-tail-agent-restart.yaml
+  # L5
+  - target/tcp-policy-tail-crashloop.yaml
+  # L6
+  - target/tcp-policy-lift-rollout.yaml
+  # L7
+  - target/tcp-policy-tail-lift-restart.yaml
+  # L8
+  - target/tcp-policy-lift-then-overload.yaml
+  # L9
+  - agent/unresponsive-checker-floor-n4.yaml
+  - agent/unresponsive-half-checkers.yaml
+  - catalogue/22-tcp-policy-one-agent.yaml
+  - catalogue/22-tcp-policy-pair.yaml
+  - catalogue/23-agent-crashloop.yaml
+  - catalogue/23-agent-lost-node-reachable.yaml
+  - catalogue/23-agent-pending.yaml
+  - audit/topology-tcp-policy-cluster.yaml
+  - audit/topology-tcp-policy-node.yaml
+  - audit/topology-tcp-policy-pair.yaml
+  - verdicts/icmp-off.yaml
+  - pair/reuse-252-for.yaml
+  # A1
+  - catalogue/30-coredns-down.yaml
+  # A2
+  - catalogue/31-external-down-all.yaml
+  # R1
+  - target/external-sparse-one-failure.yaml
+  # R2
+  - target/restart-one-failure.yaml
+  # X1
+  - target/tcp-policy-gap.yaml
+base:
+  - spec: target/tcp-policy-lifted-slowly.yaml
+    subject: n7
+    tcp_tail_restart: true
+    anchors: {pending: 1m, firing: 10m, tail: 28m, after: 36m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12]
+mutants:
+  - id: tcp-gap-drop-prior-verdict
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '(printf $pre "kconmon:pair_tcp_only_down:bool")'
+    new: '"(vector(0) == 1)"'
+    cell: target/tcp-policy-lifted-slowly.yaml@policy-gap-at-first-lift
+    term: forget the recovered TCP policy as soon as the short verdict expires
+  # lt's M1: the alert's tail branch emptied
+  - id: M1-alert-tail
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'or on () group(%s)" (include "kconmon-ng.tcpWide.rec" (list $ "kconmon:tcp_wide:bool"))'
+    new: 'or on () (group(%s) * 0 > 0)" (include "kconmon-ng.tcpWide.rec" (list $ "kconmon:tcp_wide:bool"))'
+    cell: target/tcp-policy-lifted-slowly.yaml@60s
+  # lt's M2: KconmonAgentUnresponsive without the tail
+  - id: M2-kau-tail
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '{{- with include "kconmon-ng.tcpWide.tail" (list .) }}'
+    new: '{{- with "" }}'
+    cell: target/tcp-policy-lifted-slowly.yaml@60s
+  # lt's M3: TCPChecksFailing without the tail
+  - id: M3-tcf-tail
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- with include "kconmon-ng.tcpWide.tail" (list $ $pw) }}'
+    new: '{{- with "" }}'
+    cell: target/tcp-policy-lifted-slowly.yaml@kau-off
+  # lt's M3b: TCPChecksFailing reads the tail now, not over max(slow, factWindow); a pair of a source that failed as a whole
+  # is held by pair.overNodeTcp as long, so only a pair left from a source that did not fail as a whole shows it
+  - id: M3b-tcf-window
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- with include "kconmon-ng.tcpWide.tail" (list $ $pw) }}'
+    new: '{{- with include "kconmon-ng.tcpWide.tail" (list $) }}'
+    cell: target/tcp-policy-lifted-slowly.yaml@pair-left
+  # lt's M4: tail entry without the armed latch
+  - id: M4-entry-armed
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'printf "group by (destination_node) (%s and on () %s == 1 and on () %s) or'
+    new: 'printf "group by (destination_node) (%s and on () %s == 1 unless on () (%s) > 1) or'
+    cell: agent/tcp-policy-cluster-wide.yaml@partial-43pct
+  # lt's M5: the keep never matches
+  - id: M5-keep
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'last_over_time(kconmon:tcp_wide_tail:bool[%s]) > 0" $pt.gapBridge'
+    new: 'last_over_time(kconmon:tcp_wide_tail:bool[%s]) > 1" $pt.gapBridge'
+    cell: target/tcp-policy-lifted-slowly.yaml@60s
+  # lt's M6: the bar fixed at 0.5, KconmonAgentUnresponsive's threshold ignored
+  - id: M6-bar
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $bar = minf $bar'
+    new: '{{- $bar = maxf $bar'
+    cell: target/tcp-policy-lifted-slowly.yaml@kau-third
+  # lt's M8: the external annotations name every target's sources
+  - id: M8-external-match
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '"eq $s.Labels.target $labels.target" $dns'
+    new: '"true" $dns'
+    cell: catalogue/31-external-down-all.yaml@two-targets
+  # lt's M9: the DNS summary caps the names at 7, not 5
+  - id: M9-dns-cap
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'DNS failing on {{ len $c }} nodes{{ if and $c (le (len $c) 5) }}'
+    new: 'DNS failing on {{ len $c }} nodes{{ if and $c (le (len $c) 7) }}'
+    cell: catalogue/30-coredns-down.yaml@60s
+  # lt's M10: no carry
+  - id: M10-carry
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'or 0.5 * group by (destination_node) (%s) and on'
+    new: 'or 0.5 * group by (destination_node) (%s) > 1 and on'
+    cell: target/tcp-policy-tail-agent-restart.yaml@60s
+  # lt's M11: the carry without its bound (the window of the carry gate, since the gate holds the bound)
+  - id: M11-carry-bound
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$bound := include "kconmon-ng.rules.duration" (add $pt.factWindowMs $pt.gapBridgeMs)'
+    new: '$bound := "2h"'
+    cell: target/tcp-policy-tail-crashloop.yaml@60s
+  # lt's M12: the readers back to a measured 1
+  - id: M12-readers
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{ $r }} > 0'
+    new: '{{ $r }} == 1'
+    cell: target/tcp-policy-tail-agent-restart.yaml@60s
+  # lt's M13: the alert's tail branch without on ()
+  - id: M13-on
+    engine_errors:
+      vmalert: "result contains metrics with the same labelset during evaluation"
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'or on () group(%s)" (include "kconmon-ng.tcpWide.rec" (list $ "kconmon:tcp_wide:bool"))'
+    new: 'or group(%s)" (include "kconmon-ng.tcpWide.rec" (list $ "kconmon:tcp_wide:bool"))'
+    cell: target/tcp-policy-lifted-slowly.yaml@extlabel
+  # lt's M14: the keep reads a measured last value only
+  - id: M14-keep-carried
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'last_over_time(kconmon:tcp_wide_tail:bool[%s]) > 0" $pt.gapBridge'
+    new: 'last_over_time(kconmon:tcp_wide_tail:bool[%s]) == 1" $pt.gapBridge'
+    cell: target/tcp-policy-tail-agent-restart.yaml@60s
+  # Trigger carry even if the cluster is still over the firing bar.
+  - id: c2-gate
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'and on () %s == 0)[%s:%s]) == 1"'
+    new: 'and on () %s >= 0)[%s:%s]) == 1"'
+    cell: target/tcp-policy-restart-boundary.yaml
+  - id: carry-through-recovery
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$dest $carry $eligible'
+    new: '$dest $down $eligible'
+    cell: target/rv-p25-tail-lift-rollout.yaml@60s
+  - id: carry-after-hold-only
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'printf $measured $strict $bound'
+    new: 'printf $measured $hold $bound'
+    cell: target/tcp-policy-tail-crash-at-hold-drop.yaml
+  # card: tail entry without the hold-record guard (ruling 2)
+  - id: entry-guard
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'printf "group by (destination_node) (%s and on () %s == 1 and on () %s) or'
+    new: 'printf "group by (destination_node) (%s and on () %s >= 0 and on () %s) or'
+    cell: target/tcp-policy-lift-then-overload.yaml
+  # card X1: the records read without the gap bridge
+  - id: X1-unbridged
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'last_over_time({{ index . 1 }}[{{ include "kconmon-ng.rules.duration" (add $t.gapBridgeMs $t.evaluationIntervalMs) }}])'
+    new: 'last_over_time({{ index . 1 }}[{{ $t.groupRead }}:{{ $t.evaluationInterval }}])'
+    cell: target/tcp-policy-gap.yaml@hole5m
+  # card row 67: the ratio's denominator unclamped
+  - id: R67-clamp
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '/ clamp_min({{ $total }}, 1e-9))'
+    new: '/ {{ $total }})'
+    cell: target/external-sparse-one-failure.yaml@all

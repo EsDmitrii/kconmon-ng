@@ -1,0 +1,21 @@
+# One of two nodes hangs while the controller is down.
+name: 15-dead-node-n2-controller-down
+description: >-
+  Spec 4.1 #15, N=2 without the controller. The surviving node is the dead one's only checker, and
+  one checker gives no node verdict: NodeLost has no network branch at N=2. The controller outage pages,
+  and the one pair toward the dead node is PairNetworkDown's: at N=2 it is the only word on n2.
+source: alerting design 3.0, section 4.1, entry 15
+model: "3.0"
+cluster: {nodes: 2, prometheus: n1}
+timeline:
+  - {at: -1m, event: controller_down, for: 25m}
+  - {at: 0, event: node_hang, node: n2, for: 20m, restart_after: 60s}
+expect:
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [4m30s, 5m30s], to: [24m, 25m]}
+  - {alert: PairNetworkDown, labels: {source_node: n1, destination_node: n2, scope: pair, severity: warning}, from: [3m, 4m30s], to: [20m30s, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [6m, 8m], to: [24m, 26m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n1, destination_node: n2, scope: pair, severity: warning}, from: [4m30s, 6m30s], to: [23m30s, 25m]}

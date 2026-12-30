@@ -1,0 +1,11 @@
+# Controller down 15m.
+name: timing-controller-down-15m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: KconmonControllerDown.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: controller_down, for: 15m}
+expect:
+  - {alert: KconmonControllerDown, labels: {}, from: 5m, to: 15m}

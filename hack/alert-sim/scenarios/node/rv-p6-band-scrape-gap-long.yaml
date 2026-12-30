@@ -1,0 +1,50 @@
+name: rv-p6-band-scrape-gap-long
+description: >-
+  Every target disappears at 12m. At the five-minute limit of section 2.2 the node page must
+  remain continuous. At seven minutes assert the interruption, controller page and second firing.
+source: P6 review circle 2, section 2.2
+row: P6
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+- at: 12m
+  event: scrape_gap
+  targets: all
+  for: 7m
+expect:
+- {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [17m, 17m], engine: prometheus}
+- {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [18m, 18m], engine: vmalert}
+- {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [18m, 18m], to: [18m30s, 18m30s], engine: prometheus}
+- {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [18m30s, 18m30s], to: [19m, 19m], engine: vmalert}
+- {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [20m30s, 20m30s], to: [30m30s, 32m]}
+profiles:
+  limit:
+    timeline:
+    - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 12m, event: scrape_gap, targets: all, for: 5m}
+    expect:
+    - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}

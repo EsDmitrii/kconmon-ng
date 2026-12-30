@@ -369,10 +369,16 @@ describe("exportFilename", () => {
 });
 
 describe("webhookRequestFrom", () => {
-  const draft = { name: "pd", url: "https://x.test", events: ["incident.created" as const], enabled: true };
+  const draft = {
+    name: "pd",
+    url: "https://x.test",
+    events: ["incident.created" as const],
+    enabled: true,
+    format: "generic" as const,
+  };
 
   it("omits the secret KEY entirely when the field is blank", () => {
-    const req = webhookRequestFrom({ ...draft, secret: "" });
+    const req = webhookRequestFrom({ ...draft, chatId: "", secret: "" });
     expect("secret" in req).toBe(false);
     // The wire body is what actually matters: "" would be a 422, and null
     // would be a different guess again.
@@ -380,11 +386,20 @@ describe("webhookRequestFrom", () => {
   });
 
   it("sends the secret when one was typed", () => {
-    expect(webhookRequestFrom({ ...draft, secret: "s3cret" }).secret).toBe("s3cret");
+    expect(webhookRequestFrom({ ...draft, chatId: "", secret: "s3cret" }).secret).toBe("s3cret");
   });
 
   it("does not trim the secret: leading and trailing bytes are part of a key", () => {
-    expect(webhookRequestFrom({ ...draft, secret: " s3cret " }).secret).toBe(" s3cret ");
+    expect(webhookRequestFrom({ ...draft, chatId: "", secret: " s3cret " }).secret).toBe(" s3cret ");
+  });
+
+  it("sends chatId for telegram alone, and drops one left over from a format switch", () => {
+    expect(webhookRequestFrom({ ...draft, format: "telegram", chatId: " -1001234567890 ", secret: "" })).toEqual({
+      ...draft,
+      format: "telegram",
+      chatId: "-1001234567890",
+    });
+    expect("chatId" in webhookRequestFrom({ ...draft, format: "slack", chatId: "@ops_alerts", secret: "" })).toBe(false);
   });
 });
 
@@ -843,6 +858,7 @@ describe("webhook form", () => {
       url: "https://x.test",
       events: ["incident.created"],
       enabled: true,
+      format: "generic",
       secret: "s3cret",
     });
   });
@@ -864,7 +880,40 @@ describe("webhook form", () => {
       url: "https://moved.test/pd",
       events: ["incident.created"],
       enabled: true,
+      format: "generic",
     });
+  });
+
+  it("sends a Slack endpoint's host-only URL back as shown, saying the stored one is kept", async () => {
+    const shown = "https://hooks.slack.example.test/…";
+    const { resourceCalls } = renderPage({
+      webhooks: [webhookRow({ name: "ops-slack", format: "slack", url: shown })],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit ops-slack" }));
+    expect(await screen.findByText(/Leave it to keep the stored URL/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "alert.fired" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save endpoint" }));
+
+    await waitFor(() => expect(resourceCalls().find((c) => c.method === "PUT")).toBeDefined());
+    expect((resourceCalls().find((c) => c.method === "PUT")?.body as { url?: string }).url).toBe(shown);
+  });
+
+  it("says the same for a generic endpoint's host-only URL", async () => {
+    renderPage({ webhooks: [webhookRow({ url: "https://hooks.example.test/…" })] });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit pagerduty" }));
+    expect(await screen.findByText(/Leave it to keep the stored URL/i)).toBeInTheDocument();
+  });
+
+  it("drops the keep hint once a full URL is typed, and never shows it for a full URL", async () => {
+    renderPage({
+      webhooks: [webhookRow({ name: "ops-slack", format: "slack", url: "https://hooks.slack.example.test/…" })],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit ops-slack" }));
+    fireEvent.change(await screen.findByLabelText("URL"), {
+      target: { value: "https://hooks.slack.example.test/services/T/B/new" },
+    });
+    expect(screen.queryByText(/Leave it to keep the stored URL/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   });
 
   it("PUTs a secret key when the operator typed a replacement", async () => {
@@ -1580,6 +1629,11 @@ describe("About this console", () => {
    talking about. */
 describe("webhookFieldForDetail (#13)", () => {
   it.each([
+    ['webhook: format "teams" must be one of generic, slack, telegram, alertmanager', "format"],
+    ["webhook: chatId is required for the telegram format: the numeric chat id (negative for groups and channels) or @channelusername", "chatId"],
+    ['webhook: chatId "x" must be a numeric chat id or @username (4-32 letters, digits, _)', "chatId"],
+    ["webhook: chatId is only read by the telegram format; leave it empty for slack", "chatId"],
+    ["webhook: url for the telegram format must end with /sendMessage, as in https://api.telegram.org/bot<token>/sendMessage", "url"],
     ["webhook: url \"x\" must start with http:// or https://", "url"],
     ["webhook: url must not be empty", "url"],
     ["webhook: name must not be empty", "name"],
@@ -2186,5 +2240,136 @@ describe("SettingsPage — on a phone and in the light theme", () => {
     renderPage({ permissions: ADMIN });
     await screen.findByRole("heading", { name: "API tokens" });
     expect(lightThemeHazards(document.body)).toEqual([]);
+  });
+});
+
+/* ── webhook formats (3.0.0) ────────────────────────────────────────────── */
+
+describe("webhook formats", () => {
+  async function openCreate() {
+    fireEvent.click(await screen.findByRole("button", { name: "New endpoint" }));
+  }
+
+  function fillBasics() {
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ops-telegram" } });
+    fireEvent.change(screen.getByLabelText("URL"), {
+      target: { value: "https://api.telegram.example.com/bot1:x/sendMessage" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Secret/), { target: { value: "s" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "alert.fired" }));
+  }
+
+  it("offers the four formats, generic first, and shows Chat ID only for telegram", async () => {
+    renderPage();
+    await openCreate();
+    const select = screen.getByLabelText("Format") as HTMLSelectElement;
+    expect(select.value).toBe("generic");
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(["generic", "slack", "telegram", "alertmanager"]);
+    expect(screen.queryByLabelText("Chat ID")).not.toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: "telegram" } });
+    expect(screen.getByLabelText("Chat ID")).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "slack" } });
+    expect(screen.queryByLabelText("Chat ID")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["generic", /X-Kconmon-Signature/],
+    ["slack", /incoming webhook/i],
+    ["telegram", /bot<token>\/sendMessage/],
+    ["alertmanager", /Alertmanager webhook payload/i],
+  ])("gives the %s format its own hint", async (format, hint) => {
+    renderPage();
+    await openCreate();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: format } });
+    expect(screen.getByLabelText("Format")).toHaveAccessibleDescription(hint);
+  });
+
+  it("POSTs the format and the chat id for a telegram endpoint", async () => {
+    const { resourceCalls } = renderPage();
+    await openCreate();
+    fillBasics();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "telegram" } });
+    fireEvent.change(screen.getByLabelText("Chat ID"), { target: { value: "-1001234567890" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
+
+    await waitFor(() => expect(resourceCalls().find((c) => c.method === "POST")).toBeDefined());
+    expect(resourceCalls().find((c) => c.method === "POST")?.body).toEqual({
+      name: "ops-telegram",
+      url: "https://api.telegram.example.com/bot1:x/sendMessage",
+      events: ["alert.fired"],
+      enabled: true,
+      format: "telegram",
+      chatId: "-1001234567890",
+      secret: "s",
+    });
+  });
+
+  it("refuses a telegram endpoint without a usable chat id before any round trip", async () => {
+    const { resourceCalls } = renderPage();
+    await openCreate();
+    fillBasics();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "telegram" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
+    await waitFor(() => expect(screen.getByLabelText("Chat ID")).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByRole("alert")).toHaveTextContent(/chat id is required/i);
+
+    fireEvent.change(screen.getByLabelText("Chat ID"), { target: { value: "ops room" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/@username/));
+    expect(resourceCalls().filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("routes a server refusal about the chat id to the Chat ID box", async () => {
+    renderPage({
+      onWriteWebhook: (method) =>
+        method === "POST"
+          ? problem(422, "invalid webhook", 'webhook: chatId "@ab" must be a numeric chat id or @username (4-32 letters, digits, _)')
+          : undefined,
+    });
+    await openCreate();
+    fillBasics();
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "telegram" } });
+    fireEvent.change(screen.getByLabelText("Chat ID"), { target: { value: "@abcd" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create endpoint" }));
+
+    await waitFor(() => expect(screen.getByLabelText("Chat ID")).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByLabelText("URL")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByLabelText("Name")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("edits a telegram endpoint in place and switches it to slack without a chat id", async () => {
+    const { resourceCalls } = renderPage({
+      webhooks: [webhookRow({ name: "ops-telegram", format: "telegram", chatId: "@ops_alerts" })],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Edit ops-telegram" }));
+    expect((screen.getByLabelText("Format") as HTMLSelectElement).value).toBe("telegram");
+    expect((screen.getByLabelText("Chat ID") as HTMLInputElement).value).toBe("@ops_alerts");
+
+    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "slack" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save endpoint" }));
+    await waitFor(() => expect(resourceCalls().find((c) => c.method === "PUT")).toBeDefined());
+    const body = resourceCalls().find((c) => c.method === "PUT")?.body as Record<string, unknown>;
+    expect(body.format).toBe("slack");
+    expect("chatId" in body).toBe(false);
+  });
+
+  it("shows each endpoint's format on its row, generic for a row from an older console", async () => {
+    renderPage({
+      webhooks: [
+        webhookRow({ id: "w-1", name: "a", format: "alertmanager" }),
+        webhookRow({ id: "w-2", name: "b" }),
+      ],
+    });
+    const rows = await screen.findAllByRole("listitem");
+    expect(within(rows[0]).getByTestId("webhook-format")).toHaveTextContent("alertmanager");
+    expect(within(rows[1]).getByTestId("webhook-format")).toHaveTextContent("generic");
+  });
+
+  it("speaks Russian on the format controls", async () => {
+    renderPage({ locale: "ru" });
+    fireEvent.click(await screen.findByRole("button", { name: "Новая точка" }));
+    fireEvent.change(screen.getByLabelText("Формат"), { target: { value: "telegram" } });
+    expect(screen.getByLabelText("ID чата")).toBeInTheDocument();
   });
 });

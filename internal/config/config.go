@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,8 @@ import (
 	"github.com/EsDmitrii/kconmon-ng/internal/checker"
 	"github.com/fsnotify/fsnotify"
 	"gopkg.in/yaml.v3"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 var (
@@ -69,16 +72,35 @@ type TopologyConfig struct {
 	Sparse SparseTopologyConfig `yaml:"sparse"`
 }
 
-// SparseTopologyConfig tunes the sparse plan (see internal/controller/meshplan): a ring over the
-// node-name order plus HRW-picked cross-zone chords.
+// SparseTopologyConfig tunes the sparse plan (see internal/controller/meshplan): hashed permutations
+// of the node names, two with probersPerNode/2 successors each up to 4 probers, one ring above.
 type SparseTopologyConfig struct {
-	// RingDegree is how many ring successors each agent probes; >= 1, or the graph falls apart.
-	RingDegree int `yaml:"ringDegree"`
-	// ZoneChords is how many extra cross-zone targets each agent probes on top of the ring.
-	ZoneChords int `yaml:"zoneChords"`
+	// ProbersPerNode is how many nodes each node probes and is probed by; even, 2-16.
+	ProbersPerNode int `yaml:"probersPerNode"`
 	// AutoThreshold keeps fleets SMALLER than it on full mesh even in sparse mode; 0 disables the
 	// floor. Small fleets lose nothing by probing everyone, and full mesh needs no matrix caveats.
 	AutoThreshold int `yaml:"autoThreshold"`
+	// RingDegree and ZoneChords shaped the 2.x plan. Nothing reads them; they are decoded so that
+	// validation can refuse a tuned value instead of dropping it.
+	RingDegree removedInt `yaml:"ringDegree"`
+	ZoneChords removedInt `yaml:"zoneChords"`
+}
+
+// DefaultProbersPerNode is topology.sparse.probersPerNode when the config leaves it out.
+const DefaultProbersPerNode = 6
+
+// removedInt is removedDuration for an integer key.
+type removedInt struct {
+	set   bool
+	value int
+}
+
+func (d *removedInt) UnmarshalYAML(node *yaml.Node) error {
+	if err := node.Decode(&d.value); err != nil {
+		return err
+	}
+	d.set = true
+	return nil
 }
 
 /*
@@ -104,7 +126,19 @@ type AgentConfig struct {
 	// BootstrapTokenFile names a file whose content is sent as a bearer token on every RPC. Validation
 	// refuses it unless TLS is on (TLS.InUse): a token over plaintext is published to the network.
 	BootstrapTokenFile string `yaml:"bootstrapTokenFile"`
+	// Flap is how the agent measures its own breaks (agent_peer_breaks_total).
+	Flap AgentFlapConfig `yaml:"flap"`
 }
+
+// AgentFlapConfig: a break of this agent's peer probing that lasts MinBreakRounds rounds of the tcp
+// checker (icmp while tcp is off) or longer counts in agent_peer_breaks_long_total. Five rounds at the
+// default 5s interval put the bar between a 20s break (four rounds) and a 30s one (six).
+type AgentFlapConfig struct {
+	MinBreakRounds int `yaml:"minBreakRounds"`
+}
+
+// DefaultMinBreakRounds is agent.flap.minBreakRounds when the config leaves it out.
+const DefaultMinBreakRounds = 5
 
 // AgentTLSConfig is the agent's side of the external gateway: how to verify the controller and,
 // when the gateway pins identities, how to prove its own.
@@ -138,6 +172,7 @@ type CheckersConfig struct {
 	HTTP     HTTPCheckerConfig     `yaml:"http"`
 	MTR      MTRCheckerConfig      `yaml:"mtr"`
 	External ExternalCheckerConfig `yaml:"external"`
+	Uplink   UplinkCheckerConfig   `yaml:"uplink"`
 }
 
 type TCPCheckerConfig struct {
@@ -149,8 +184,29 @@ type TCPCheckerConfig struct {
 type UDPCheckerConfig struct {
 	Enabled  bool          `yaml:"enabled"`
 	Interval time.Duration `yaml:"interval"`
-	Timeout  time.Duration `yaml:"timeout"`
-	Packets  int           `yaml:"packets"`
+	// ProbeTimeout is the one deadline of a probe's burst, counted from its last send slot.
+	ProbeTimeout time.Duration `yaml:"probeTimeout"`
+	// PacketGap spaces the burst's packets; 0 sends them back to back.
+	PacketGap time.Duration `yaml:"packetGap"`
+	Packets   int           `yaml:"packets"`
+	// Timeout is the 2.x wait per packet. Nothing reads it; it is decoded so that validation can
+	// refuse a tuned value instead of dropping it.
+	Timeout removedDuration `yaml:"timeout"`
+}
+
+// removedDuration decodes a duration key nothing reads any more and remembers whether the file set
+// it, which a bare time.Duration cannot tell from an explicit zero.
+type removedDuration struct {
+	set   bool
+	value time.Duration
+}
+
+func (d *removedDuration) UnmarshalYAML(node *yaml.Node) error {
+	if err := node.Decode(&d.value); err != nil {
+		return err
+	}
+	d.set = true
+	return nil
 }
 
 type ICMPCheckerConfig struct {
@@ -182,6 +238,8 @@ type DNSCheckerConfig struct {
 	Timeout   time.Duration `yaml:"timeout"`
 	Hosts     []string      `yaml:"hosts"`
 	Resolvers []string      `yaml:"resolvers,omitempty"`
+	// ClusterDomain builds the default host when hosts is empty; empty reads it from resolv.conf.
+	ClusterDomain string `yaml:"clusterDomain,omitempty"`
 }
 
 type HTTPCheckerConfig struct {
@@ -205,6 +263,22 @@ type HTTPTarget struct {
 type MTRCheckerConfig struct {
 	Cooldown time.Duration `yaml:"cooldown"`
 	MaxHops  int           `yaml:"maxHops"`
+	// The episode trace (uplink card 4.3): its shape, the per-target cooldown and the per-node limits.
+	Cycles         int              `yaml:"cycles"`
+	Interval       time.Duration    `yaml:"interval"`
+	Size           int              `yaml:"size"`
+	TargetCooldown time.Duration    `yaml:"targetCooldown"`
+	MaxConcurrent  int              `yaml:"maxConcurrent"`
+	MaxPerHour     int              `yaml:"maxPerHour"`
+	Trigger        MTRTriggerConfig `yaml:"trigger"`
+}
+
+// MTRTriggerConfig is when a target is lossy enough to trace: at least LostPackets lost and LossRatio
+// of those sent within Window.
+type MTRTriggerConfig struct {
+	Window      time.Duration `yaml:"window"`
+	LostPackets int           `yaml:"lostPackets"`
+	LossRatio   float64       `yaml:"lossRatio"`
 }
 
 // ExternalCheckerConfig gates every probe whose destination is not a peer agent; timeout bounds the
@@ -223,6 +297,46 @@ type ControllerConfig struct {
 	Events          EventsConfig          `yaml:"events"`
 	ExternalGateway ExternalGatewayConfig `yaml:"externalGateway"`
 	PrometheusSD    PrometheusSDConfig    `yaml:"prometheusSD"`
+	// AgentPodSelector is the label selector of the agent pods in the controller's namespace; empty
+	// means no pod watcher. Restart-bound.
+	AgentPodSelector string               `yaml:"agentPodSelector"`
+	StateConfigMap   StateConfigMapConfig `yaml:"stateConfigMap"`
+	Presence         PresenceConfig       `yaml:"presence"`
+	// CallerBinding is where an agent's Register and Deregister may come from (CallerBinding*). Env
+	// only, restart-bound.
+	CallerBinding string `yaml:"callerBinding"`
+}
+
+// The values of controller.callerBinding. strict: a pod-network agent's calls come from its pod IPs.
+// node: also from its node's status.addresses and spec.podCIDRs, and from an address nothing lists
+// as a first use bound to the pod UID (kube-proxy masqueradeAll sends from the node's address, or
+// on an overlay from its tunnel address). off: any caller, logged and counted (a mesh sidecar on the
+// controller hands every call over from loopback). hostNetwork agents: their node's addresses or a
+// first use, in strict and node alike.
+const (
+	CallerBindingStrict = "strict"
+	CallerBindingNode   = "node"
+	CallerBindingOff    = "off"
+)
+
+// PresenceConfig tunes how the leader reads its agents. Env only (controller-only keys), restart-bound.
+type PresenceConfig struct {
+	// DepartureBound is how long an acknowledged Deregister keeps an uncordoned node departed; past it
+	// the node reads lost. A node cordoned before it went has no bound.
+	DepartureBound time.Duration `yaml:"departureBound"`
+}
+
+// MinDepartureBound is 20 minutes plus one presence grace: a planned reboot of up to 20 minutes
+// (spec 4.1 #2) returns and gets its grace before the bound runs out.
+const MinDepartureBound = 20*time.Minute + presenceGrace
+
+// presenceGrace is model.PresenceGrace, which config cannot import.
+const presenceGrace = 30 * time.Second
+
+// StateConfigMapConfig names the ConfigMap holding the facts the API cannot give back (a pod that
+// left with Deregister, the external agents). The chart creates it; the controller only updates it.
+type StateConfigMapConfig struct {
+	Name string `yaml:"name"`
 }
 
 // PrometheusSDConfig gates GET /api/v1/prometheus/sd on both the API and the metrics listener.
@@ -283,6 +397,8 @@ type Loader struct {
 	appliedHash [sha256.Size]byte
 	filePath    string
 	onChange    []OnChangeFunc
+	// resolvConf is where the default DNS host's cluster domain is read from; tests point it elsewhere.
+	resolvConf string
 
 	// watchMu serialises WatchForChanges and Close, so a restarted watcher never overlaps the old
 	// watch goroutine.
@@ -301,8 +417,9 @@ const configReloadDebounce = 250 * time.Millisecond
 
 func NewLoader(filePath string) *Loader {
 	return &Loader{
-		cfg:      DefaultConfig(),
-		filePath: filePath,
+		cfg:        DefaultConfig(),
+		filePath:   filePath,
+		resolvConf: "/etc/resolv.conf",
 	}
 }
 
@@ -323,6 +440,9 @@ func (l *Loader) Load() error {
 // returns the subscribers registered at the moment of the swap.
 func (l *Loader) load(data []byte) ([]OnChangeFunc, error) {
 	cfg := DefaultConfig()
+	// Empty until the file names hosts, so the default below carries this cluster's domain and a name
+	// the operator wrote is never rewritten.
+	cfg.Checkers.DNS.Hosts = nil
 
 	if data != nil {
 		if err := decodeConfig(data, cfg); err != nil {
@@ -332,6 +452,9 @@ func (l *Loader) load(data []byte) ([]OnChangeFunc, error) {
 
 	l.loadFromEnv(cfg)
 	applyDerivedDefaults(cfg)
+	if dns := &cfg.Checkers.DNS; dns.Enabled && len(dns.Hosts) == 0 {
+		dns.Hosts = []string{checker.DefaultDNSHost(clusterDomain(dns.ClusterDomain, l.resolvConf))}
+	}
 
 	if err := l.validate(cfg); err != nil {
 		return nil, fmt.Errorf("validating config: %w", err)
@@ -571,6 +694,25 @@ func (l *Loader) loadFromEnv(cfg *Config) {
 	if v := os.Getenv("KCONMON_NG_FAILURE_DOMAIN_LABEL"); v != "" {
 		cfg.FailureDomainLabel = v
 	}
+	// Controller-only keys arrive as env: an agent older than 3.0.0 decodes the shared config.yaml
+	// strictly and would refuse them there.
+	if v := os.Getenv("KCONMON_NG_AGENT_POD_SELECTOR"); v != "" {
+		cfg.Controller.AgentPodSelector = v
+	}
+	if v := os.Getenv("KCONMON_NG_STATE_CONFIGMAP"); v != "" {
+		cfg.Controller.StateConfigMap.Name = v
+	}
+	if v := os.Getenv("KCONMON_NG_CALLER_BINDING"); v != "" {
+		cfg.Controller.CallerBinding = v
+	}
+	if v := os.Getenv("KCONMON_NG_DEPARTURE_BOUND"); v != "" {
+		// An unparsable value is refused by validatePresence, not taken as the default.
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			d = -1
+		}
+		cfg.Controller.Presence.DepartureBound = d
+	}
 	// The identity block shares its env names with the chart's Downward API injection, so the same
 	// ConfigMap can be mounted fleet-wide while each pod still registers as its own node. Env wins
 	// over the file for the whole block, decided here and nowhere else.
@@ -593,7 +735,7 @@ const minAgentTTL = 10 * time.Second
 // a dot is rewritten differently by classic and UTF-8 scrapers, and an empty prefix leaves `_tcp_...`.
 var metricsPrefixPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]*$`)
 
-// maxUDPPackets matches the chart schema: the probe waits for each packet in turn.
+// maxUDPPackets matches the chart schema.
 const maxUDPPackets = 100
 
 // maxMTRHops matches the chart schema.
@@ -653,10 +795,16 @@ func (l *Loader) validate(cfg *Config) error {
 	if err := validateAgentSecurity(&cfg.Agent); err != nil {
 		return err
 	}
+	if r := cfg.Agent.Flap.MinBreakRounds; r < 1 {
+		return fmt.Errorf("agent.flap.minBreakRounds must be at least 1, got %d", r)
+	}
 	if err := validateExternalGateway(cfg); err != nil {
 		return err
 	}
-	if err := validateTopology(cfg.Topology); err != nil {
+	if err := validateTopology(warn, cfg.Topology); err != nil {
+		return err
+	}
+	if err := validatePresence(&cfg.Controller); err != nil {
 		return err
 	}
 
@@ -683,39 +831,30 @@ func (l *Loader) validate(cfg *Config) error {
 	if cfg.Checkers.MTR.Cooldown <= 0 {
 		return fmt.Errorf("checkers.mtr.cooldown must be > 0, got %v", cfg.Checkers.MTR.Cooldown)
 	}
+	if err := validateMTRTrace(&cfg.Checkers.MTR); err != nil {
+		return err
+	}
 
-	if cfg.Checkers.TCP.Enabled {
-		if err := validateTiming(warn, "tcp", cfg.Checkers.TCP.Interval, cfg.Checkers.TCP.Timeout); err != nil {
-			return err
-		}
+	if err := validateTCP(cfg.Checkers.TCP); err != nil {
+		return err
 	}
-	if udp := cfg.Checkers.UDP; udp.Enabled {
-		if err := validateTiming(warn, "udp", udp.Interval, udp.Timeout); err != nil {
-			return err
-		}
-		// Division rather than packets*timeout, which overflows for absurd timeouts.
-		if udp.Timeout < udp.Interval && udp.Timeout >= udp.Interval/time.Duration(udp.Packets) {
-			warn.Warn("checkers.udp.packets x checkers.udp.timeout >= checkers.udp.interval; a peer that "+
-				"drops every packet holds a probe slot for the whole round", "checker", "udp",
-				"packets", udp.Packets, "timeout", udp.Timeout, "interval", udp.Interval)
-		}
+	if err := validateUDP(warn, cfg.Checkers.UDP); err != nil {
+		return err
 	}
-	if cfg.Checkers.ICMP.Enabled {
-		if err := validateTiming(warn, "icmp", cfg.Checkers.ICMP.Interval, cfg.Checkers.ICMP.Timeout); err != nil {
-			return err
-		}
+	if err := validateICMP(cfg.Checkers.ICMP); err != nil {
+		return err
 	}
-	if cfg.Checkers.PMTU.Enabled {
-		if err := validateTiming(warn, "pmtu", cfg.Checkers.PMTU.Interval, cfg.Checkers.PMTU.Timeout); err != nil {
-			return err
-		}
-		warnPMTUInterval(warn, cfg.Checkers.PMTU)
+	if err := validateUplink(&cfg.Checkers.Uplink); err != nil {
+		return err
+	}
+	if err := validatePMTU(warn, cfg.Checkers.PMTU); err != nil {
+		return err
 	}
 	if cfg.Checkers.DNS.Enabled {
 		if err := validateTiming(warn, "dns", cfg.Checkers.DNS.Interval, cfg.Checkers.DNS.Timeout); err != nil {
 			return err
 		}
-		if err := validateDNS(cfg.Checkers.DNS); err != nil {
+		if err := validateDNS(&cfg.Checkers.DNS); err != nil {
 			return err
 		}
 	}
@@ -820,26 +959,83 @@ func applyDerivedDefaults(cfg *Config) {
 	}
 }
 
-// maxZoneChords bounds topology.sparse.zoneChords: the mesh plan sizes every agent's peer set by it,
-// and a fleet that wants more cross-zone peers than this wants the full mesh.
-const maxZoneChords = 64
+/*
+clusterDomain is checkers.dns.clusterDomain when set, else the domain behind the "svc.<domain>" entry
+the kubelet puts in a ClusterFirst Pod's search list, else cluster.local (a Pod on the node's own
+resolv.conf, or no file).
+*/
+func clusterDomain(configured, resolvConf string) string {
+	if d := strings.Trim(configured, "."); d != "" {
+		return d
+	}
+	data, err := os.ReadFile(resolvConf)
+	if err != nil {
+		return checker.DefaultClusterDomain
+	}
+	var search []string
+	for line := range strings.Lines(string(data)) {
+		// The last search line wins, as in the resolver.
+		if f := strings.Fields(line); len(f) > 0 && f[0] == "search" {
+			search = f[1:]
+		}
+	}
+	for i, s := range search {
+		search[i] = strings.TrimSuffix(s, ".")
+	}
+	// The kubelet writes <namespace>.svc.<domain> svc.<domain> <domain>. Its second entry is read first:
+	// in a namespace called svc the first one starts with "svc." too and would give svc.<domain>.
+	for i := 1; i < len(search); i++ {
+		if d, ok := strings.CutPrefix(search[i], "svc."); ok && d != "" && strings.HasSuffix(search[i-1], "."+search[i]) {
+			return d
+		}
+	}
+	for _, s := range search {
+		if d, ok := strings.CutPrefix(s, "svc."); ok && d != "" {
+			return d
+		}
+	}
+	return checker.DefaultClusterDomain
+}
 
-// validateTopology refuses a sparse block that cannot plan a connected mesh. The sparse knobs are
-// only checked in sparse mode, so a disabled block stays byte-identical to what the operator wrote.
-func validateTopology(t TopologyConfig) error {
+// Bounds of topology.sparse.probersPerNode: the plan takes probersPerNode/2 successors per
+// permutation, so the number is even.
+const (
+	minProbersPerNode = 2
+	maxProbersPerNode = 16
+)
+
+// sparseLegacyKnob is the 2.5.2 default of the removed topology.sparse.ringDegree and zoneChords, the
+// one value an old config may carry.
+const sparseLegacyKnob = 2
+
+// validateTopology refuses a sparse block the plan cannot honour. The sparse knobs are only checked in
+// sparse mode, so a disabled block stays byte-identical to what the operator wrote; the removed 2.x
+// knobs are refused in any mode, since no mode reads them.
+func validateTopology(warn *slog.Logger, t TopologyConfig) error {
+	for _, k := range []struct {
+		key string
+		v   removedInt
+	}{{"ringDegree", t.Sparse.RingDegree}, {"zoneChords", t.Sparse.ZoneChords}} {
+		if !k.v.set {
+			continue
+		}
+		if k.v.value != sparseLegacyKnob {
+			return fmt.Errorf("topology.sparse.%s (%d) is removed in 3.0.0: the sparse plan is no longer a ring by node "+
+				"name plus zone chords; every node probes topology.sparse.probersPerNode nodes (default %d) picked by "+
+				"hashing the node names, and is probed by as many. Set topology.sparse.probersPerNode and "+
+				"delete topology.sparse.%s (only the old default, %d, is accepted and ignored)",
+				k.key, k.v.value, DefaultProbersPerNode, k.key, sparseLegacyKnob)
+		}
+		warn.Warn("topology.sparse."+k.key+" is ignored since 3.0.0: the sparse plan is sized by "+
+			"topology.sparse.probersPerNode; remove "+k.key+" from the config", "probersPerNode", t.Sparse.ProbersPerNode)
+	}
 	switch strings.ToLower(t.Mode) {
 	case "", TopologyModeFull:
 		return nil
 	case TopologyModeSparse:
-		// The ring is the connectivity backbone of the sparse graph; without it nothing guarantees
-		// every agent is probed at all.
-		if t.Sparse.RingDegree < 1 {
-			return fmt.Errorf("topology.sparse.ringDegree must be >= 1 in sparse mode, got %d",
-				t.Sparse.RingDegree)
-		}
-		if t.Sparse.ZoneChords < 0 || t.Sparse.ZoneChords > maxZoneChords {
-			return fmt.Errorf("topology.sparse.zoneChords must be between 0 and %d, got %d",
-				maxZoneChords, t.Sparse.ZoneChords)
+		if p := t.Sparse.ProbersPerNode; p < minProbersPerNode || p > maxProbersPerNode || p%2 != 0 {
+			return fmt.Errorf("topology.sparse.probersPerNode must be an even number from %d to %d, got %d",
+				minProbersPerNode, maxProbersPerNode, p)
 		}
 		if t.Sparse.AutoThreshold < 0 {
 			return fmt.Errorf("topology.sparse.autoThreshold must be >= 0, got %d", t.Sparse.AutoThreshold)
@@ -849,6 +1045,34 @@ func validateTopology(t TopologyConfig) error {
 		return fmt.Errorf("topology.mode must be %q or %q, got %q",
 			TopologyModeFull, TopologyModeSparse, t.Mode)
 	}
+}
+
+func validatePresence(c *ControllerConfig) error {
+	if s := c.AgentPodSelector; s != "" {
+		sel, err := labels.Parse(s)
+		if err != nil {
+			return fmt.Errorf("controller.agentPodSelector %q is not a label selector: %w", s, err)
+		}
+		// An empty selector matches every pod in the namespace, foreign ones included.
+		if sel.Empty() {
+			return fmt.Errorf("controller.agentPodSelector %q selects every pod in the namespace; name the agent's labels", s)
+		}
+	}
+	if errs := validation.IsDNS1123Subdomain(c.StateConfigMap.Name); len(errs) > 0 {
+		return fmt.Errorf("controller.stateConfigMap.name %q is not a ConfigMap name: %s",
+			c.StateConfigMap.Name, strings.Join(errs, "; "))
+	}
+	switch c.CallerBinding {
+	case CallerBindingStrict, CallerBindingNode, CallerBindingOff:
+	default:
+		return fmt.Errorf("controller.callerBinding (KCONMON_NG_CALLER_BINDING) must be %q, %q or %q, got %q",
+			CallerBindingStrict, CallerBindingNode, CallerBindingOff, c.CallerBinding)
+	}
+	if b := c.Presence.DepartureBound; b < MinDepartureBound {
+		return fmt.Errorf("controller.presence.departureBound (KCONMON_NG_DEPARTURE_BOUND) must be a duration of at least %v, got %v",
+			MinDepartureBound, b)
+	}
+	return nil
 }
 
 // validateExternal fails startup on any external-checks misconfiguration that would otherwise widen
@@ -890,19 +1114,11 @@ const (
 // Timeout >= Interval is intentionally only a warning: probes may be tuned
 // tight and the operator may know what they are doing.
 func validateTiming(warn *slog.Logger, name string, interval, timeout time.Duration) error {
-	if interval <= 0 {
-		return fmt.Errorf("checkers.%s.interval must be > 0 when the checker is enabled, got %v", name, interval)
+	if err := validateInterval(name, interval); err != nil {
+		return err
 	}
-	if interval < minCheckerInterval {
-		return fmt.Errorf("checkers.%s.interval must be at least %v when the checker is enabled, got %v",
-			name, minCheckerInterval, interval)
-	}
-	if timeout <= 0 {
-		return fmt.Errorf("checkers.%s.timeout must be > 0 when the checker is enabled, got %v", name, timeout)
-	}
-	if timeout < minCheckerTimeout {
-		return fmt.Errorf("checkers.%s.timeout must be at least %v when the checker is enabled, got %v",
-			name, minCheckerTimeout, timeout)
+	if err := validateTimeout("checkers."+name+".timeout", timeout); err != nil {
+		return err
 	}
 	if timeout >= interval {
 		warn.Warn("checker timeout >= interval; probes may overlap or starve",
@@ -911,8 +1127,138 @@ func validateTiming(warn *slog.Logger, name string, interval, timeout time.Durat
 	return nil
 }
 
+func validateInterval(name string, interval time.Duration) error {
+	if interval <= 0 {
+		return fmt.Errorf("checkers.%s.interval must be > 0 when the checker is enabled, got %v", name, interval)
+	}
+	if interval < minCheckerInterval {
+		return fmt.Errorf("checkers.%s.interval must be at least %v when the checker is enabled, got %v",
+			name, minCheckerInterval, interval)
+	}
+	return nil
+}
+
+// validateTimeout checks the deadline at key, its full YAML path.
+func validateTimeout(key string, timeout time.Duration) error {
+	if timeout <= 0 {
+		return fmt.Errorf("%s must be > 0 when the checker is enabled, got %v", key, timeout)
+	}
+	if timeout < minCheckerTimeout {
+		return fmt.Errorf("%s must be at least %v when the checker is enabled, got %v", key, minCheckerTimeout, timeout)
+	}
+	return nil
+}
+
+// validateTCP refuses a connect deadline that does not end before the next round, as validateUDP
+// does for the burst: a probe of a dead peer runs for the whole timeout.
+func validateTCP(tcp TCPCheckerConfig) error {
+	if !tcp.Enabled {
+		return nil
+	}
+	if err := validateInterval("tcp", tcp.Interval); err != nil {
+		return err
+	}
+	if err := validateTimeout("checkers.tcp.timeout", tcp.Timeout); err != nil {
+		return err
+	}
+	if tcp.Timeout >= tcp.Interval {
+		return fmt.Errorf("checkers.tcp.timeout (%v) must be below checkers.tcp.interval (%v): a probe of a dead peer "+
+			"would still be running when the next round starts; the timeout defaults to %v since 3.0.0, so an "+
+			"interval of %v or less needs an explicit checkers.tcp.timeout", tcp.Timeout, tcp.Interval,
+			DefaultTCPTimeout, DefaultTCPTimeout)
+	}
+	return nil
+}
+
+// validateICMP refuses an echo deadline that does not end before the next round, as validateTCP does.
+func validateICMP(icmp ICMPCheckerConfig) error {
+	if !icmp.Enabled {
+		return nil
+	}
+	if err := validateInterval("icmp", icmp.Interval); err != nil {
+		return err
+	}
+	if err := validateTimeout("checkers.icmp.timeout", icmp.Timeout); err != nil {
+		return err
+	}
+	if icmp.Timeout >= icmp.Interval {
+		return fmt.Errorf("checkers.icmp.timeout (%v) must be below checkers.icmp.interval (%v): a probe of a silent peer "+
+			"would still be running when the next round starts", icmp.Timeout, icmp.Interval)
+	}
+	return nil
+}
+
+// validatePMTU keeps one probe inside its interval: the checker's own ceiling, not a copy of it, is
+// held against the interval, so the two cannot drift.
+func validatePMTU(warn *slog.Logger, p PMTUCheckerConfig) error {
+	if !p.Enabled {
+		return nil
+	}
+	if err := validateInterval("pmtu", p.Interval); err != nil {
+		return err
+	}
+	if err := validateTimeout("checkers.pmtu.timeout", p.Timeout); err != nil {
+		return err
+	}
+	if ceiling := checker.PMTUMaxProbeDuration(p.Timeout, p.Interval); ceiling >= p.Interval {
+		return fmt.Errorf("checkers.pmtu.interval (%v) must be above 4 x checkers.pmtu.timeout (4 x %v): the base and "+
+			"full-size datagrams are tried twice each before the search looks at its budget, so a probe of a silent "+
+			"peer runs %v and would still be running when the next round starts", p.Interval, p.Timeout, ceiling)
+	}
+	warnPMTUInterval(warn, p)
+	return nil
+}
+
+// udpLegacyTimeout is the 2.5.2 default of the removed checkers.udp.timeout, the one value an old
+// config may keep: it says nothing the operator chose.
+const udpLegacyTimeout = 250 * time.Millisecond
+
+/*
+validateUDP refuses a burst that cannot finish inside its interval. packets x packetGap +
+probeTimeout bounds how long a probe of a silent peer runs; past the interval the slot it holds
+starts the next round late for every other peer.
+
+checkers.udp.timeout changed meaning in 3.0.0 rather than just its name: a tuned value dropped in
+silence would leave the agent on the 1s default, so anything but the old default is refused.
+*/
+func validateUDP(warn *slog.Logger, udp UDPCheckerConfig) error {
+	if t := udp.Timeout; t.set {
+		if t.value != udpLegacyTimeout {
+			return fmt.Errorf("checkers.udp.timeout (%v) is removed in 3.0.0: it was the wait per packet, and a probe now "+
+				"sends its packets checkers.udp.packetGap apart (default 20ms) against one deadline, "+
+				"checkers.udp.probeTimeout (default 1s); set checkers.udp.probeTimeout and delete checkers.udp.timeout "+
+				"(only the old default, %v, is accepted and ignored)", t.value, udpLegacyTimeout)
+		}
+		warn.Warn("checkers.udp.timeout is ignored since 3.0.0: a probe has one deadline for its burst, "+
+			"checkers.udp.probeTimeout; remove timeout from the config", "checker", "udp", "probeTimeout", udp.ProbeTimeout)
+	}
+	if !udp.Enabled {
+		return nil
+	}
+	if err := validateInterval("udp", udp.Interval); err != nil {
+		return err
+	}
+	if err := validateTimeout("checkers.udp.probeTimeout", udp.ProbeTimeout); err != nil {
+		return err
+	}
+	if udp.PacketGap < 0 {
+		return fmt.Errorf("checkers.udp.packetGap must be >= 0 when the checker is enabled, got %v", udp.PacketGap)
+	}
+	// Saturating: packets x packetGap overflows for an absurd gap.
+	burst := time.Duration(math.MaxInt64)
+	if udp.PacketGap <= (math.MaxInt64-udp.ProbeTimeout)/time.Duration(udp.Packets) {
+		burst = time.Duration(udp.Packets)*udp.PacketGap + udp.ProbeTimeout
+	}
+	if burst >= udp.Interval {
+		return fmt.Errorf("checkers.udp.packets x checkers.udp.packetGap + checkers.udp.probeTimeout (%d x %v + %v) "+
+			"must be below checkers.udp.interval (%v): a probe of a silent peer would still be running when the next "+
+			"round starts", udp.Packets, udp.PacketGap, udp.ProbeTimeout, udp.Interval)
+	}
+	return nil
+}
+
 const (
-	// pmtuAlertWindow is the range PathMTUBlackHole reads (charts/kconmon-ng/templates/_rules.tpl).
+	// pmtuAlertWindow is the range PathMTUBlackHole reads (charts/kconmon-ng/templates/_rules_pmtu.tpl).
 	pmtuAlertWindow = 10 * time.Minute
 	// pmtuFewProbesInterval leaves pmtuAlertWindow three or four probes, and the rule's sustained arm
 	// (two failures in 30m, one in the last 10m) goes true and false between them.
@@ -938,7 +1284,13 @@ func warnPMTUInterval(warn *slog.Logger, p PMTUCheckerConfig) {
 	}
 }
 
-func validateDNS(dns DNSCheckerConfig) error {
+func validateDNS(dns *DNSCheckerConfig) error {
+	if d := dns.ClusterDomain; d != "" {
+		if errs := validation.IsDNS1123Subdomain(strings.Trim(d, ".")); len(errs) > 0 {
+			return fmt.Errorf("checkers.dns.clusterDomain %q is not a domain name: %s", d, strings.Join(errs, "; "))
+		}
+	}
+	// load has already put the default host into an empty list; this guards a config built in code.
 	if len(dns.Hosts) == 0 {
 		return fmt.Errorf("checkers.dns.hosts must not be empty when the dns checker is enabled")
 	}
@@ -1052,6 +1404,31 @@ func validateHTTP(h HTTPCheckerConfig) error {
 					i, t.BodyPattern, err)
 			}
 		}
+	}
+	return nil
+}
+
+// validateMTRTrace bounds the episode trace's keys; the engine caps cycles at what a sequence can hold.
+func validateMTRTrace(m *MTRCheckerConfig) error {
+	switch {
+	case m.Cycles < 1 || m.Cycles > 1000:
+		return fmt.Errorf("checkers.mtr.cycles must be between 1 and 1000, got %d", m.Cycles)
+	case m.Interval <= 0:
+		return fmt.Errorf("checkers.mtr.interval must be > 0, got %v", m.Interval)
+	case m.Size < 0 || m.Size > 65000:
+		return fmt.Errorf("checkers.mtr.size must be between 0 and 65000, got %d", m.Size)
+	case m.TargetCooldown <= 0:
+		return fmt.Errorf("checkers.mtr.targetCooldown must be > 0, got %v", m.TargetCooldown)
+	case m.MaxConcurrent < 1:
+		return fmt.Errorf("checkers.mtr.maxConcurrent must be at least 1, got %d", m.MaxConcurrent)
+	case m.MaxPerHour < 1:
+		return fmt.Errorf("checkers.mtr.maxPerHour must be at least 1, got %d", m.MaxPerHour)
+	case m.Trigger.Window <= 0:
+		return fmt.Errorf("checkers.mtr.trigger.window must be > 0, got %v", m.Trigger.Window)
+	case m.Trigger.LostPackets < 1:
+		return fmt.Errorf("checkers.mtr.trigger.lostPackets must be at least 1, got %d", m.Trigger.LostPackets)
+	case m.Trigger.LossRatio <= 0 || m.Trigger.LossRatio > 1:
+		return fmt.Errorf("checkers.mtr.trigger.lossRatio must be in (0, 1], got %v", m.Trigger.LossRatio)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"google.golang.org/grpc"
 )
 
 // gatedChecker holds every probe until release is closed, standing in for a probe that is still
@@ -28,6 +30,9 @@ type gatedChecker struct {
 }
 
 func (g *gatedChecker) Name() model.CheckType { return g.name }
+
+// MaxProbeDuration is nominal: the gate, not a deadline, ends the probe.
+func (g *gatedChecker) MaxProbeDuration() time.Duration { return time.Second }
 
 func (g *gatedChecker) Check(_ context.Context, target checker.Target) model.CheckResult {
 	g.once.Do(func() { close(g.started) })
@@ -95,33 +100,22 @@ func TestInFlightProbeOfADepartedPeerWritesNothing(t *testing.T) {
 	}
 }
 
-// A reactive trace runs detached for up to 90s and must not write the departed peer back either.
+// An episode trace runs detached for minutes and must not write the departed peer back either.
 func TestLateTraceOfADepartedPeerWritesNothing(t *testing.T) {
 	a, reg := newDepartureAgent(t)
-	dead := checker.Target{AgentID: "id-dead", NodeName: "node-dead", Zone: "zone-b"}
+	dead := checker.Target{AgentID: "id-dead", NodeName: "node-dead", PodIP: "10.0.0.9", Zone: "zone-b"}
 	a.applyPeers([]checker.Target{dead})
+	rig := attachTestTracer(t, a.scheduler)
 
-	s := a.scheduler
-	s.SetMTRChecker(checker.NewMTRChecker(5, time.Second, time.Minute))
-	s.SetSelfMetrics(a.metrics)
-	bt := &blockingTrace{release: make(chan struct{})}
-	s.mu.Lock()
-	s.traceFn = func(ctx context.Context, target checker.Target) model.CheckResult {
-		r := bt.run(ctx, target)
-		r.Details = &model.MTRDetails{Reached: true, Hops: []model.MTRHop{{Number: 1, IP: "10.0.0.1", RTT: time.Millisecond}}}
-		return r
+	failing := &fakeChecker{name: model.CheckTCP, result: model.CheckResult{Error: "tcp failed"}}
+	a.scheduler.runCheckerOnce(context.Background(), failing)
+	a.scheduler.runCheckerOnce(context.Background(), failing)
+	if len(rig.pending) != 1 {
+		t.Fatalf("%d traces started, want 1", len(rig.pending))
 	}
-	s.mu.Unlock()
-
-	failed := model.CheckResult{Type: model.CheckTCP, Error: "tcp failed"}
-	s.triggerMTR(context.Background(), dead, &failed)
-	waitCond(t, "the trace to start", func() bool { return bt.started.Load() == 1 })
 
 	a.applyPeers(nil)
-	close(bt.release)
-	waitCond(t, "the trace to finish", func() bool {
-		return testutil.ToFloat64(a.metrics.AgentMTRReactiveInflight.WithLabelValues()) == 0
-	})
+	rig.finishAll()
 
 	for _, family := range []string{"kconmon_ng_mtr_hop_rtt_seconds", "kconmon_ng_mtr_triggered_total", "kconmon_ng_mtr_hops"} {
 		if n := seriesFor(t, reg, family, "node-dead"); n != 0 {
@@ -164,7 +158,10 @@ func TestDepartedPeerCountersRetireAfterTheGracePeriod(t *testing.T) {
 
 	clock = clock.Add(2 * time.Second)
 	a.sweepDepartedPeers()
-	for _, family := range []string{"kconmon_ng_udp_results_total", "kconmon_ng_udp_rtt_seconds", "kconmon_ng_tcp_results_total"} {
+	for _, family := range []string{
+		"kconmon_ng_udp_results_total", "kconmon_ng_udp_rtt_seconds", "kconmon_ng_tcp_results_total",
+		"kconmon_ng_udp_packets_sent_total", "kconmon_ng_udp_packets_received_total",
+	} {
 		if n := seriesFor(t, reg, family, "node-gone"); n != 0 {
 			t.Errorf("%s still has %d series for a peer gone past the grace period", family, n)
 		}
@@ -486,5 +483,202 @@ func TestPeerBackUnderANewZoneInsideTheGraceRetiresTheOldZone(t *testing.T) {
 				t.Errorf("%s still exports destination_zone=%s a day after node-b came back in zone-2", family, v)
 			}
 		}
+	}
+}
+
+// peerStreamRegistry streams to the agent's peer watch whatever the test pushes.
+type peerStreamRegistry struct {
+	pb.UnimplementedAgentRegistryServer
+	updates chan *pb.PeerUpdate
+}
+
+func (s *peerStreamRegistry) WatchPeers(_ *pb.WatchPeersRequest, stream grpc.ServerStreamingServer[pb.PeerUpdate]) error {
+	for {
+		select {
+		case u := <-s.updates:
+			if err := stream.Send(u); err != nil {
+				return err
+			}
+		case <-stream.Context().Done():
+			return nil
+		}
+	}
+}
+
+// recordingUDP keeps every target it probes and reports total loss on each, what a dead node gives.
+type recordingUDP struct {
+	mu   sync.Mutex
+	seen []checker.Target
+}
+
+func (r *recordingUDP) Name() model.CheckType           { return model.CheckUDP }
+func (r *recordingUDP) MaxProbeDuration() time.Duration { return time.Millisecond }
+
+func (r *recordingUDP) Check(_ context.Context, target checker.Target) model.CheckResult {
+	r.mu.Lock()
+	r.seen = append(r.seen, target)
+	r.mu.Unlock()
+	return lostUDP(target)
+}
+
+// probed returns the target named node among those probed since the last call, and whether it was.
+func (r *recordingUDP) probed(node string) (checker.Target, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	defer func() { r.seen = nil }()
+	for _, t := range r.seen {
+		if t.NodeName == node {
+			return t, true
+		}
+	}
+	return checker.Target{}, false
+}
+
+// pairSeries is every series in reg with destination_node=destination, as family{labels}, sorted.
+func pairSeries(t *testing.T, reg *prometheus.Registry, destination string) []string {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gathering registry: %v", err)
+	}
+	var out []string
+	for _, f := range families {
+		for _, m := range f.GetMetric() {
+			labels := make([]string, 0, len(m.GetLabel()))
+			named := false
+			for _, lp := range m.GetLabel() {
+				labels = append(labels, lp.GetName()+"="+lp.GetValue())
+				named = named || (lp.GetName() == "destination_node" && lp.GetValue() == destination)
+			}
+			if named {
+				out = append(out, f.GetName()+"{"+strings.Join(labels, ",")+"}")
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+/*
+A lost peer is a node whose pod still exists while its agent went silent. The controller keeps it
+in FULL_SYNC with lost=true so that its neighbours keep collecting evidence of what happened to it:
+the agent probes it as before, keeps its series under the same labels, and retires it only once a
+list leaves it out. Driven through the real peer watch, so a filter anywhere on that path shows.
+*/
+func TestLostPeerIsProbedAndKeepsItsSeriesUntilAListLeavesItOut(t *testing.T) {
+	a, reg := newDepartureAgent(t)
+	srv := &peerStreamRegistry{updates: make(chan *pb.PeerUpdate)}
+	client, err := NewGRPCClient(serveRegistry(t, srv), ClientSecurity{})
+	if err != nil {
+		t.Fatalf("NewGRPCClient: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	applied := make(chan struct{}, 1)
+	client.OnPeersUpdate(func(targets []checker.Target) {
+		a.applyControllerPeers(targets)
+		applied <- struct{}{}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go func() { _ = client.WatchPeers(ctx, checker.PeerPorts{HTTP: 8080, UDP: 8081}) }()
+
+	fullSync := func(peers ...*pb.AgentMeta) {
+		t.Helper()
+		select {
+		case srv.updates <- &pb.PeerUpdate{Type: pb.PeerUpdate_FULL_SYNC, Peers: peers}:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the agent's peer watch is not reading")
+		}
+		select {
+		case <-applied:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the peer list was not applied")
+		}
+	}
+	udp := &recordingUDP{}
+	a.scheduler.AddChecker(udp, SchedulerConfig{Interval: time.Minute})
+	round := func() { a.scheduler.runCheckerOnce(context.Background(), udp) }
+	departed := func() bool {
+		a.peerMu.Lock()
+		defer a.peerMu.Unlock()
+		_, ok := a.departed["node-x"]
+		return ok
+	}
+	live := &pb.AgentMeta{Id: "id-b", NodeName: "node-b", PodIp: "10.0.0.2", Zone: "zone-b", HttpPort: 9100, UdpPort: 9101}
+	nodeX := func(lost bool) *pb.AgentMeta {
+		return &pb.AgentMeta{Id: "id-x", NodeName: "node-x", PodIp: "10.0.0.9", Zone: "zone-b",
+			HttpPort: 9100, UdpPort: 9101, Lost: lost}
+	}
+
+	fullSync(live, nodeX(false))
+	round()
+	registered, ok := udp.probed("node-x")
+	if !ok {
+		t.Fatal("node-x was not probed while registered")
+	}
+	before := pairSeries(t, reg, "node-x")
+	if !slices.ContainsFunc(before, func(s string) bool { return strings.HasPrefix(s, "kconmon_ng_udp_packet_loss_ratio{") }) {
+		t.Fatalf("no loss gauge for node-x after a failed probe; series: %v", before)
+	}
+
+	fullSync(live, nodeX(true))
+	round()
+	lost, ok := udp.probed("node-x")
+	if !ok {
+		t.Fatal("node-x was not probed once the controller marked it lost")
+	}
+	if !lost.Lost || registered.Lost {
+		t.Errorf("Lost is %v while registered and %v once lost, want false and true", registered.Lost, lost.Lost)
+	}
+	if lost.Lost = false; lost != registered {
+		t.Errorf("node-x probed as %+v once lost, as %+v while registered", lost, registered)
+	}
+	if after := pairSeries(t, reg, "node-x"); !slices.Equal(after, before) {
+		t.Errorf("node-x's series changed when it became lost:\nbefore %v\nafter  %v", before, after)
+	}
+	if departed() {
+		t.Error("node-x is on the departed list while the controller still sends it")
+	}
+
+	fullSync(live)
+	round()
+	if _, ok := udp.probed("node-x"); ok {
+		t.Error("node-x was probed after a list that leaves it out")
+	}
+	for _, family := range []string{"kconmon_ng_udp_packet_loss_ratio", "kconmon_ng_probe_intended"} {
+		if n := seriesFor(t, reg, family, "node-x"); n != 0 {
+			t.Errorf("%s has %d series for node-x after a list that leaves it out", family, n)
+		}
+	}
+	if !departed() {
+		t.Error("node-x is not on the departed list after a list that leaves it out")
+	}
+}
+
+/*
+The traces worth having are the ones taken while the peer was still registered; once it is lost
+every prober would trace the dead node again each cooldown for as long as it stays lost. A failed
+probe to a lost peer triggers nothing, one to a registered peer a trace as before.
+*/
+func TestFailedProbeOfALostPeerTriggersNoTrace(t *testing.T) {
+	s := NewScheduler(checker.Target{AgentID: "self", NodeName: "self-node"}, nil)
+	rig := attachTestTracer(t, s)
+	s.UpdatePeers([]checker.Target{
+		{AgentID: "id-live", NodeName: "node-live", PodIP: "10.0.0.2"},
+		{AgentID: "id-lost", NodeName: "node-lost", PodIP: "10.0.0.9", Lost: true},
+	})
+	failing := &fakeChecker{name: model.CheckTCP, result: model.CheckResult{Error: "tcp failed"}}
+
+	s.runCheckerOnce(context.Background(), failing)
+	s.runCheckerOnce(context.Background(), failing)
+	rig.finishAll()
+
+	reps := rig.ring.reports()
+	traced := make([]string, 0, len(reps))
+	for i := range reps {
+		traced = append(traced, reps[i].Destination.Name)
+	}
+	if !slices.Equal(traced, []string{"node-live"}) {
+		t.Errorf("traced %v, want only node-live", traced)
 	}
 }

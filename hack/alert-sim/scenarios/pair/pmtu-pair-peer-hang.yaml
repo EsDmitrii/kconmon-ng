@@ -1,0 +1,23 @@
+# n3 -> n4 loses full-size packets for 40 minutes; 15 minutes in, n4 hangs for 10 minutes and resumes.
+name: pmtu-pair-peer-hang
+description: >-
+  Card pmtu H2 (P19 M1, row 51): an unreachable probe writes no counter, so a hung end cannot build a
+  PMTU verdict and the pair record keeps the verdict of a pair with no result for up to 30m. The hole
+  is paged once through the hang; NodeLost takes the hang beside it. Profile source: the source hangs.
+source: card pmtu (cards/pmtu.md) H2
+model: "3.0"
+cluster: {zones: 2, duration: 50m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 40m}
+  - {at: 15m, event: node_hang, node: n4, for: 10m, recover: resume}
+expect:
+  - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [43m, 45m]}
+  - {alert: NodeLost, labels: {node: n4, scope: node, severity: warning}, from: [17m, 20m], to: [24m, 26m]}
+profiles:
+  source:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 40m}
+      - {at: 15m, event: node_hang, node: n3, for: 10m, recover: resume}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [43m, 45m]}
+      - {alert: NodeLost, labels: {node: n3, scope: node, severity: warning}, from: [17m, 20m], to: [24m, 26m]}

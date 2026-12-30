@@ -1,0 +1,29 @@
+name: lv-d3-three-ingress-staggered-end
+description: 'Levels card line D3 (L1): a group event that ends node by node pages the group alert only, to the last node''s
+  End. Copied from ln e0af371 with its pins. One event: ClusterNetworkDown only, through a staggered end. When n5 and n6
+  are back the cluster condition ends, and ClusterNetworkDown keeps firing while n7, which it took, stays in its condition,
+  up to NodeNetworkDown''s for; n7 is back 3m later, so its NodeNetworkDown never pages. With NodesUnreachable off the cluster
+  condition alone holds the nodes for ClusterNetworkDown.'
+source: cards/levels.md section 2, line D3; alerting design 3.0, sections 2.1 and 2.4; P2 review circle 1 (B1)
+model: '3.0'
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+- {at: 0, event: iptables, node: n6, direction: ingress, scope: all, for: 20m}
+- {at: 0, event: iptables, node: n7, direction: ingress, scope: all, for: 23m}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 5m]
+  to: [23m, 25m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [2m, 9m]
+      to: [19m, 27m]
+  nu-off:
+    values: {prometheusRule.nodesUnreachable.enabled: false}
+row: L1

@@ -1,0 +1,22 @@
+# The controller runs degraded (403 on pods) for the first ten minutes of a 20-minute node hang.
+name: controller-degraded-ends-during-hang
+description: >-
+  Presence coming back starts the leader's sync grace, in which a silent agent counts as departed. The
+  leader keeps the node it held silent while degraded listed through that grace, until presence says
+  lost, so its peers never stop probing it: NodeLost pages once and holds for the whole hang, across
+  the switch from its network branch to the controller's.
+source: alerting design 3.0, section 3.1 (owner decision 14.11, final review O-a)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: -5m, event: controller_degraded, reason: forbidden, for: 15m}
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 5m], to: [20m, 23m]}
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 1m], to: [10m, 11m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 7m], to: [20m, 25m]}
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 2m30s], to: [10m, 12m30s]}

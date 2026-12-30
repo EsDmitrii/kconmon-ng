@@ -36,7 +36,7 @@ func main() {
 		out, _ := json.Marshal(map[string]any{"success": res.Success, "error": res.Error, "details": res.Details})
 		fmt.Println(string(out))
 	case "udp":
-		c := checker.NewUDPChecker(300*time.Millisecond, 5, *port)
+		c := checker.NewUDPChecker(300*time.Millisecond, 20*time.Millisecond, 5, *port)
 		res := c.Check(context.Background(), checker.Target{NodeName: "pb", PodIP: *addr, UDPPort: *port})
 		out, _ := json.Marshal(map[string]any{"success": res.Success, "error": res.Error})
 		fmt.Println(string(out))

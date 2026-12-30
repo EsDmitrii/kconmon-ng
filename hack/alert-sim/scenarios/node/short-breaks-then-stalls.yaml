@@ -1,0 +1,26 @@
+# Two 20s breaks and three 30s stalls of one node (F7).
+name: short-breaks-then-stalls
+description: >-
+  Only the stalls are long breaks by the agent's count: NodeNetworkFlapping{n5} rises at the third stall, not at the second break.
+source: alerting design 3.0, section 4.1, entry 42; P9b (card misc B2)
+model: "3.0"
+cluster: {nodes: 7, duration: 1h20m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n5, for: 20s}
+  - {at: 10m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 20m, event: node_hang, node: n5, for: 30s, recover: resume}
+  - {at: 30m, event: node_hang, node: n5, for: 30s, recover: resume}
+  - {at: 40m, event: node_hang, node: n5, for: 30s, recover: resume}
+expect:
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [43m, 55m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 1h20m}
+    timeline:
+    - {at: 0, event: pod_net_down, node: n5, for: 20s}
+    - {at: 10m, event: pod_net_down, node: n5, for: 20s}
+    - {at: 20m, event: node_hang, node: n5, for: 150s, recover: resume}
+    - {at: 30m, event: node_hang, node: n5, for: 150s, recover: resume}
+    - {at: 40m, event: node_hang, node: n5, for: 150s, recover: resume}
+    expect:
+      - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [43m, 55m]}

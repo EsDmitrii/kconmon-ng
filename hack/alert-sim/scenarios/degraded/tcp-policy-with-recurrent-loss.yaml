@@ -1,0 +1,69 @@
+name: tcp-policy-with-recurrent-loss
+description: >-
+  Six minutes of cluster loss overlap a TCP policy and a collector gap.
+  After recovery, one node or the whole cluster starts losing packets again.
+  The second loss must qualify on its own clock.
+source: cards/degraded.md §2 S3, §3 O12 repeat and the armed bridge in §4, P16 and P25
+model: "3.0"
+row: T39
+cluster: {nodes: 7, duration: 48m, scrape: 60s, dedup: 60s}
+timeline:
+  - &tcp1 {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - &tcp2 {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - &tcp3 {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - &tcp4 {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - &tcp5 {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - &tcp6 {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - &tcp7 {at: 0, event: tcp_block, dst: n7, for: 33m}
+  - &gap {at: 10m, event: prometheus_down, for: 5m}
+  - &loss1 {at: 14m30s, event: loss, node: n1, pct: 8, seed: 1, protocols: [icmp, udp, tcp], for: 6m}
+  - &loss2 {<<: *loss1, node: n2, seed: 2}
+  - &loss3 {<<: *loss1, node: n3, seed: 3}
+  - &loss4 {<<: *loss1, node: n4, seed: 4}
+  - &loss5 {<<: *loss1, node: n5, seed: 5}
+  - &loss6 {<<: *loss1, node: n6, seed: 6}
+  - &loss7 {<<: *loss1, node: n7, seed: 7}
+  - {<<: *loss1, at: 27m, for: 21m}
+# docs/reference/alerts.md, ClusterNetworkDegraded (node arm). The seven
+# positive UDP verdicts put Prometheus in pending at 23m. The armed bridge
+# in cards/degraded.md (lines 152–154) covers the evaluation at 25m,
+# exactly two minutes later. The hold clears at 25m30s. A single firing
+# evaluation counts. The earlier sources arm in vmalert has its own bounds.
+expect:
+  - &tcpP {alert: TCPProbesFailingClusterWide, engine: prometheus, labels: {scope: target, severity: warning}, from: 4m30s, to: 35m30s, strict_bounds: true}
+  - &tcpV {<<: *tcpP, engine: vmalert, from: 5m30s, to: 36m}
+  - &clusterP {alert: ClusterNetworkDegraded, engine: prometheus, labels: {scope: cluster, severity: warning}, from: 25m, to: 25m, strict_bounds: true}
+  - &clusterV {<<: *clusterP, engine: vmalert, from: 18m, to: 22m30s}
+  - {alert: NodeNetworkDegraded, labels: {scope: node, node: n1, severity: warning}, from: 38m30s, to: end, strict_bounds: true}
+profiles:
+  repeat:
+    cluster: {duration: 56m}
+    timeline:
+      - *tcp1
+      - *tcp2
+      - *tcp3
+      - *tcp4
+      - *tcp5
+      - *tcp6
+      - *tcp7
+      - *gap
+      - *loss1
+      - *loss2
+      - *loss3
+      - *loss4
+      - *loss5
+      - *loss6
+      - *loss7
+      - {<<: *loss1, at: 31m, for: 25m}
+      - {<<: *loss2, at: 31m, for: 25m}
+      - {<<: *loss3, at: 31m, for: 25m}
+      - {<<: *loss4, at: 31m, for: 25m}
+      - {<<: *loss5, at: 31m, for: 25m}
+      - {<<: *loss6, at: 31m, for: 25m}
+      - {<<: *loss7, at: 31m, for: 25m}
+    expect:
+      - *tcpP
+      - *tcpV
+      - *clusterP
+      - *clusterV
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 43m30s, to: end, strict_bounds: true}

@@ -1,0 +1,73 @@
+# n001 is one of the two nodes of zone z2; its paths carry 1400 while the fleet probes at 1450, 30 minutes.
+name: pmtu-node-small-zone
+description: >-
+  The size arm of NodePathMTUBlackHole where the node alone makes zoneShare of a zone pair's pairs (Fable
+  review of the PMTU block, B1): one of the two nodes of a zone (7 nodes, 3 zones, interleave), its paths
+  reduced (S1) or its own probe size smaller (S2, own-size), and a node of a single-zone cluster of 3 or 4
+  reduced both ways (n4-both, n3-both). A zone pair is a site's, a link's or a zone's configuration only when
+  two sources or more have most of their pairs in it below, so each of these pages its node. Controls: a
+  three-node zone, the outbound side only at N=4, a two-zone N=6 (page); both nodes of the two-node zone, and
+  two one-node sites probing 1400 (silent).
+source: Fable review of the PMTU block (task-review-pmtu.md B1, review-pmtu-B1-scenario.yaml); card pmtu S1, S2
+model: "3.0"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, duration: 50m}
+timeline:
+  - {at: 0, event: pmtu_reduced, node: n001, mtu: 1400, for: 30m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n001, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m]}
+profiles:
+  "60s":
+    cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, scrape: 60s, dedup: 60s, duration: 50m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n001, scope: node, severity: warning}, from: [8m, 12m], to: [30m30s, 37m]}
+  own-size:
+    timeline:
+      - {at: 0, event: node_mtu, node: n001, mtu: 1400, for: 30m}
+  three-node-zone:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n000, mtu: 1400, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n000, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m]}
+  n4-both:
+    cluster: {nodes: [n1, n2, n3, n4], zones: 1, duration: 50m}
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n4, mtu: 1400, for: 30m, both_directions: true}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n4, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m]}
+  n4-both-60s:
+    cluster: {nodes: [n1, n2, n3, n4], zones: 1, scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n4, mtu: 1400, for: 30m, both_directions: true}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n4, scope: node, severity: warning}, from: [8m, 12m], to: [30m30s, 37m]}
+  n4-out:
+    cluster: {nodes: [n1, n2, n3, n4], zones: 1, duration: 50m}
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n4, mtu: 1400, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n4, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m]}
+  n6-both:
+    cluster: {nodes: [n1, n2, n3, n4, n5, n6], zones: 2, duration: 50m}
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 30m, both_directions: true}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m]}
+  n3-both:
+    cluster: {nodes: [n1, n2, n3], zones: 1, duration: 50m}
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n3, mtu: 1400, for: 30m, both_directions: true}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n3, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m]}
+  two-node-zone-both-nodes:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n001, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n004, mtu: 1400, for: 30m}
+    expect_silent: true
+  two-small-sites:
+    cluster: {nodes: [n000, n001, n002, n003, n004], zones: {z1: [n000, n001, n002], z2: [n003], z3: [n004]}, duration: 50m}
+    timeline:
+      - {at: 0, event: node_mtu, node: n003, mtu: 1400, for: 30m}
+      - {at: 0, event: node_mtu, node: n004, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n003, mtu: 1400, for: 30m, both_directions: true}
+      - {at: 0, event: pmtu_reduced, node: n004, mtu: 1400, for: 30m, both_directions: true}
+    expect_silent: true

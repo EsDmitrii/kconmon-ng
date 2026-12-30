@@ -1,0 +1,27 @@
+name: rv-t44a1-hyst-am-onset
+description: >-
+  The first three missing agents page individually. When the fourth
+  qualifies, one fleet page replaces all three until recovery.
+source: T4.4a1 review, section 3.5, Agents go missing one at a time
+model: "3.0"
+row: R-t44a1
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_pending, node: n3, for: 25m}
+  - {at: 2m, event: agent_pending, node: n4, for: 23m}
+  - {at: 4m, event: agent_pending, node: n5, for: 21m}
+  - {at: 6m, event: agent_pending, node: n6, for: 19m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: 9m30s, to: 14m}
+  - {alert: KconmonAgentsMissing, labels: {node: n4, scope: agent, severity: warning}, from: 11m30s, to: 14m}
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: 13m30s, to: 14m}
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: 15m30s, to: 26m30s}
+profiles:
+  simultaneous:
+    timeline:
+      - {at: 6m, event: agent_pending, node: n3, for: 19m}
+      - {at: 6m, event: agent_pending, node: n4, for: 19m}
+      - {at: 6m, event: agent_pending, node: n5, for: 19m}
+      - {at: 6m, event: agent_pending, node: n6, for: 19m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: 15m30s, to: 26m30s}

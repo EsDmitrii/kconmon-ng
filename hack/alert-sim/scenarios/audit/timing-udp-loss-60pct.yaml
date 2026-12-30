@@ -1,0 +1,10 @@
+# UDP packet loss 60% n3->n6 for 60m.
+name: timing-udp-loss-60pct
+description: >-
+  Audit of 2.5.2 (audit-timing.md): missed: the gauge rule needs ~80% loss. 3.0 target: UDPLossHigh held.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: loss, src: n3, dst: n6, pct: 60, protocols: [udp], for: 60m}
+expect_silent: true

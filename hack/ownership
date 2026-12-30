@@ -1,0 +1,150 @@
+# File ownership for hack/gate.sh (process-redesign.md 2.9): one lane owns one family's files at a time.
+#
+#   family NAME PATH...   the files of a family; a PATH ending in / is everything under it
+#   task ID FAMILY...     the families a task may touch (a task not listed reads `family:` from its battery)
+#   any PATH...           what every task may touch: {task} expands to the task id
+#   pin PATH...           expectations outside a task's family that it may move when the page or the rendered
+#                         text they pin moved; the gate passes them and lists each one for the reviewer
+#
+# Paths are relative to the repository root. Each rule file of the split (W0.5, charts/kconmon-ng/templates/
+# _rules_<family>.tpl) belongs to one family and no other: the chart family lists the other templates by path.
+# The presence golden is the controller's and the simulator's contract: a presence change regenerates
+# both parts (TestPresenceGolden -update-golden, presence_golden.py) in its own diff. The 2.5.2 values are
+# frozen; a chart change that moves the --reuse-values render updates reuse-2.5.2.expected.
+
+family core       charts/kconmon-ng/templates/_rules_core.tpl
+family node       charts/kconmon-ng/templates/_rules_node.tpl hack/alert-sim/scenarios/node/
+family degraded   charts/kconmon-ng/templates/_rules_degraded.tpl hack/alert-sim/scenarios/degraded/
+family group_nu   charts/kconmon-ng/templates/_rules_group_nu.tpl hack/alert-sim/scenarios/group/
+family group_cluster charts/kconmon-ng/templates/_rules_group_cluster.tpl hack/alert-sim/scenarios/group/
+family levels     charts/kconmon-ng/templates/_rules_levels.tpl hack/alert-sim/scenarios/group/ hack/alert-sim/scenarios/node/
+family pair       charts/kconmon-ng/templates/_rules_pair.tpl hack/alert-sim/scenarios/pair/ hack/alert-sim/scenarios/verdicts/
+family pmtu       charts/kconmon-ng/templates/_rules_pmtu.tpl hack/alert-sim/scenarios/pair/
+family agent      charts/kconmon-ng/templates/_rules_agent.tpl hack/alert-sim/scenarios/agent/
+family target     charts/kconmon-ng/templates/_rules_target.tpl hack/alert-sim/scenarios/target/
+family self       charts/kconmon-ng/templates/_rules_self.tpl hack/alert-sim/scenarios/self/
+family harness    hack/alert-sim/ hack/rules-test/ hack/render-matrix/ hack/rules-perf/ hack/gate.sh hack/gate.py hack/ownership hack/README.md hack/alert-sim/baseline/values-2.5.2.yaml
+family controller internal/ cmd/ api/ go.mod go.sum Makefile hack/alert-sim/sim.py hack/alert-sim/testdata/ hack/alert-sim/presence_golden.py hack/alert-sim/testdata/presence-golden.json internal/controller/presence_golden_test.go
+family chart      charts/kconmon-ng/values.yaml charts/kconmon-ng/values.schema.json charts/kconmon-ng/templates/_helpers.tpl charts/kconmon-ng/templates/_migrations.tpl charts/kconmon-ng/templates/agent/ charts/kconmon-ng/templates/console/ charts/kconmon-ng/templates/controller/ charts/kconmon-ng/templates/observability/ charts/kconmon-ng/templates/shared/ charts/kconmon-ng/templates/tests/ charts/kconmon-ng/README.md hack/chart-render-check.py hack/rules-test/reuse-2.5.2.expected
+family console    charts/kconmon-ng/templates/_rules_console.tpl web/ internal/console/
+family e2e        charts/kconmon-ng/ci/ e2e/ .github/workflows/e2e.yaml hack/networkpolicy-check.py hack/values-local.yaml
+family docs       docs/ README.md CONTRIBUTING.md RELEASE_NOTES.md charts/kconmon-ng/README.md charts/kconmon-ng/templates/NOTES.txt
+
+# Every task: its battery and the state budget lines its card states.
+any hack/alert-sim/battery/{task}.yaml hack/alert-sim/battery/{task}/ hack/rules-test/state-budget.yaml
+
+# Pins (process-redesign.md 2.5 step 2, 2.9): the catalogue, history and audit scenarios and the other
+# families' scenarios, the render pins and the rule unit tests. Without this a rule task whose change moves a
+# pinned window or a pinned substring fails step 3 with the old pin and step 2 with the new one.
+pin hack/alert-sim/scenarios/ hack/chart-render-check.py hack/rules-test/tests*.yaml
+
+# Wave 0 (process-redesign.md 3.2).
+task W0.5 core node degraded group_nu group_cluster levels pair pmtu agent target self console harness controller
+task W0.6 harness
+task W0.7 harness
+task W0.8 harness
+task W0.9 harness controller
+task W0.10 harness
+task W0-core harness
+
+# Wave 2 (process-redesign.md 3.4): the families each card touches. A card's lane gates as the card's
+# name or as the task id its battery is named after. harness + controller where the card adds a sim event
+# or knob (sim.py, testdata) or a lint fixture or render-and-test step (hack/rules-test/).
+task P25 target agent pair harness controller
+task P24 target agent pair harness controller
+task P32 target agent pair harness controller
+task levels levels node group_nu group_cluster core
+task node-terms node pair agent harness controller target degraded e2e core group_nu
+task F1b node pair
+task 46 agent
+task group-nu group_nu levels core harness
+task P10 group_nu levels core
+task group-cluster group_cluster levels harness controller
+task P13 group_cluster harness
+task degraded degraded pair chart
+task P16 degraded pair chart
+task P17 degraded pair chart
+task P30 degraded pair chart
+task P18 degraded pair chart
+task pmtu pmtu chart harness controller
+task P19 pmtu chart harness controller
+task P19b pmtu harness
+task P20 pmtu chart harness controller
+task target target agent pair harness controller
+task agent-self self agent harness chart
+task misc node levels pair group_cluster group_nu harness controller
+task pair-identity pair pmtu harness
+task UT1 controller
+task UT2 controller chart
+task UT3 controller console
+task UT4 chart harness docs e2e
+task UT2b controller chart
+task UT5 harness controller
+task UT7 controller console
+task UT6a core node pair agent target degraded self harness chart
+task UT6b core node pair agent target degraded self harness chart console
+task UT7b controller console
+task UT8 e2e docs harness controller chart
+task P17c degraded pair chart
+task P21a pair pmtu harness
+task P21b pair pmtu harness
+task P16d degraded pair chart
+task P32b target agent pair harness controller
+task AS2 self agent harness chart
+task PM3 pmtu pair node harness chart
+task P21 pair pmtu harness
+task DG5 degraded pair node harness chart
+task CX1 console
+task DOC1 docs chart console
+task S1 e2e
+task PO2 pair node harness chart
+task SF4 agent harness
+task CR controller console e2e harness
+task AG3 agent degraded harness
+task P18X degraded agent harness
+task DGR2 degraded harness
+task ASR2 agent self degraded harness
+task AGX agent self harness
+task ZPM pmtu pair harness
+task PRS pair harness
+task DOC3 docs chart harness
+task S6 harness
+task S5 e2e harness
+task SP6 chart controller harness docs e2e
+task PMR2 pmtu node harness
+task F-SP6a core harness
+task DOC4 docs chart harness
+task STP e2e harness
+task PMR2 pmtu node harness
+task TGR2 target harness
+task DNSR target harness
+task OPT1a degraded harness
+task REPAIR degraded harness
+task FLOOR degraded harness
+task TOOLS harness
+task FIX-FULL harness node group_nu group_cluster self degraded target
+task P15S harness group_cluster controller
+task AGT agent harness
+task AGT2 agent pair harness
+task MINOR levels harness
+task PMT pmtu pair harness
+task OPT1e target harness
+task STH e2e harness
+task PMT2 pmtu harness
+task OPT1d degraded harness
+task STH2 e2e harness
+task STV degraded harness
+task SF1 node harness
+task SF2 node harness
+task GNM group_nu levels group_cluster harness
+task REG1 degraded harness
+task P9b node harness
+task D2 core degraded harness
+task REG2 degraded harness
+task P7 node levels pair group_nu agent degraded target harness
+task REG3 node harness
+task D2F core harness
+task SPLIT core chart harness agent e2e
+task P14 group_cluster levels group_nu pair harness
+task FIN1 group_nu target pmtu degraded harness
+task STT degraded e2e harness

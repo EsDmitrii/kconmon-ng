@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Pager, usePager } from "@/components/ui/pager";
 import { DateTimePicker } from "@/components/ui/datetime-picker";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
@@ -51,6 +52,7 @@ import type {
   TokenCreateResponse,
   Webhook,
   WebhookEvent,
+  WebhookFormat,
   WebhookRequest,
 } from "@/lib/types";
 import { CHECKBOX_CLASS, cn } from "@/lib/utils";
@@ -130,15 +132,31 @@ const WEBHOOK_EVENTS: WebhookEvent[] = [
  */
 export const TEST_REFETCH_DELAY_MS = 400;
 
+/** WEBHOOK_FORMATS is the closed format set in the order the selector lists it; generic first,
+ *  because it is the default and what every endpoint from before 3.0.0 is. */
+const WEBHOOK_FORMATS: readonly WebhookFormat[] = ["generic", "slack", "telegram", "alertmanager"];
+
+/** WEBHOOK_CHAT_ID_RE is store.webhookChatIDRE, mirrored: a numeric chat id or a public @username. */
+const WEBHOOK_CHAT_ID_RE = /^(-?[0-9]{1,20}|@[A-Za-z0-9_]{4,32})$/;
+
 /** WebhookDraft is the form's state. `secret` is a plain string here and a
  *  three-state value on the wire — webhookRequestFrom is the one place that
- *  translation happens. */
+ *  translation happens. `chatId` survives a format switch in the draft so a
+ *  slip of the selector does not lose it, and only telegram sends it. */
 export interface WebhookDraft {
   name: string;
   url: string;
   events: WebhookEvent[];
   enabled: boolean;
+  format: WebhookFormat;
+  chatId: string;
   secret: string;
+}
+
+/** isRedactedWebhookURL reports the host-only form the API shows for an
+ *  endpoint's URL; sent back unchanged, it keeps the stored URL. */
+export function isRedactedWebhookURL(url: string): boolean {
+  return url.endsWith("/…");
 }
 
 /** webhookRequestFrom turns the draft into the body that goes on the wire. */
@@ -148,23 +166,29 @@ export function webhookRequestFrom(draft: WebhookDraft): WebhookRequest {
     url: draft.url,
     events: draft.events,
     enabled: draft.enabled,
+    format: draft.format,
   };
+  if (draft.format === "telegram") req.chatId = draft.chatId.trim();
   if (draft.secret !== "") req.secret = draft.secret;
   return req;
 }
 
 /* 422 → form field The same treatment pages/targets.tsx's three forms already have. */
 
-export type WebhookField = "name" | "url" | "secret" | "events";
+export type WebhookField = "name" | "url" | "secret" | "events" | "format" | "chatId";
 
 /** Most specific first, and "event" (singular) rather than "events" so the
  *  indexed form store writes for a bad member — "events[0]: ..." — lands here
  *  too. `url` before `name` because a duplicate-name 422 says "webhook names
- *  are unique" and carries no url, while a bad url message carries no name. */
+ *  are unique" and carries no url, while a bad url message carries no name.
+ *  `chatid` before `url` and `format`: a chat id refusal names the telegram
+ *  format and "@username", and a telegram url refusal names the format too. */
 export const WEBHOOK_FIELD_PHRASES: readonly (readonly [WebhookField, string])[] = [
   ["secret", "secret"],
+  ["chatId", "chatid"],
   ["events", "event"],
   ["url", "url"],
+  ["format", "format"],
   ["name", "name"],
 ];
 
@@ -225,6 +249,12 @@ export function webhookDraftErrors(
   // Only on CREATE: editing with an empty box keeps the stored secret.
   if (!editing && draft.secret === "") errors.secret = t("webhooks.form.secretRequired");
 
+  if (draft.format === "telegram") {
+    const chatId = draft.chatId.trim();
+    if (chatId === "") errors.chatId = t("webhooks.form.chatIdRequired");
+    else if (!WEBHOOK_CHAT_ID_RE.test(chatId)) errors.chatId = t("webhooks.form.chatIdFormat");
+  }
+
   return errors;
 }
 
@@ -234,11 +264,18 @@ function WebhookForm({ initial, onDone }: { initial?: Webhook; onDone: () => voi
   /* guard carries the DISABLED flag AND the reason for it — lib/timemachine's useWriteGuard. */
   const guard = useWriteGuard();
   const secretId = useId();
+  const formatId = useId();
+  const urlId = useId();
+  // A row from a console older than 3.0.0 carries no format: it is generic.
+  const initialFormat: WebhookFormat = initial?.format ?? "generic";
+  const initialChatId = initial?.chatId ?? "";
   const [draft, setDraft] = useState<WebhookDraft>({
     name: initial?.name ?? "",
     url: initial?.url ?? "",
     events: initial?.events ?? [],
     enabled: initial?.enabled ?? true,
+    format: initialFormat,
+    chatId: initialChatId,
     secret: "",
   });
   /* The in-flight guard, not just a disabled look:
@@ -254,6 +291,8 @@ function WebhookForm({ initial, onDone }: { initial?: Webhook; onDone: () => voi
       url: initial?.url ?? "",
       events: initial?.events ?? [],
       enabled: initial?.enabled ?? true,
+      format: initialFormat,
+      chatId: initialChatId,
       secret: "",
     }),
   );
@@ -272,6 +311,7 @@ function WebhookForm({ initial, onDone }: { initial?: Webhook; onDone: () => voi
   const fieldErrorId = (field: WebhookField) => `${errorId}-${field}`;
   /** describedBy points a field's assistive description at its OWN message. */
   const describedBy = (field: WebhookField) => (invalid(field) ? fieldErrorId(field) : undefined);
+  const urlKept = initial !== undefined && draft.url === initial.url && isRedactedWebhookURL(initial.url);
 
   /** FieldError renders one field's message right under it. */
   function FieldError({ field }: { field: WebhookField }) {
@@ -362,13 +402,65 @@ function WebhookForm({ initial, onDone }: { initial?: Webhook; onDone: () => voi
                 value={draft.url}
                 placeholder="https://hooks.example.test/incidents"
                 aria-invalid={invalid("url") || undefined}
-                aria-describedby={describedBy("url")}
+                aria-describedby={describedBy("url") ?? (urlKept ? `${urlId}-help` : undefined)}
                 onChange={(e) => edit("url", { url: e.target.value })}
                 className="w-full"
               />
             </label>
             <FieldError field="url" />
+            {/* URLs come back host-only: the path or query can be the credential. */}
+            {urlKept && !invalid("url") ? (
+              <span id={`${urlId}-help`} className="text-xs leading-relaxed text-muted-foreground">
+                {t("webhooks.form.urlKeep")}
+              </span>
+            ) : null}
           </div>
+        </div>
+
+        {/* The format decides the body, so the chat id box exists only for the one format that reads
+            it. The hint under the select changes with the choice: it is the setup in one line. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1 text-[13px]">
+            <label htmlFor={formatId} className="text-muted-foreground">
+              {t("webhooks.form.format")}
+            </label>
+            <Select
+              id={formatId}
+              value={draft.format}
+              aria-invalid={invalid("format") || undefined}
+              aria-describedby={invalid("format") ? fieldErrorId("format") : `${formatId}-help`}
+              onChange={(e) => edit("format", { format: e.target.value as WebhookFormat })}
+              className="w-full"
+            >
+              {WEBHOOK_FORMATS.map((format) => (
+                <option key={format} value={format}>
+                  {t(`webhooks.form.format.${format}`)}
+                </option>
+              ))}
+            </Select>
+            <FieldError field="format" />
+            {invalid("format") ? null : (
+              <span id={`${formatId}-help`} className="text-xs leading-relaxed text-muted-foreground">
+                {t(`webhooks.form.formatHint.${draft.format}`)}
+              </span>
+            )}
+          </div>
+          {draft.format === "telegram" ? (
+            <div className="flex min-w-0 flex-col gap-1 text-[13px]">
+              <label className="flex flex-col gap-1">
+                <span className="text-muted-foreground">{t("webhooks.form.chatId")}</span>
+                <Input
+                  value={draft.chatId}
+                  placeholder="-1001234567890"
+                  aria-invalid={invalid("chatId") || undefined}
+                  aria-describedby={describedBy("chatId")}
+                  onChange={(e) => edit("chatId", { chatId: e.target.value })}
+                  className="w-full"
+                />
+              </label>
+              <FieldError field="chatId" />
+            </div>
+          ) : null}
         </div>
 
         {/* The event list has no single input to mark, so the GROUP carries it:
@@ -578,8 +670,13 @@ function WebhookRow({ hook, onEdit }: { hook: Webhook; onEdit: () => void }) {
             </span>
           ) : null}
         </div>
-        {/* The subscriptions: machine values, so the chips wear the data face. */}
+        {/* The format and the subscriptions: machine values, so the chips wear the data face. The
+            format chip is outlined apart from the events; a row from an older console has none, and
+            that row is generic. */}
         <div className="flex flex-wrap gap-2">
+          <Badge data-testid="webhook-format" className="mono-data border border-border bg-transparent">
+            {hook.format ?? "generic"}
+          </Badge>
           {hook.events.map((event) => (
             <Badge key={event} variant="neutral" className="mono-data">
               {event}

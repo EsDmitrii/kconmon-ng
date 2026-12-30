@@ -1,0 +1,38 @@
+# The planned controller events of spec 2.2 one after another, with every self alert at its floor.
+name: controller-planned
+description: >-
+  Spec 2.2: a leader crash with failover, a controller rollout, a Prometheus restart of 5 minutes and
+  a 5-minute scrape gap of every target page nothing, with KconmonControllerDown and
+  KconmonControllerNotScraped at their for floor (5m), KconmonControllerDegraded at for 0s and
+  KconmonExternalAgentDown at its floor (1m). The new leader reports within the lease and an informer
+  sync, far under factBridge; a gap leaves both controller conditions true for at most gapBridge -
+  factBridge, an evaluation under the floor.
+source: alerting design 3.0, section 2.2
+model: "3.0"
+cluster: {nodes: 4, external_agents: [ext1], duration: 45m}
+values:
+  prometheusRule.kconmonControllerDegraded.for: 0s
+  prometheusRule.externalAgentDown.for: 1m
+timeline:
+  - {at: 0, event: controller_crash, replica: leader, restart_after: 30s}
+  - {at: 5m, event: controller_rollout}
+  - {at: 10m, event: prometheus_down, for: 5m}
+  - {at: 22m, event: scrape_gap, targets: all, for: 5m}
+  - {at: 34m, event: scrape_gap, targets: controller, for: 5m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}
+  "shifted":
+    timeline:
+      - {at: 15s, event: controller_crash, replica: leader, restart_after: 30s}
+      - {at: 5m15s, event: controller_rollout}
+      - {at: 10m15s, event: prometheus_down, for: 5m}
+      - {at: 22m15s, event: scrape_gap, targets: all, for: 5m}
+      - {at: 34m15s, event: scrape_gap, targets: controller, for: 5m}
+  # Gaps of gapBridge (5m + 2 x 15s) at the floor: still silent. Without the refusal, for 4m pages
+  # KconmonControllerDown on the Prometheus restart in both engines.
+  "gap-bridge":
+    timeline:
+      - {at: 0, event: prometheus_down, for: 5m30s}
+      - {at: 12m, event: scrape_gap, targets: controller, for: 5m30s}
+      - {at: 24m, event: scrape_gap, targets: all, for: 5m30s}

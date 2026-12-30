@@ -1,0 +1,42 @@
+# Four of thirteen nodes in three zones lose every inbound probe; one of them recovers at 10m, the other
+# three at 13m (20m at 60s); zone-a and zone-b split for 45 seconds at 11m (2m30s at 13m at 60s), while
+# ClusterNetworkDown holds on its hold bar.
+name: cluster-down-zone-blip-hold
+description: >-
+  After n12 recovers, three nodes stay past the cut: under the cluster floor (four of thirteen), at the
+  hold bar (one fewer), so ClusterNetworkDown holds on its latch. A short zone split then must not end
+  it before the outage does: ClusterNetworkDown pages once and resolves within spec 2.4's 2 minutes of
+  the last recovery (up to 4 at 60s), not on the blip. The blip lands where the strict cluster record is 0,
+  the hold bar 1 and the zone record 1 (15s: 12m-12m30s; 60s: a split long enough for a zone record,
+  2m30s at 13m, as a 60s one raises no pair verdict over the 4m fast window). At 15s the zone-now term
+  does not render and the profile guards suppCross against a 45-second blip. Pending at 60s (triage
+  row 13, P12), both engines: the zone gate silences ClusterNetworkDown in its hold phase. Prometheus
+  ends it at 15m and pages it again 20m30s-21m after the outage (a second critical page for one
+  outage); vmalert ends it at 17m, three minutes before the outage. Two terms do it: the zone-now term
+  (the strict record not held over the last for, false again in the hold phase) and suppCross's
+  group.supp, whose held read of the zone record (T4.12 O4) silences a firing ClusterNetworkDown too;
+  with the zone-now term alone kept out of the hold phase it still ends at 16m30s (Prometheus) and 18m
+  (vmalert). The zone gate as a whole applies only before ClusterNetworkDown's latch arms.
+source: alerting design 3.0, sections 2.1, 2.4 and 3.5; triage row 13 (T4.12 review Minor 3)
+model: "3.0"
+cluster: {nodes: 13, zones: {zone-a: [n01, n02, n03, n04], zone-b: [n05, n06, n07, n08], zone-c: [n09, n10, n11, n12], zone-d: [n13]}, controller: {nodes: [n13]}, prometheus: n13, coredns: [n13], duration: 25m}
+timeline:
+  - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 13m}
+  - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 13m}
+  - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 13m}
+  - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 10m}
+  - {at: 11m, event: zone_partition, zones: [zone-a, zone-b], for: 45s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [13m, 15m]}
+profiles:
+  "60s":
+    row: [T13]
+    cluster: {scrape: 60s, dedup: 60s, duration: 28m}
+    timeline:
+      - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 10m}
+      - {at: 13m, event: zone_partition, zones: [zone-a, zone-b], for: 2m30s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

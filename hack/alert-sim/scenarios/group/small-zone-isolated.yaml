@@ -1,0 +1,28 @@
+# Zone-c, two of ten nodes, is cut from the rest of the cluster and from the API server for 15 minutes.
+name: small-zone-isolated
+description: >-
+  A zone cut off whole is a ZonePartition: zone-a and zone-b cannot reach zone-c, and zone-c is not
+  scraped, so the other way is not measured. Its two nodes go NotReady and lost, which NodesUnreachable
+  counts from the controller well before the pair verdicts show the split; the cluster condition never
+  holds (two nodes are under the floor, and the pairs into them are a fifth of the pairs). The two are all
+  of zone-c, so ZonePartition is plausible from the node conditions alone, and NodesUnreachable waits its
+  for plus the pair pipeline, by which time ZonePartition's record has held for D: one page, ZonePartition.
+source: alerting design 3.0, sections 2.1 and 3.5; fix round 2 coordinator follow-up (the instant term under ZonePartition)
+model: "3.0"
+cluster: {nodes: 10, zones: {zone-a: [n01, n02, n03, n04], zone-b: [n05, n06, n07, n08], zone-c: [n09, n10]}, controller: {nodes: [n01]}, prometheus: n01, coredns: [n01, n05], duration: 25m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n09, n10], for: 15m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 5m], to: [15m, 18m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 8m], to: [15m, 19m]}
+  # The controller's lost state 15 s sooner: the two nodes' count leads the zone picture by a resolution more.
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 8m], to: [15m, 19m]}

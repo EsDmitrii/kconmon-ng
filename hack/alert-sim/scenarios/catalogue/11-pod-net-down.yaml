@@ -1,0 +1,18 @@
+# The node's pod network dies while kubelet stays up (node Ready), default pod-network agents.
+name: 11-pod-net-down
+description: >-
+  Spec 4.1 #11. Branch (b) of NodeNetworkDown: the agent is lost, the node is Ready the whole
+  window, the agent pod runs with a podIP and its peers cannot reach it; for 5m, so it fires
+  5-7 minutes in and clears within 2 minutes of recovery.
+source: alerting design 3.0, section 4.1, entry 11
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: pod_net_down, node: n5, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

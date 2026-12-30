@@ -1,0 +1,12 @@
+---
+# victoria-metrics-operator chart values for the rules stand. The chart ships ServiceMonitors and a
+# PrometheusRule only, so the stand depends on the converter that turns them into VMServiceScrapes and
+# a VMRule.
+operator:
+  disable_prometheus_converter: false
+nodeSelector:
+  node-role.kubernetes.io/control-plane: ""
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule

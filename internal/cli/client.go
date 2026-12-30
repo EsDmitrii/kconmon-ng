@@ -124,6 +124,8 @@ type DiagnosticsRequest struct {
 	Destination string `json:"destination"`
 	Type        string `json:"type"`
 	Plane       string `json:"plane,omitempty"`
+	// Cycles is how many cycles an mtr runs; 0 is the agent's default (10).
+	Cycles int `json:"cycles,omitempty"`
 }
 
 // Diagnostics runs a one-shot check, passing timeout to the controller as ?timeout= (it caps it at
@@ -181,8 +183,9 @@ func (c *Client) doRequest(ctx context.Context, hc *http.Client, method, path st
 	}
 
 	// The request host is always 127.0.0.1:<port> from our own port-forward
-	// (see portforward.go); user-supplied node names travel in the JSON body,
-	// never in the URL, so there is no server-side request forgery surface.
+	// (see portforward.go); user-supplied node names travel in the JSON body or
+	// as escaped query values, never in the host or path, so there is no
+	// server-side request forgery surface.
 	resp, err := hc.Do(req) //nolint:gosec // G704: base URL is our own localhost port-forward, not user input
 	if err != nil {
 		return nil, err

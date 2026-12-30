@@ -1,0 +1,63 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeLost ends at 21m30s, want 22m30s..23m30s
+# [node=n4]; NodeNetworkDown ends at 12m, want 30m30s..32m [node=n5]; NodesUnreachable unexpected [-]
+# 22m..23m; base vmalert: NodeNetworkDown 2 episodes, want 1 [node=n5] 6m30s..13m 29m..29m;
+# NodesUnreachable unexpected [-] 23m..23m30s
+name: rv-p6-band-beside-hang-n4
+description: 'Probe for the fix round: does n4''s hang beside n5''s band page NodesUnreachable?'
+source: 'harvested from persist/probes/p6-review/c2/tree/hack/alert-sim/scenarios/zp6c2/band-beside-hang-n4.yaml
+  (was: P6 fix round 1 probe)'
+model: '3.0'
+cluster:
+  nodes: 8
+  controller:
+    nodes:
+    - n7
+    - n8
+  prometheus: n8
+  coredns:
+  - n7
+  - n8
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n6
+  for: 7m
+- at: 15m
+  event: node_hang
+  node: n4
+  for: 8m
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 6m30s
+  to:
+  - 30m30s
+  - 32m
+- alert: NodeLost
+  labels:
+    node: n4
+    scope: node
+    severity: warning
+  from:
+  - 18m
+  - 19m
+  to:
+  - 22m30s
+  - 23m30s
+row: P6

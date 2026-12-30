@@ -1,0 +1,22 @@
+# Prometheus scrapes no agent for 20 minutes; the controller is scraped and every agent registered.
+name: 08-fleet-scrape-gap-20m
+description: >-
+  Spec 4.1 #8: the whole fleet unscraped for 20m is one KconmonAgentNotReporting for the cluster, the
+  seven agents in its summary, and nothing else: the pair verdicts hold their last value through
+  missing data, and the agents are registered, so no node is lost.
+source: alerting design 3.0, section 4.1, entry 8
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: agents, for: 20m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [11m, 12m], to: [20m, 20m30s], annotations: {summary: "7 agents not scraped 10m", nodes: "n1, n2, n3, n4, n5, n6, n7"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [10m, 13m], to: [20m, 22m], annotations: {summary: "7 agents not scraped 10m", nodes: "n1, n2, n3, n4, n5, n6, n7"}}
+  "for0":
+    values: {prometheusRule.kconmonAgentNotReporting.for: 0s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [10m, 11m], to: [20m, 20m30s], annotations: {summary: "7 agents not scraped 10m", nodes: "n1, n2, n3, n4, n5, n6, n7"}}

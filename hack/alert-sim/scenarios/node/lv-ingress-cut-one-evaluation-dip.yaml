@@ -1,0 +1,37 @@
+name: lv-ingress-cut-one-evaluation-dip
+description: 'Levels card line P2 M9 (section 8) (L1): an ingress cut that lifts for one evaluation (one resolution at 60s)
+  at 8m: one NodeNetworkDown{n5} to the End, no second episode.'
+source: cards/levels.md section 2, line P2 M9 (section 8)
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 8m}
+- {at: 8m30s, event: iptables, node: n5, direction: ingress, scope: all, for: 11m30s}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 7m]
+  to: [20m, 21m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 8m}
+    - {at: 9m, event: iptables, node: n5, direction: ingress, scope: all, for: 11m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [7m, 10m30s]
+      to: [20m, 24m]
+  # The cut lifts for 2m inside NodeNetworkDown's `for`: the condition breaks, so the `for` starts again with
+  # the second cut, as it did on the rule. The zeros of kconmon:node_network_down:bool carry the break.
+  relapse:
+    timeline:
+    - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 3m}
+    - {at: 5m, event: iptables, node: n5, direction: ingress, scope: all, for: 15m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [10m, 12m]
+      to: [20m, 21m30s]

@@ -1,0 +1,19 @@
+# n3 and n6 lose 75% of their TCP and ICMP packets for 15 minutes.
+name: pair-down-hover
+description: >-
+  Hysteresis of PairNetworkDown: a TCP probe fails only on two lost packets, so its failure share
+  hovers near the verdict's 50% while pings are mostly lost; the fast verdict comes and goes, the slow
+  one holds the alert once it has lasted for. One page per direction, not one per dip; at the end the
+  slow share can dip first, so it may resolve up to a minute before the loss stops.
+source: alerting design 3.0, section 2.4 and 3.4 (hysteresis)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, pct: 75, pair: [n3, n6], protocols: [tcp, icmp], for: 15m, seed: 2}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 9m], to: [14m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [4m, 10m], to: [16m, 22m]}

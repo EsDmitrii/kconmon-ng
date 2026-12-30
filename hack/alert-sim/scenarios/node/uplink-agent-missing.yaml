@@ -1,0 +1,18 @@
+# n2's agent crashloops for 20 minutes (@pending: its new pod stays Pending) with uplink data elsewhere.
+name: uplink-agent-missing
+description: >-
+  uplink-trace card A13: an agent that is missing writes no uplink data; KconmonAgentsMissing{n2} only
+  (windows from gen.py observe on integ 5181e49). A guard now.
+source: uplink-trace card A.3 (A13)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: agent_crashloop, node: n2, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n2}, from: [10m, 11m], to: [28m30s, 29m30s]}
+profiles:
+  pending:
+    timeline:
+      - {at: 0, event: agent_pending, node: n2, for: 20m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n2}, from: [9m, 10m], to: [21m, 22m]}

@@ -1,0 +1,90 @@
+# SPLIT: target/tcp-policy-lifted-slowly.yaml with kconmon-records in group order VAR (Prometheus, then vmalert where it differs).
+name: split-VAR-tcp-policy-lifted-slowly
+description: 'SPLIT: target/tcp-policy-lifted-slowly.yaml with kconmon-records evaluated after kconmon-alerts (verdicts, alerts,
+  records): the alerts read the records an evaluation late and the verdicts at once, in both engines (Prometheus eval_phase,
+  vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead, which holds
+  a sample in any group order (spec 3.4). 30s takes the span of the source''s 15s and 60s windows (D2).'
+source: SPLIT, hack/alert-sim/scenarios/target/alerts-first-tcp-policy-lifted-slowly.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+  eval_phase:
+    kconmon-verdicts: 8s
+    kconmon-alerts: 21s
+    kconmon-records: 25s
+  vmalert_phase:
+    kconmon-verdicts: 1s
+    kconmon-alerts: 2s
+    kconmon-records: 3s
+timeline:
+- at: 0
+  event: tcp_block
+  dst: n1
+  for: 15m
+- at: 0
+  event: tcp_block
+  dst: n2
+  for: 18m
+- at: 0
+  event: tcp_block
+  dst: n3
+  for: 21m
+- at: 0
+  event: tcp_block
+  dst: n4
+  for: 24m
+- at: 0
+  event: tcp_block
+  dst: n5
+  for: 27m
+- at: 0
+  event: tcp_block
+  dst: n6
+  for: 30m
+- at: 0
+  event: tcp_block
+  dst: n7
+  for: 33m
+expect:
+- alert: TCPProbesFailingClusterWide
+  labels:
+    scope: target
+    severity: warning
+  from:
+  - 2m
+  - 6m
+  to:
+  - 33m
+  - 35m
+profiles:
+  30s:
+    cluster:
+      scrape: 30s
+      dedup: 30s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 2m
+      - 8m
+      to:
+      - 33m
+      - 38m
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 3m
+      - 8m
+      to:
+      - 33m
+      - 38m

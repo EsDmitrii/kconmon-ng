@@ -1,0 +1,46 @@
+# Two nodes hang; a third loses three of its four remaining pairs, both ways.
+name: checkers-after-attribution
+description: >-
+  Pairs with a lost peer are left out of a node's shares, and the verdict needs at least
+  min(minPeers, N-1) of the checkers that remain. n6 and n7 hang (NodeLost each), so n5 has four
+  peers left; three of them are cut from it: 3 of 4 is a majority seen by four checkers, so
+  NodeNetworkDown. The controller, Prometheus and CoreDNS run on n4, which n5 still reaches.
+source: alerting design 3.0, sections 3.4 and 3.5 (NodeNetworkDown, NodeLost)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n4]}, prometheus: n4, coredns: [n4]}
+# The group alerts above are off: this file pins the node verdicts themselves, which NodesUnreachable or
+# ClusterNetworkDown would collapse; the collapsed profile has them on.
+values: {prometheusRule.nodesUnreachable.enabled: false, prometheusRule.clusterNetworkDown.enabled: false, prometheusRule.zonePartition.enabled: false}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 25m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 25m, restart_after: 60s}
+  - {at: 2m, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+expect:
+  - {alert: NodeLost, labels: {node: [n6, n7], scope: node, severity: warning}, from: [2m, 4m], to: [25m, 28m]}
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [7m, 9m], to: [22m, 24m], annotations: {direction: "both: it and its peers cannot reach each other"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: [n6, n7], scope: node, severity: warning}, from: [3m, 6m], to: [25m, 29m]}
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [8m, 12m], to: [22m, 27m], annotations: {direction: "both: it and its peers cannot reach each other"}}
+  # With the group alerts on, two hung nodes and a third cut from three of its four live peers at once
+  # are three of seven nodes unreachable: ClusterNetworkDown, and no node alert.
+  collapsed:
+    values: {}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 25m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 25m, restart_after: 60s}
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 25m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [25m, 27m]}
+  # Guard the level hand-over when the 60s pair pipeline sees n5 late (triage row T5).
+  collapsed-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 25m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 25m, restart_after: 60s}
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 25m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [25m, 29m]}

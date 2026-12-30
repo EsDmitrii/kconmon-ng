@@ -11,7 +11,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,6 +85,22 @@ const (
 	// jitterFraction is the +/-20% spread applied to every non-zero rung of the ladder.
 	jitterFraction = 0.2
 
+	// stateInterval is how often the endpoint rows are read back into the per-endpoint gauges: another
+	// replica's delivery reaches this one's series within it.
+	stateInterval = 15 * time.Second
+
+	// stateStaleAfter is how long a replica that cannot read the rows keeps exporting what it read
+	// last. Past it the series go: a value nobody can refresh would hold an endpoint failing after
+	// another replica delivered to it.
+	stateStaleAfter = time.Minute
+
+	// stateRetired is how long an endpoint switched off or deleted keeps its series, not failing,
+	// before they go. The rules hold an endpoint's last value through a hole of up to gapBridge (5m +
+	// 2 x resolution) plus a scrape and an evaluation, so a series that simply vanished would hold a
+	// failing endpoint's page that long; the 0 resolves it at once, and outlasts a Prometheus gap of
+	// 5 minutes right after the change.
+	stateRetired = 10 * time.Minute
+
 	// nonceLen is AES-GCM's standard nonce size. Pinned rather than read from
 	// the AEAD so the sealed layout (nonce || ciphertext) is stated once, in
 	// the place a reader looks for it.
@@ -136,16 +152,37 @@ type Dispatcher struct {
 	// five and a half minutes. Nothing outside this package can change them.
 	now   func() time.Time
 	sleep sleeper
+
+	renderers renderers
+
+	// stateMu serializes refreshState: two overlapping reads must not apply an older list after a newer
+	// one. exported is the endpoint ids with series, each with the time it was switched off or deleted
+	// (zero while enabled); stateOK the last successful read.
+	stateMu   sync.Mutex
+	exported  map[string]time.Time
+	stateOK   time.Time
+	stateKick chan struct{}
+}
+
+// Option configures a Dispatcher beyond what New requires.
+type Option func(*Dispatcher)
+
+// WithConsoleURL is the console's public base URL, the target of the links chat messages and
+// Alertmanager-format bodies carry. Without it those links are left out rather than guessed.
+func WithConsoleURL(raw string) Option {
+	return func(d *Dispatcher) {
+		d.renderers = newRenderers(consoleLinks{base: strings.TrimRight(raw, "/")})
+	}
 }
 
 // sleeper waits d, reporting true when the wait COMPLETED and false when it was cut short by
 // shutdown or cancellation; the boolean is the whole point: a delivery that was interrupted
-// mid-ladder must record a failure rather than silently retry into a process that is going away.
+// mid-ladder must stop rather than silently retry into a process that is going away.
 type sleeper func(ctx context.Context, d time.Duration) bool
 
 // New builds a Dispatcher. key must be exactly 32 bytes -- the decoded form of the console config's
 // webhooks.encryptionKey or webhooks.encryptionKeyFile.
-func New(key []byte, st Store, m *metrics.Metrics) (*Dispatcher, error) {
+func New(key []byte, st Store, m *metrics.Metrics, opts ...Option) (*Dispatcher, error) {
 	if len(key) != keyLen {
 		return nil, fmt.Errorf("webhooks: encryption key is %d bytes, must be exactly %d", len(key), keyLen)
 	}
@@ -154,6 +191,11 @@ func New(key []byte, st Store, m *metrics.Metrics) (*Dispatcher, error) {
 	}
 	if m == nil {
 		return nil, errors.New("webhooks: metrics are required")
+	}
+	// At zero before the first delivery, so increase() counts the first failure in both Prometheus and
+	// VictoriaMetrics.
+	for _, result := range []string{resultOK, resultFailed} {
+		m.WebhookDeliveries.WithLabelValues(result)
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -166,7 +208,7 @@ func New(key []byte, st Store, m *metrics.Metrics) (*Dispatcher, error) {
 
 	base, cancelBase := context.WithCancel(context.Background())
 	retry, cancelRetry := context.WithCancel(base)
-	return &Dispatcher{
+	d := &Dispatcher{
 		store: st,
 		m:     m,
 		gcm:   gcm,
@@ -186,7 +228,14 @@ func New(key []byte, st Store, m *metrics.Metrics) (*Dispatcher, error) {
 		cancelRetry: cancelRetry,
 		now:         time.Now,
 		sleep:       realSleep,
-	}, nil
+		renderers:   newRenderers(consoleLinks{}),
+		exported:    map[string]time.Time{},
+		stateKick:   make(chan struct{}, 1),
+	}
+	for _, opt := range opts {
+		opt(d)
+	}
+	return d, nil
 }
 
 // keyLen is AES-256's key length, repeated from config so this package can be
@@ -232,8 +281,8 @@ func (d *Dispatcher) Open(sealed []byte) ([]byte, error) {
 	return plain, nil
 }
 
-// Payload is the wire body of every INCIDENT-family delivery; within a family the field set never
-// changes.
+// Payload is the generic format's wire body of every INCIDENT-family delivery; within a family the
+// field set never changes. The other formats are rendered from it (format.go).
 type Payload struct {
 	// Event is one of the store vocabulary values, or "test".
 	Event string `json:"event"`
@@ -267,8 +316,8 @@ func newPayload(event string, inc *store.Incident, at time.Time) Payload {
 	}
 }
 
-// AlertPayload is the wire body of every ALERT-family delivery; the envelope key is `sentAt` rather
-// than the incident family's `at` on purpose.
+// AlertPayload is the generic format's wire body of every ALERT-family delivery; the envelope key is
+// `sentAt` rather than the incident family's `at` on purpose.
 type AlertPayload struct {
 	// Event is store.WebhookEventAlertFired or store.WebhookEventAlertResolved.
 	Event string `json:"event"`
@@ -329,11 +378,14 @@ type job struct {
 	// the plaintext never outlives the signing call -- the one rule that makes
 	// "the secret is never logged" enforceable rather than aspirational.
 	secretEnc []byte
-	// body is the marshalled Payload, byte-identical across retries because
-	// the signature is over exactly these bytes.
-	body     []byte
-	event    string
-	attempts []time.Duration
+	// body is the endpoint's rendered body, byte-identical across retries because the signature is
+	// over exactly these bytes.
+	body []byte
+	// renderFailure is the last_status class when body could not be built; the worker records it
+	// and posts nothing.
+	renderFailure string
+	event         string
+	attempts      []time.Duration
 	// failures is the endpoint's consecutive-failure count as READ at enqueue time.
 	failures int32
 }
@@ -341,31 +393,33 @@ type job struct {
 // Notify is the incident lifecycle seam httpapi calls after a successful create or status change
 // (its IncidentNotifier interface).
 func (d *Dispatcher) Notify(ctx context.Context, event string, inc store.Incident) { //nolint:gocritic // hugeParam: mirrors store.Incident's shape across the httpapi seam
-	body, err := json.Marshal(newPayload(event, &inc, d.now().UTC()))
-	if err != nil {
-		// Unreachable in practice: every field is a string, a time or a
-		// pointer to one. Reported rather than ignored, because reaching it
-		// would mean the payload type grew something unmarshalable.
-		slog.Error("webhooks: building the notification payload failed", "event", event, "error", err)
-		return
-	}
-	d.fanOut(ctx, event, body)
+	d.fanOut(ctx, event, newIncidentNotification(event, &inc, d.now().UTC()))
 }
 
 // NotifyAlert is the ALERT transition seam, called by AlertWatcher on an edge it detected; the ONLY
 // thing that differs between the two is the payload constructor.
 func (d *Dispatcher) NotifyAlert(ctx context.Context, event string, a Alert) { //nolint:gocritic // hugeParam: Alert is the payload object itself, passed by value so the caller keeps no aliasing claim on the maps
-	body, err := json.Marshal(newAlertPayload(event, &a, d.now().UTC()))
-	if err != nil {
-		slog.Error("webhooks: building the alert notification payload failed", "event", event, "error", err)
-		return
-	}
-	d.fanOut(ctx, event, body)
+	d.fanOut(ctx, event, newAlertNotification(event, &a, d.now().UTC()))
 }
 
-// fanOut lists the endpoints, applies the enabled flag and the event filter; it takes bytes rather
-// than a payload so the two families share it without either of them becoming an interface.
-func (d *Dispatcher) fanOut(ctx context.Context, event string, body []byte) {
+// renderFor builds hook's body for n before the delivery is enqueued, so the notification is never
+// shared with a worker goroutine. A failure comes back as the last_status class the worker records.
+func (d *Dispatcher) renderFor(hook *store.Webhook, n *notification) (body []byte, failure string) {
+	r, err := d.renderers.forFormat(hook.Format)
+	if err == nil {
+		body, err = r.render(n, hook)
+	}
+	if err != nil {
+		slog.Error("webhooks: rendering a delivery body failed", "webhook", hook.ID, "event", n.event, //nolint:gosec // G706: structured slog fields, not string-built log injection
+			"format", hook.Format, "error", err)
+		return nil, "failed: " + err.Error()
+	}
+	return body, ""
+}
+
+// fanOut lists the endpoints, applies the enabled flag and the event filter, and renders each
+// subscriber's body in that endpoint's format.
+func (d *Dispatcher) fanOut(ctx context.Context, event string, n *notification) {
 	hooks, err := d.store.ListWebhooks(ctx)
 	if err != nil {
 		slog.Error("webhooks: listing endpoints for a notification failed",
@@ -385,9 +439,10 @@ func (d *Dispatcher) fanOut(ctx context.Context, event string, body []byte) {
 			d.m.WebhookDeliveries.WithLabelValues(resultFiltered).Inc()
 			continue
 		}
+		body, failure := d.renderFor(h, n)
 		accepted := d.enqueue(job{
 			id: h.ID, url: h.URL, secretEnc: h.SecretEnc,
-			body: body, event: event, attempts: retryLadder, failures: h.Failures,
+			body: body, renderFailure: failure, event: event, attempts: retryLadder, failures: h.Failures,
 		})
 		if !accepted {
 			d.m.WebhookDeliveries.WithLabelValues(resultFailed).Inc()
@@ -405,20 +460,12 @@ func (d *Dispatcher) DispatchTest(ctx context.Context, id string) error {
 	if err != nil {
 		return fmt.Errorf("webhooks: dispatch test: %w", err)
 	}
-	at := d.now().UTC()
-	inc := store.Incident{
-		Title:     testIncidentTitle,
-		Status:    store.IncidentStatusOpen,
-		FromAt:    at,
-		CreatedBy: testIncidentAuthor,
-	}
-	body, err := json.Marshal(newPayload(TestEvent, &inc, at))
-	if err != nil {
-		return fmt.Errorf("webhooks: dispatch test: build payload: %w", err)
-	}
+	// Rendered in the endpoint's own format: a ping that verified a body the endpoint never gets
+	// would answer the wrong question.
+	body, failure := d.renderFor(&hook, newTestNotification(d.now().UTC()))
 	if !d.enqueue(job{
 		id: hook.ID, url: hook.URL, secretEnc: hook.SecretEnc,
-		body: body, event: TestEvent, attempts: singleAttempt, failures: hook.Failures,
+		body: body, renderFailure: failure, event: TestEvent, attempts: singleAttempt, failures: hook.Failures,
 	}) {
 		// No metric here, unlike Notify's drop: the caller learns
 		// SYNCHRONOUSLY (502, no 202), so counting a failed delivery would
@@ -467,21 +514,28 @@ func (d *Dispatcher) withAttemptSlot(fn func()) bool {
 }
 
 // deliver runs one job's ladder to a terminal outcome and records it. Exactly
-// ONE outcome is recorded per job, whatever happened in between -- the metric
-// counts deliveries, not attempts.
+// ONE outcome is counted per job, whatever happened in between -- the metric
+// counts deliveries, not attempts; a ladder cut short by shutdown is counted
+// but not written to the row (abandon).
 func (d *Dispatcher) deliver(j job) { //nolint:gocritic // hugeParam: the worker owns this copy for the life of the delivery
 	slog.Debug("webhooks: delivering", "webhook", j.id, "event", j.event, "endpoint", redactEndpoint(j.url), //nolint:gosec // G706: structured slog fields, not string-built log injection
 		"attempts", len(j.attempts))
+	if j.renderFailure != "" {
+		// Terminal, like an unreadable secret: no rung of the ladder can render a format this build
+		// does not know.
+		d.record(j.id, resultFailed, j.renderFailure, false)
+		return
+	}
 
 	var lastStatus string
 	for i, wait := range j.attempts {
 		if wait > 0 && !d.sleep(d.retryCtx, jitter(wait)) {
 			// Shutdown, mid-ladder. The remaining attempts are LOST (the
-			// package comment's at-most-once-ish contract), and the honest
-			// record is the last class this delivery actually produced.
+			// package comment's at-most-once-ish contract).
 			slog.Warn("webhooks: abandoning a retry, the dispatcher is shutting down",
 				"webhook", j.id, "event", j.event, "attempt", i+1) //nolint:gosec // G706: structured slog fields, not string-built log injection
-			break
+			d.abandon()
+			return
 		}
 		/* The pool token is taken HERE, around the POST, and released before the next sleep. Holding
 		   it across the ladder is what let a handful of dead endpoints starve every live one. */
@@ -493,7 +547,8 @@ func (d *Dispatcher) deliver(j job) { //nolint:gocritic // hugeParam: the worker
 		if !d.withAttemptSlot(func() { status, ok, terminal = d.attempt(&j) }) {
 			slog.Warn("webhooks: abandoning a delivery, the dispatcher is shutting down",
 				"webhook", j.id, "event", j.event, "attempt", i+1) //nolint:gosec // G706: structured slog fields, not string-built log injection
-			break
+			d.abandon()
+			return
 		}
 		if ok {
 			// failures RESET on success: the column means CONSECUTIVE
@@ -574,6 +629,13 @@ func (d *Dispatcher) attempt(j *job) (status string, ok, terminal bool) {
 	return fmt.Sprintf("failed: HTTP %d", resp.StatusCode), false, false
 }
 
+// abandon counts a delivery cut short by shutdown, its ladder unfinished, as failed, and leaves the
+// endpoint's row alone: the row says how the endpoint answers, a rollout or a drain ending a retry says
+// nothing about that, and a failure on the row pages the endpoint until its next delivery.
+func (d *Dispatcher) abandon() {
+	d.m.WebhookDeliveries.WithLabelValues(resultFailed).Inc()
+}
+
 // record writes the terminal outcome: one metric increment and one endpoint-row
 // update. A failed write is warned and dropped -- the delivery already
 // happened, and there is nothing useful to retry.
@@ -585,15 +647,95 @@ func (d *Dispatcher) record(id, result, lastStatus string, reset bool) {
 	if err := d.store.UpdateWebhookDelivery(ctx, id, lastStatus, d.now().UTC(), reset); err != nil {
 		slog.Warn("webhooks: recording a delivery outcome failed",
 			"webhook", id, "error", err) //nolint:gosec // G706: structured slog fields, not string-built log injection
+		return
+	}
+	select {
+	case d.stateKick <- struct{}{}:
+	default:
 	}
 }
 
-// Run blocks until ctx is cancelled and then drains, so cmd/console can spawn
-// it through the same helper every other background component uses and have
-// wg.Wait cover the drain.
+// refreshState reads the endpoint rows into the per-endpoint gauges: failing while the row counts
+// consecutive failures (the last outcome was a final failure, no success since), and the time of
+// that outcome. Enabled endpoints only: an endpoint switched off or deleted reads not failing for
+// stateRetired, then loses its series.
+func (d *Dispatcher) refreshState(ctx context.Context) {
+	d.stateMu.Lock()
+	defer d.stateMu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, storeWriteTimeout)
+	defer cancel()
+	hooks, err := d.store.ListWebhooks(ctx)
+	if err != nil {
+		if !d.stateOK.IsZero() && d.now().Sub(d.stateOK) > stateStaleAfter {
+			d.dropState()
+		}
+		slog.Debug("webhooks: reading endpoint state failed", "error", err)
+		return
+	}
+	now := d.now()
+	d.stateOK = now
+	seen := make(map[string]bool, len(hooks))
+	for i := range hooks {
+		h := &hooks[i]
+		if !h.Enabled {
+			continue
+		}
+		seen[h.ID] = true
+		failing := 0.0
+		if h.Failures > 0 {
+			failing = 1
+		}
+		d.m.WebhookEndpointFailing.WithLabelValues(h.ID).Set(failing)
+		// Whole seconds: the rules compare this value with itself across evaluations, and
+		// VictoriaMetrics keeps about 12 significant digits of a float.
+		if h.LastAttempt != nil {
+			d.m.WebhookEndpointLastDelivery.WithLabelValues(h.ID).Set(float64(h.LastAttempt.Unix()))
+		}
+		d.exported[h.ID] = time.Time{}
+	}
+	for id, retired := range d.exported {
+		switch {
+		case seen[id]:
+		case retired.IsZero():
+			d.m.WebhookEndpointFailing.WithLabelValues(id).Set(0)
+			d.exported[id] = now
+		case now.Sub(retired) >= stateRetired:
+			d.deleteState(id)
+		}
+	}
+}
+
+// dropState deletes every exported endpoint's series: what this replica read last is too old to
+// export. Series are deleted one by one, never Reset: a scrape between a Reset and the sets would
+// see an endpoint vanish for one scrape.
+func (d *Dispatcher) dropState() {
+	for id := range d.exported {
+		d.deleteState(id)
+	}
+}
+
+func (d *Dispatcher) deleteState(id string) {
+	d.m.WebhookEndpointFailing.DeleteLabelValues(id)
+	d.m.WebhookEndpointLastDelivery.DeleteLabelValues(id)
+	delete(d.exported, id)
+}
+
+// Run keeps the per-endpoint gauges current until ctx is cancelled and then drains, so cmd/console
+// can spawn it through the same helper every other background component uses and have wg.Wait cover
+// the drain.
 func (d *Dispatcher) Run(ctx context.Context) {
-	<-ctx.Done()
-	d.Close()
+	t := time.NewTicker(stateInterval)
+	defer t.Stop()
+	for {
+		d.refreshState(ctx)
+		select {
+		case <-ctx.Done():
+			d.Close()
+			return
+		case <-t.C:
+		case <-d.stateKick:
+		}
+	}
 }
 
 // Close stops the dispatcher: retries are abandoned immediately; idempotent, so Run and an explicit
@@ -618,18 +760,8 @@ func (d *Dispatcher) Close() {
 }
 
 // redactEndpoint is the only form of an endpoint URL a log line may carry: scheme, host and port.
-// On Slack, Discord and Teams incoming webhooks the path is the credential, and other receivers take
-// a token in the query or the userinfo, so everything after the host collapses to "/…".
 func redactEndpoint(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "(unparseable url)"
-	}
-	out := u.Scheme + "://" + u.Host
-	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-		out += "/…"
-	}
-	return out
+	return store.RedactURL(raw)
 }
 
 // subscribes reports whether h asked for this event.

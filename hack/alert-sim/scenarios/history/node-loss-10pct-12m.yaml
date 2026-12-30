@@ -1,0 +1,29 @@
+# Replay: one node's link loses about a tenth of its packets both ways for 12m.
+name: node-loss-10pct-12m
+description: >-
+  Spec 4.2: NodeNetworkDegraded for the node, nothing per pair. Inputs from the real incident in a
+  125-node sparse cluster at 60s with 60s dedup: 9.9% of pings to the node and 11.3% from it failed
+  for 12 minutes against a fleet base of 0.4%, symmetric; the node stayed Ready and scraped, CPU 1%,
+  no throttling (not a starved source). The base is 0.2% per node link, 0.4% per pair. The 15s
+  profile keeps the sparse plan on 20 nodes.
+source: alerting design 3.0, section 4.2; inputs from the real incident (probe metrics)
+model: "3.0"
+row: [T42, H-promtool-cap]
+tags: [slow]
+cluster: {nodes: 20, topology: sparse, duration: 45m}
+timeline:
+  - {at: -70m, event: loss, node: [n01, n02, n03, n04, n05, n06, n07, n08, n09, n10, n11, n12, n13, n14, n15, n16, n17, n18, n19, n20], pct: 0.2, seed: 7}
+  - {at: 0, event: loss, node: n17, pct: 10, seed: 8, for: 12m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n17, scope: node, severity: warning}, from: [3m, 11m], to: [13m, 30m]}
+profiles:
+  "60s":
+    cluster: {nodes: 125, topology: sparse, scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+      - {at: -70m, event: loss, node: [n001, n002, n003, n004, n005, n006, n007, n008, n009, n010, n011, n012, n013, n014, n015, n016, n017, n018, n019, n020, n021, n022, n023, n024, n025, n026, n027, n028, n029, n030, n031, n032, n033, n034, n035, n036, n037, n038, n039, n040, n041, n042, n043, n044, n045, n046, n047, n048, n049, n050, n051, n052, n053, n054, n055, n056, n057, n058, n059, n060, n061, n062, n063, n064, n065, n066, n067, n068, n069, n070, n071, n072, n073, n074, n075, n076, n077, n078, n079, n080, n081, n082, n083, n084, n085, n086, n087, n088, n089, n090, n091, n092, n093, n094, n095, n096, n097, n098, n099, n100, n101, n102, n103, n104, n105, n106, n107, n108, n109, n110, n111, n112, n113, n114, n115, n116, n117, n118, n119, n120, n121, n122, n123, n124, n125], pct: 0.2, seed: 7}
+      - {at: 0, event: loss, node: n117, pct: 10, seed: 8, for: 12m}
+    expect:
+      # Degraded card L1 (row 42, Amendment 2): the first page inside the 12m loss. With for 2m vmalert
+      # paged at 13m30s, after the loss: each record hop costs it a resolution at 60s. NodeNetworkDegraded's
+      # for is 1m at a 1m resolution, and a lone node waits nothing more (no wide loss).
+      - {alert: NodeNetworkDegraded, labels: {node: n117, scope: node, severity: warning}, from: [10m, 12m], to: [15m, 32m]}

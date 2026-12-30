@@ -1,0 +1,15 @@
+# A node is cordoned, drained and shut down for four hours; another is removed after a drain.
+name: 03-cordon-drain-shutdown
+description: >-
+  Spec 4.1 #3: maintenance and removal are planned. The shut node's agent departs and its node is
+  NotReady and cordoned; the removed node's series go with it. Nothing pages.
+source: alerting design 3.0, section 4.1, entry 3
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: drain, node: n5}
+  - {at: 1m, event: reboot, node: n5, for: 4h}
+  - {at: 10m, event: node_remove, node: n7}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

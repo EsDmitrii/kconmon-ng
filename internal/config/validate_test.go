@@ -203,6 +203,8 @@ func TestCheckerRefusalsNameTheFullKeyPath(t *testing.T) {
 		notWant string
 	}{
 		{"udp packets", func(c *Config) { c.Checkers.UDP.Packets = 0 }, "checkers.udp.packets must be", ""},
+		{"udp probeTimeout", func(c *Config) { c.Checkers.UDP.ProbeTimeout = 0 }, "checkers.udp.probeTimeout must be", ""},
+		{"udp packetGap", func(c *Config) { c.Checkers.UDP.PacketGap = -time.Millisecond }, "checkers.udp.packetGap must be", ""},
 		{"pmtu size", func(c *Config) { c.Checkers.PMTU.Size = 100 }, "checkers.pmtu.size must be", ""},
 		{"mtr maxHops", func(c *Config) { c.Checkers.MTR.MaxHops = 65 }, "checkers.mtr.maxHops must be between 1 and 64", ""},
 		{"mtr cooldown", func(c *Config) { c.Checkers.MTR.Cooldown = 0 }, "checkers.mtr.cooldown must be", ""},
@@ -254,7 +256,7 @@ func TestStartupWarningsHonourLogLevelAndFormat(t *testing.T) {
 		realStdout := os.Stdout
 		os.Stdout = w
 		loadErr := NewLoader(writeConfig(t, "logLevel: "+level+"\nlogFormat: json\n"+
-			"checkers:\n  udp:\n    packets: 40\n")).Load()
+			"checkers:\n  dns:\n    timeout: 5s\n")).Load()
 		os.Stdout = realStdout
 		_ = w.Close()
 		out, _ := io.ReadAll(r)
@@ -269,27 +271,13 @@ func TestStartupWarningsHonourLogLevelAndFormat(t *testing.T) {
 	if builtin != "" {
 		t.Errorf("a startup warning went through slog's built-in text logger:\n%s", builtin)
 	}
-	if !strings.Contains(stdout, `"level":"WARN"`) || !strings.Contains(stdout, `"checker":"udp"`) {
+	if !strings.Contains(stdout, `"level":"WARN"`) || !strings.Contains(stdout, `"checker":"dns"`) {
 		t.Errorf("with logFormat json the startup warning must be a JSON line on stdout, got:\n%s", stdout)
 	}
 
 	stdout, builtin = load("error")
 	if stdout != "" || builtin != "" {
 		t.Errorf("logLevel error must silence startup warnings, got stdout %q, built-in logger %q", stdout, builtin)
-	}
-}
-
-// The UDP probe waits for each packet in turn, so packets x timeout is what one partitioned peer
-// costs a round.
-func TestUDPPacketsTimesTimeoutWarns(t *testing.T) {
-	logs := captureLog(t)
-	cfg := DefaultConfig()
-	cfg.Checkers.UDP.Packets = 40
-	if err := NewLoader("").validate(cfg); err != nil {
-		t.Fatal(err)
-	}
-	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "checker=udp") {
-		t.Fatalf("udp.packets 40 x 250ms against a 5s interval must warn, got:\n%s", out)
 	}
 }
 
@@ -301,7 +289,14 @@ func TestLoadRefusesACheckerIntervalBelowTheFloor(t *testing.T) {
 			interval string
 			wantErr  bool
 		}{{"5ns", true}, {"99ms", true}, {"100ms", false}} {
-			yaml := fmt.Sprintf("checkers:\n  %s:\n    enabled: true\n    interval: %s\n    timeout: 50ms\n", name, tc.interval)
+			timeout := "50ms"
+			if name == "pmtu" {
+				timeout = "20ms" // the search needs 4 x timeout inside the interval
+			}
+			yaml := fmt.Sprintf("checkers:\n  %s:\n    enabled: true\n    interval: %s\n    %s: %s\n", name, tc.interval, timeoutKey(name), timeout)
+			if name == "udp" {
+				yaml += "    packetGap: 0s\n"
+			}
 			if name == "http" {
 				yaml += "    targets:\n      - url: https://example.com/healthz\n"
 			}
@@ -316,6 +311,14 @@ func TestLoadRefusesACheckerIntervalBelowTheFloor(t *testing.T) {
 	}
 }
 
+// timeoutKey is the key that holds a checker's deadline: udp has one per burst since 3.0.0.
+func timeoutKey(checker string) string {
+	if checker == "udp" {
+		return "probeTimeout"
+	}
+	return "timeout"
+}
+
 // A timeout below 1ms is refused for the same reason: it fails every probe.
 func TestLoadRefusesACheckerTimeoutBelowTheFloor(t *testing.T) {
 	for _, name := range []string{"tcp", "udp", "icmp", "pmtu", "dns", "http"} {
@@ -323,13 +326,14 @@ func TestLoadRefusesACheckerTimeoutBelowTheFloor(t *testing.T) {
 			timeout string
 			wantErr bool
 		}{{"5ns", true}, {"1us", true}, {"999us", true}, {"1ms", false}} {
-			yaml := fmt.Sprintf("checkers:\n  %s:\n    enabled: true\n    interval: 10s\n    timeout: %s\n", name, tc.timeout)
+			key := timeoutKey(name)
+			yaml := fmt.Sprintf("checkers:\n  %s:\n    enabled: true\n    interval: 10s\n    %s: %s\n", name, key, tc.timeout)
 			if name == "http" {
 				yaml += "    targets:\n      - url: https://example.com/healthz\n"
 			}
 			err := NewLoader(writeConfig(t, yaml)).Load()
-			if tc.wantErr && (err == nil || !strings.Contains(err.Error(), "checkers."+name+".timeout")) {
-				t.Errorf("%s timeout %s: Load error = %v, want one naming checkers.%s.timeout", name, tc.timeout, err, name)
+			if tc.wantErr && (err == nil || !strings.Contains(err.Error(), "checkers."+name+"."+key)) {
+				t.Errorf("%s %s %s: Load error = %v, want one naming checkers.%s.%s", name, key, tc.timeout, err, name, key)
 			}
 			if !tc.wantErr && err != nil {
 				t.Errorf("%s timeout %s: Load error = %v, want none", name, tc.timeout, err)
@@ -400,5 +404,252 @@ func TestHTTPTargetErrorPointsAtTheMaskedPart(t *testing.T) {
 		if strings.Contains(err.Error(), "password") || !strings.Contains(err.Error(), "masked as xxxxx") {
 			t.Errorf("%q: error = %v, want it to point at the masked part without naming a password", raw, err)
 		}
+	}
+}
+
+/* ── tcp: the connect deadline (3.0.0) ──────────────────────────────────── */
+
+// 1s is the Linux initial SYN retransmission timeout, so under the 2.x default one lost SYN failed
+// the probe; 3s leaves room for the first retransmit to be answered.
+func TestDefaultTCPTimeoutOutlastsTheFirstSYNRetransmit(t *testing.T) {
+	if got := DefaultConfig().Checkers.TCP.Timeout; got != 3*time.Second {
+		t.Errorf("checkers.tcp.timeout default = %v, want 3s", got)
+	}
+}
+
+// A probe of a dead peer holds its slot for the whole timeout; one still running at the next round
+// delays it for every other peer, as the udp burst would.
+func TestTCPTimeoutMustBeBelowTheInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		modify  func(*TCPCheckerConfig)
+		wantErr bool
+	}{
+		{"defaults: 3s in 5s", func(*TCPCheckerConfig) {}, false},
+		{"default timeout equal to the interval", func(c *TCPCheckerConfig) { c.Interval = 3 * time.Second }, true},
+		{"timeout over the interval", func(c *TCPCheckerConfig) { c.Timeout = 6 * time.Second }, true},
+		{"timeout just below the interval", func(c *TCPCheckerConfig) {
+			c.Interval, c.Timeout = 3*time.Second, 2999*time.Millisecond
+		}, false},
+		{"disabled is not read", func(c *TCPCheckerConfig) { c.Enabled, c.Interval, c.Timeout = false, time.Second, time.Hour }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tc.modify(&cfg.Checkers.TCP)
+			err := NewLoader("").validate(cfg)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validate() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil {
+				for _, key := range []string{"checkers.tcp.timeout", "checkers.tcp.interval"} {
+					if !strings.Contains(err.Error(), key) {
+						t.Errorf("refusal %q does not name %s", err, key)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A 2.x config with a short interval and no timeout ran on the old 1s default. On 3.0.0 it meets the
+// 3s one, and the refusal has to say so, or the operator hunts for a timeout they never wrote.
+func TestTCPShortIntervalWithoutATimeoutNamesTheNewDefault(t *testing.T) {
+	err := NewLoader(writeConfig(t, "checkers:\n  tcp:\n    interval: 2s\n")).Load()
+	if err == nil {
+		t.Fatal("a 2s tcp interval under the 3s default timeout loaded")
+	}
+	if !strings.Contains(err.Error(), "checkers.tcp.timeout") || !strings.Contains(err.Error(), "3s") {
+		t.Errorf("refusal %q must name checkers.tcp.timeout and its 3s default", err)
+	}
+}
+
+/* ── icmp and pmtu: one probe inside its interval (3.0.0) ────────────────── */
+
+// An echo still waiting at the next round holds its slot into that round, as a tcp probe would.
+func TestICMPTimeoutMustBeBelowTheInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		modify  func(*ICMPCheckerConfig)
+		wantErr bool
+	}{
+		{"defaults: 1s in 5s", func(*ICMPCheckerConfig) {}, false},
+		{"timeout equal to the interval", func(c *ICMPCheckerConfig) { c.Timeout = 5 * time.Second }, true},
+		{"timeout over the interval", func(c *ICMPCheckerConfig) { c.Timeout = 6 * time.Second }, true},
+		{"timeout just below the interval", func(c *ICMPCheckerConfig) { c.Timeout = 4999 * time.Millisecond }, false},
+		{"disabled is not read", func(c *ICMPCheckerConfig) { c.Enabled, c.Timeout = false, time.Hour }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tc.modify(&cfg.Checkers.ICMP)
+			err := NewLoader("").validate(cfg)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validate() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil {
+				for _, key := range []string{"checkers.icmp.timeout", "checkers.icmp.interval"} {
+					if !strings.Contains(err.Error(), key) {
+						t.Errorf("refusal %q does not name %s", err, key)
+					}
+				}
+			}
+		})
+	}
+}
+
+// The search tries the base and full-size datagrams twice each before it looks at its budget, so a
+// silent peer costs 4 x timeout however short the interval: that must end before the next round.
+func TestPMTUSearchMustEndInsideTheInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		modify  func(*PMTUCheckerConfig)
+		wantErr bool
+	}{
+		{"defaults: 500ms in 60s", func(*PMTUCheckerConfig) {}, false},
+		{"interval equal to 4 x timeout", func(c *PMTUCheckerConfig) { c.Interval = 2 * time.Second }, true},
+		{"interval under 4 x timeout", func(c *PMTUCheckerConfig) { c.Interval = time.Second }, true},
+		{"timeout as long as the interval", func(c *PMTUCheckerConfig) { c.Timeout = time.Minute }, true},
+		{"interval just above 4 x timeout", func(c *PMTUCheckerConfig) { c.Interval = 2001 * time.Millisecond }, false},
+		{"disabled is not read", func(c *PMTUCheckerConfig) { c.Enabled, c.Interval = false, time.Second }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tc.modify(&cfg.Checkers.PMTU)
+			err := NewLoader("").validate(cfg)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validate() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil {
+				for _, key := range []string{"checkers.pmtu.interval", "checkers.pmtu.timeout"} {
+					if !strings.Contains(err.Error(), key) {
+						t.Errorf("refusal %q does not name %s", err, key)
+					}
+				}
+			}
+		})
+	}
+}
+
+/* ── udp: one deadline per burst (3.0.0) ─────────────────────────────────── */
+
+func TestDefaultUDPBurst(t *testing.T) {
+	u := DefaultConfig().Checkers.UDP
+	if u.ProbeTimeout != time.Second || u.PacketGap != 20*time.Millisecond || u.Packets != 5 {
+		t.Errorf("udp defaults = probeTimeout %v, packetGap %v, packets %d; want 1s, 20ms, 5", u.ProbeTimeout, u.PacketGap, u.Packets)
+	}
+}
+
+func TestLoadUDPBurstKeys(t *testing.T) {
+	loader := NewLoader(writeConfig(t, "checkers:\n  udp:\n    interval: 3s\n    probeTimeout: 500ms\n    packetGap: 0s\n    packets: 10\n"))
+	if err := loader.Load(); err != nil {
+		t.Fatal(err)
+	}
+	u := loader.Get().Checkers.UDP
+	if u.ProbeTimeout != 500*time.Millisecond || u.PacketGap != 0 || u.Packets != 10 || u.Interval != 3*time.Second {
+		t.Errorf("udp = %+v, want probeTimeout 500ms, packetGap 0, packets 10, interval 3s", u)
+	}
+}
+
+/*
+The burst has to be over before the pair's next probe: packets x packetGap + probeTimeout is the
+longest a probe of a silent peer runs, and a probe slot held past the interval starts the next round
+late for every other peer. An enabled checker that does not fit is refused; a disabled one is not
+read.
+*/
+func TestUDPBurstMustFitTheInterval(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		modify  func(*UDPCheckerConfig)
+		wantErr bool
+	}{
+		{"defaults: 5 x 20ms + 1s in 5s", func(*UDPCheckerConfig) {}, false},
+		{"probeTimeout equal to the interval", func(u *UDPCheckerConfig) { u.Interval, u.ProbeTimeout = time.Second, time.Second }, true},
+		{"burst exactly the interval", func(u *UDPCheckerConfig) {
+			u.Packets, u.PacketGap = 100, 40*time.Millisecond // 4s + 1s = 5s
+		}, true},
+		{"burst just inside the interval", func(u *UDPCheckerConfig) { u.Packets, u.PacketGap = 100, 39*time.Millisecond }, false},
+		{"absurd gap does not overflow", func(u *UDPCheckerConfig) { u.Packets, u.PacketGap = 100, time.Duration(1<<62) }, true},
+		{"disabled is not read", func(u *UDPCheckerConfig) { u.Enabled, u.Interval, u.ProbeTimeout = false, time.Second, time.Hour }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			tc.modify(&cfg.Checkers.UDP)
+			err := NewLoader("").validate(cfg)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validate() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err != nil {
+				for _, key := range []string{"checkers.udp.packets", "checkers.udp.packetGap", "checkers.udp.probeTimeout", "checkers.udp.interval"} {
+					if !strings.Contains(err.Error(), key) {
+						t.Errorf("refusal %q does not name %s", err, key)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestUDPPacketGapZeroIsABackToBackBurst(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Checkers.UDP.PacketGap = 0
+	if err := NewLoader("").validate(cfg); err != nil {
+		t.Fatalf("packetGap 0 must be accepted: %v", err)
+	}
+}
+
+/*
+checkers.udp.timeout was the wait PER PACKET until 3.0.0; the burst's deadline is a different
+quantity under a new key. A tuned value would otherwise be dropped in silence and the agent would
+run on the 1s default, so anything but the old default refuses to start and names the new key. The
+old default itself is what hand-written external-agent configs carry, so it loads with one warning
+and changes nothing.
+*/
+func TestRemovedUDPTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name, yaml string
+		wantErr    bool
+	}{
+		{"tuned", "checkers:\n  udp:\n    timeout: 300ms\n", true},
+		{"explicit zero", "checkers:\n  udp:\n    timeout: 0s\n", true},
+		{"tuned on a disabled checker", "checkers:\n  udp:\n    enabled: false\n    timeout: 1s\n", true},
+		{"old default", "checkers:\n  udp:\n    timeout: 250ms\n", false},
+		{"old default spelled in seconds", "checkers:\n  udp:\n    timeout: 0.25s\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := captureLog(t)
+			loader := NewLoader(writeConfig(t, tc.yaml))
+			err := loader.Load()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("a tuned checkers.udp.timeout loaded: it would be ignored without a word")
+				}
+				for _, want := range []string{"checkers.udp.timeout", "checkers.udp.probeTimeout"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("refusal %q does not name %s", err, want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("the 2.5.2 default must keep loading: %v", err)
+			}
+			out := logs.String()
+			if n := strings.Count(out, "level=WARN"); n != 1 || !strings.Contains(out, "checkers.udp.timeout") {
+				t.Errorf("want exactly one warning naming checkers.udp.timeout, got %d:\n%s", n, out)
+			}
+			if got := loader.Get().Checkers.UDP.ProbeTimeout; got != time.Second {
+				t.Errorf("probeTimeout = %v with the old timeout key set, want the 1s default untouched", got)
+			}
+		})
+	}
+}
+
+// A config without the old key says nothing about it.
+func TestNoUDPTimeoutNoWarning(t *testing.T) {
+	logs := captureLog(t)
+	if err := NewLoader(writeConfig(t, "checkers:\n  udp:\n    probeTimeout: 800ms\n")).Load(); err != nil {
+		t.Fatal(err)
+	}
+	if out := logs.String(); strings.Contains(out, "level=WARN") {
+		t.Errorf("a config without checkers.udp.timeout warned:\n%s", out)
 	}
 }

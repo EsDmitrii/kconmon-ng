@@ -31,6 +31,13 @@ features while everything else keeps working.
 | `controller.events.enabled` | Realtime push: the Events feed and matrix updates over a WebSocket | Pages poll every 15s and say so |
 | `console.alerting.enabled` | The alert-rule editor, reconciled into one console-owned `PrometheusRule` | The Alerting page cannot sync rules; needs a database and the Prometheus Operator CRD |
 
+With PostgreSQL, size `database.maxConns` per console replica. Background
+tasks hold a connection for an advisory lock while querying the database.
+Start with one connection for queries. Add two for `console.scheduler.enabled`
+and one for `console.alerting.enabled`. Add one more when alerting is on
+and both a webhook encryption key and a Prometheus URL are configured.
+With all four tasks enabled, the minimum is five. The default is ten.
+
 What "read-only pages" means concretely: without a database, everything fed
 by Prometheus and the controller stays up: Overview, Matrix, Topology,
 Metrics, PromQL, and the live Events feed (its scrollback history is a

@@ -337,6 +337,7 @@ describe("CAUSE_WEIGHTS", () => {
       maintenance: 1,
       annotation: 0,
       run: 0,
+      trace: 0,
       threshold: 0,
       alert: 0,
     });
@@ -354,6 +355,7 @@ describe("CAUSE_WEIGHTS", () => {
       "annotation",
       "path-change",
       "run",
+      "trace",
       "k8s",
       "maintenance",
       "threshold",

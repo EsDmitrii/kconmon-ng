@@ -1,0 +1,68 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodesUnreachable ends at 12m, want 30m30s..32m
+# [-]; base vmalert: NodesUnreachable ends at 13m30s, want 30m30s..32m [-]; 60s prometheus:
+# NodesUnreachable ends at 14m, want 31m..34m [-]; 60s vmalert: NodesUnreachable ends at 17m, want 31m..34m
+# [-]
+name: rv-p6-nu-settles-in-band
+description: 'Spec 2.1: one trouble, one page. Two nodes cut at once page NodesUnreachable; at 7m both settle at
+  three of seven (inside NodeNetworkDown''s band, 0.43) and stay there to 30m. The event goes on: one page for it,
+  not NodesUnreachable resolving at its hold and NodeNetworkDown paging twice after it.'
+source: 'harvested from persist/probes/p6-review/c1/tree/hack/alert-sim/scenarios/zp6c1/nu-settles-in-band.yaml
+  (was: P6 review circle 1)'
+model: '3.0'
+cluster:
+  nodes: 8
+  controller:
+    nodes:
+    - n7
+    - n8
+  prometheus: n8
+  coredns:
+  - n7
+  - n8
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a:
+  - n4
+  - n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a:
+  - n4
+  - n5
+  b: n6
+  for: 7m
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m
+  - 5m
+  to:
+  - 30m30s
+  - 32m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 2m
+      - 8m
+      to:
+      - 31m
+      - 34m

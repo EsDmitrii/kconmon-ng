@@ -1,0 +1,56 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): 60s-st120 prometheus: NodesUnreachable unexpected [-] 4m..5m30s;
+# st120 prometheus: NodesUnreachable unexpected [-] 3m..4m; st120 vmalert: NodesUnreachable unexpected [-]
+# 4m..4m30s
+name: rv-t43c-rr2-stg2-n7
+description: Three of seven nodes lost by the NodesUnreachable pending boundary form one ClusterNetworkDown.
+model: '3.0'
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+- {at: 30s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 8m]
+  to: [20m, 25m]
+profiles:
+  60s-st45:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    - {at: 45s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  60s-st60:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    - {at: 60s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  60s-st90:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    - {at: 90s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    row: R-t43c
+  60s-st120:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    row: R-t43c
+  st90:
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    - {at: 90s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  st120:
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+source: harvested from persist/probes/t43c-review/rr2/rr2-stg2-n7.yaml
+row: R-t43c

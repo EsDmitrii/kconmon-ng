@@ -1,0 +1,72 @@
+# zone-a and zone-b split for 20 minutes while half the pairs inside both zones are down, one more pair
+# inside zone-a coming and going.
+name: zone-intra-hover
+description: >-
+  Both group conditions hold and the arbitration term (the pairs within zones, more than pairsShare
+  down) moves across 50%: twelve of the 24 pairs within zone-a and zone-b stay down, n2-n4 adds two
+  more while it is cut. One trouble, one page within spec 2.4's 2-4 minutes, held to the end by the
+  alert that took it: with n2-n4 cut at the onset the share is past the bar and ClusterNetworkDown
+  takes it; with the pair cut later (zp-first) the cross-zone picture explains the onset and
+  ZonePartition does. The alert that took the onset keeps the event while it lasts
+  (kconmon:cluster_down_wins:bool, levels card A1; before L4 the pending alert followed the share).
+source: alerting design 3.0, sections 2.1, 2.4 and 3.4; triage row 12 (alerts.md ZonePartition Limits)
+model: "3.0"
+row: [T12]
+cluster: {nodes: 9, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8], zone-c: [n9]}, controller: {nodes: [n9]}, prometheus: n9, coredns: [n9], duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+  - {at: 0, event: pair_block, a: n1, b: [n2, n3], for: 20m}
+  - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+  - {at: 0, event: pair_block, a: n5, b: [n6, n7], for: 20m}
+  - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+  - {at: 0, event: pair_block, a: n2, b: n4, for: 90s}
+  - {at: 3m, event: pair_block, a: n2, b: n4, for: 90s}
+  - {at: 6m, event: pair_block, a: n2, b: n4, for: 90s}
+  - {at: 9m, event: pair_block, a: n2, b: n4, for: 90s}
+  - {at: 12m, event: pair_block, a: n2, b: n4, for: 90s}
+  - {at: 15m, event: pair_block, a: n2, b: n4, for: 90s}
+  - {at: 18m, event: pair_block, a: n2, b: n4, for: 90s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+      - {at: 0, event: pair_block, a: n1, b: [n2, n3], for: 20m}
+      - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+      - {at: 0, event: pair_block, a: n5, b: [n6, n7], for: 20m}
+      - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+      - {at: 0, event: pair_block, a: n2, b: n4, for: 4m}
+      - {at: 8m, event: pair_block, a: n2, b: n4, for: 4m}
+      - {at: 16m, event: pair_block, a: n2, b: n4, for: 4m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  "zp-first":
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+      - {at: 0, event: pair_block, a: n1, b: [n2, n3], for: 20m}
+      - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+      - {at: 0, event: pair_block, a: n5, b: [n6, n7], for: 20m}
+      - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+      - {at: 90s, event: pair_block, a: n2, b: n4, for: 90s}
+      - {at: 4m30s, event: pair_block, a: n2, b: n4, for: 90s}
+      - {at: 7m30s, event: pair_block, a: n2, b: n4, for: 90s}
+      - {at: 10m30s, event: pair_block, a: n2, b: n4, for: 90s}
+      - {at: 13m30s, event: pair_block, a: n2, b: n4, for: 90s}
+      - {at: 16m30s, event: pair_block, a: n2, b: n4, for: 90s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m30s]}
+  "zp-first-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+      - {at: 0, event: pair_block, a: n1, b: [n2, n3], for: 20m}
+      - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+      - {at: 0, event: pair_block, a: n5, b: [n6, n7], for: 20m}
+      - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+      - {at: 3m, event: pair_block, a: n2, b: n4, for: 3m}
+      - {at: 9m, event: pair_block, a: n2, b: n4, for: 3m}
+      - {at: 15m, event: pair_block, a: n2, b: n4, for: 3m}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

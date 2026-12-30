@@ -1,0 +1,138 @@
+---
+name: Release dry run
+
+# The draft job of release.yaml without its pushes, signatures, attestations and release, run by
+# hand before tagging: goreleaser in snapshot mode on the same .goreleaser.yaml (every binary,
+# archive, deb/rpm, SBOM and the four thin-Dockerfile images), the console image from
+# Dockerfile.console for both platforms, the krew manifest, the chart package and the release's ELF
+# check. The token is read-only and nothing logs in to a registry, so nothing here can publish.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Chart version or its prerelease. Leave empty to read Chart.yaml.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the release without publishing it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Like the draft job: no restored Go cache.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
+
+      # The syft release.yaml pins; goreleaser's `sboms` shells out to it.
+      - name: Install syft
+        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c  # v0.24.3
+        with:
+          syft-version: v1.55.0
+
+      - name: Compute version and validate chart and release notes
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION#v}"
+          if [ -z "$version" ]; then
+            version=$(awk '$1 == "version:" {print $2; exit}' charts/kconmon-ng/Chart.yaml)
+          fi
+          bash hack/release-inputs.sh "$version" > "$RUNNER_TEMP/current-release-notes.md"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
+      # The release's console build with a local export instead of the push, one directory per
+      # platform for the ELF check below.
+      - name: Build console image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
+        with:
+          context: .
+          file: Dockerfile.console
+          platforms: linux/amd64,linux/arm64
+          outputs: type=local,dest=${{ runner.temp }}/console
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.ver.outputs.build_date }}
+          labels: |
+            org.opencontainers.image.title=kconmon-ng-console
+            org.opencontainers.image.version=${{ steps.ver.outputs.version }}
+            org.opencontainers.image.source=https://github.com/EsDmitrii/kconmon-ng
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      # SBOMs included, unlike CI's snapshot; signing is the only part of `release` left out besides
+      # the publishing that --snapshot already skips.
+      - name: GoReleaser snapshot
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
+        with:
+          version: v2.19.0
+          args: release --snapshot --clean --skip=publish,sign
+
+      - name: Every image binary is a static ELF for its platform
+        run: |
+          python3 hack/image-elf-check.py \
+            --goreleaser-artifacts dist/artifacts.json \
+            --rootfs "linux/amd64=${RUNNER_TEMP}/console/linux_amd64" \
+            --rootfs "linux/arm64=${RUNNER_TEMP}/console/linux_arm64"
+
+      - name: Every archive has its SBOM and checksums.txt holds
+        working-directory: dist
+        run: |
+          sha256sum --strict -c checksums.txt
+          missing=0
+          for archive in *.tar.gz; do
+            if [ ! -s "${archive}.sbom.json" ]; then
+              echo "::error::${archive} has no SBOM"; missing=1
+            fi
+          done
+          exit "$missing"
+
+      # Against the snapshot's archives, whose names carry the snapshot version.
+      - name: Render the krew manifest
+        run: |
+          snapshot=$(jq -er '.version' dist/metadata.json)
+          ./krew/render-manifest.sh "$snapshot" dist "$RUNNER_TEMP/kconmon.yaml"
+          cat "$RUNNER_TEMP/kconmon.yaml"
+
+      - name: Set up Helm
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
+        with:
+          version: v4.3.2
+
+      # The publish job's packaging, prerelease annotation included, without the push.
+      - name: Package the Helm chart
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          if [[ "$VERSION" == *-* ]]; then
+            sed -i '/^annotations:$/a\  artifacthub.io/prerelease: "true"' charts/kconmon-ng/Chart.yaml
+          fi
+          helm package charts/kconmon-ng --version "$VERSION" --app-version "$VERSION" -d "$RUNNER_TEMP"
+          package="$RUNNER_TEMP/kconmon-ng-${VERSION}.tgz"
+          helm show chart "$package" > "$RUNNER_TEMP/packaged-chart.yaml"
+          grep -Fx "version: $VERSION" "$RUNNER_TEMP/packaged-chart.yaml"
+          grep -Fx "appVersion: $VERSION" "$RUNNER_TEMP/packaged-chart.yaml"
+          if [[ "$VERSION" == *-* ]]; then
+            grep -F 'artifacthub.io/prerelease: "true"' "$RUNNER_TEMP/packaged-chart.yaml"
+          fi
+          # Exercise the actual archive, including templates that .helmignore could omit.
+          helm template kconmon "$package" > /dev/null
+          helm template kconmon "$package" --set prometheusRule.enabled=true \
+            --set prometheusRule.resolution=15s > "$RUNNER_TEMP/packaged-rules.yaml"
+          grep -Fx 'kind: PrometheusRule' "$RUNNER_TEMP/packaged-rules.yaml"

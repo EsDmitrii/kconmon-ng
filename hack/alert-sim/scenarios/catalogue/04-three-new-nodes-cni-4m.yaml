@@ -1,0 +1,18 @@
+# Three nodes join at once at N=12; their pod network comes up 4 minutes after the agents start.
+name: 04-three-new-nodes-cni-4m
+description: >-
+  Spec 4.1 #4 for a node pool scale-up. The new nodes are in the NodeNetworkDown condition while their
+  datapath lags, which NodesUnreachable would count before NodeNetworkDown's for: nodes the controller
+  has known for less than NodeNetworkDown's for plus the fast and read windows are left out of the
+  count, so the join pages nothing. A new node whose network stays broken still pages NodeNetworkDown
+  on its own after its for.
+source: alerting design 3.0, section 4.1, entry 4; spec 2.2 (adding nodes is planned)
+model: "3.0"
+cluster: {nodes: 12}
+timeline:
+  - {at: 0, event: node_add, node: n10, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_add, node: n11, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_add, node: n12, pull: 60s, cni_delay: 4m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

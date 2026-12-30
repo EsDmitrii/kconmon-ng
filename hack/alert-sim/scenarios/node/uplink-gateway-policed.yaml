@@ -1,0 +1,42 @@
+# n2's gateway polices echo at 3% for 26 hours; then n2's uplink loses 10% for 15 minutes.
+name: uplink-gateway-policed
+description: >-
+  uplink-trace card A5 and U7: a router that rate-limits ICMP to itself drops 3% of n2's echoes to the
+  gateway from the start. Nothing pages for 26h: under youngFloor for the first 12h, then the 24h base
+  holds the 3% and the bar is 3 x base. Then n2's uplink loses 10% (private network): NodeUplinkDegraded{n2}
+  once. @U7: 10% loss on n2's pairs for 15m triggers NodeNetworkDegraded{n2} with the locus
+  `inside the cluster at n2`. @young-policed: policing alone can set locus 1 before the baseline
+  forms, without paging. The 26h warmup fits the test engines at 60s only.
+source: uplink-trace card section 2 (U7) and A.3 (A5)
+model: "3.0"
+row: [UT6b]
+tags: [slow]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 26h, duration: 45m, scrape: 60s, dedup: 60s}
+assert: {from: -25h}
+timeline:
+  - {at: -26h, event: gateway_policed, node: n2, pct: 3, seed: 5}
+  - {at: 0, event: uplink_loss, node: n2, pct: 10, pairs: false, for: 15m, seed: 6}
+expect:
+  # The policed gateway keeps the fast loss past half the floor after the fix, so the gateway arm holds
+  # until its 15m median falls under the stay bar (0.8 x 3 x base), 8-10m after the fix (UT6b).
+  - {alert: NodeUplinkDegraded, labels: {node: n2, scope: node, severity: warning}, from: [10m, 14m], to: [22m, 27m]}
+profiles:
+  U7:
+    row: [UT6a]
+    pending: false
+    timeline:
+      - {at: -26h, event: gateway_policed, node: n2, pct: 3, seed: 5}
+      - {at: 0, event: loss, node: n2, pct: 10, for: 15m, seed: 6}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n2, scope: node, severity: warning}, from: [3m, 14m], to: [16m, 32m], annotations: {locus: inside the cluster at n2}}
+    expect_records:
+      - {record: "kconmon:uplink_locus:code", labels: {node: n2}, max_over: [5m, 15m], value: 4}
+  young-policed:
+    row: [UT6a, U7-young-base]
+    cluster: {warmup: 1h, duration: 30m}
+    assert: {from: 0}
+    timeline:
+      - {at: -1h, event: gateway_policed, node: n2, pct: 3, seed: 5}
+    expect_silent: true
+    expect_records:
+      - {record: "kconmon:uplink_locus:code", labels: {node: n2}, max_over: [2m, 29m], value: 1}

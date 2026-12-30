@@ -1,0 +1,19 @@
+# The controller loses its RBAC on pods and ConfigMaps (403) for 20 minutes.
+name: 45-controller-forbidden
+description: >-
+  Spec 4.1 #45, the network part: the controller runs degraded (plan from registrations only), the
+  agents keep probing and every pair keeps its verdict, and no network alert fires.
+  KconmonControllerDegraded is 45-controller-forbidden-degraded-alert.
+source: alerting design 3.0, section 4.1, entry 45
+model: "3.0"
+row: [T103]
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: controller_degraded, reason: forbidden, for: 20m}
+expect:
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [5m, 5m30s], to: [19m30s, 20m]}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: all, destination_node: all}, value: 0}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}

@@ -572,6 +572,51 @@ func TestLoadDatabaseFromYAML(t *testing.T) {
 	}
 }
 
+func TestValidateDatabasePoolForAdvisoryLocks(t *testing.T) {
+	const prom = "http://prometheus:9090"
+	for _, tc := range []struct {
+		name                  string
+		scheduler, alerting   bool
+		key, keyFile, promURL string
+		minConns              int32
+	}{
+		{"idle", false, false, "", "", "", 1},
+		{"webhooks without alerting", false, false, validWebhookKey, "", prom, 1},
+		{"scheduler without controller", true, false, "", "", "", 3},
+		{"alerting without key", false, true, "", "", prom, 2},
+		{"alerting without Prometheus", false, true, validWebhookKey, "", "", 2},
+		{"watcher", false, true, validWebhookKey, "", prom, 3},
+		{"watcher with key file", false, true, "", "/secrets/key", prom, 3},
+		{"scheduler and alerting", true, true, "", "", prom, 4},
+		{"all loops", true, true, "", "/secrets/key", prom, 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := defaults()
+			cfg.Scheduler.Enabled, cfg.Alerting.Enabled = tc.scheduler, tc.alerting
+			cfg.Webhooks.EncryptionKey, cfg.Webhooks.EncryptionKeyFile = tc.key, tc.keyFile
+			cfg.Prometheus.URL = tc.promURL
+			cfg.Database.MaxConns = 1
+			if err := cfg.Validate(); err != nil {
+				t.Fatalf("no database: %v", err)
+			}
+			for _, file := range []bool{false, true} {
+				cfg.Database.DSN, cfg.Database.DSNFile = "postgres://host/db", ""
+				if file {
+					cfg.Database.DSN, cfg.Database.DSNFile = "", "/secrets/dsn"
+				}
+				cfg.Database.MaxConns = tc.minConns
+				if err := cfg.Validate(); err != nil {
+					t.Fatalf("dsnFile=%t, maxConns=%d: %v", file, tc.minConns, err)
+				}
+				cfg.Database.MaxConns--
+				if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "database.maxConns") {
+					t.Fatalf("dsnFile=%t, maxConns=%d: expected database.maxConns error, got %v", file, cfg.Database.MaxConns, err)
+				}
+			}
+		})
+	}
+}
+
 func TestValidateRejectsNonPostgresDSN(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -1398,5 +1443,61 @@ func TestSweeperConfigDefaultsAndValidation(t *testing.T) {
 	good := SweeperConfig{Enabled: true, Interval: time.Minute, CheckType: "icmp", Timeout: 2 * time.Second}
 	if err := good.validate(); err != nil {
 		t.Errorf("valid sweeper rejected: %v", err)
+	}
+}
+
+// webhooks.externalURL is what chat messages and Alertmanager-format bodies link to. An OIDC
+// install already states its public URL in redirectURL, so that is the fallback.
+func TestWebhookConsoleURL(t *testing.T) {
+	for _, tc := range []struct {
+		name, external, redirect, want string
+	}{
+		{name: "explicit", external: "https://console.example.com", want: "https://console.example.com"},
+		{name: "explicit wins over oidc", external: "https://console.example.com",
+			redirect: "https://sso-facing.example.com/api/v1/auth/oidc/callback", want: "https://console.example.com"},
+		{name: "derived from the oidc redirect", redirect: "https://console.example.com/api/v1/auth/oidc/callback",
+			want: "https://console.example.com"},
+		{name: "derived with a path prefix", redirect: "https://ops.example.com/kconmon/api/v1/auth/oidc/callback",
+			want: "https://ops.example.com/kconmon"},
+		{name: "neither", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Config{Webhooks: WebhooksConfig{ExternalURL: tc.external}}
+			c.Auth.OIDC.RedirectURL = tc.redirect
+			if got := c.WebhookConsoleURL(); got != tc.want {
+				t.Errorf("WebhookConsoleURL() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestWebhookExternalURLIsValidated(t *testing.T) {
+	for raw, wantErr := range map[string]bool{
+		"":                                   false,
+		"https://console.example.com":        false,
+		"http://console.example.com:8080/kc": false,
+		"console.example.com":                true,
+		"ftp://console.example.com":          true,
+		"https://console.example.com/":       true,
+	} {
+		err := (&WebhooksConfig{ExternalURL: raw}).validate(false)
+		if (err != nil) != wantErr {
+			t.Errorf("externalURL %q: validate = %v, want error %v", raw, err, wantErr)
+		}
+		if err != nil && !strings.Contains(err.Error(), "webhooks.externalURL") {
+			t.Errorf("externalURL %q: error %v does not name the key", raw, err)
+		}
+	}
+
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte("webhooks:\n  externalURL: https://console.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Webhooks.ExternalURL != "https://console.example.com" {
+		t.Errorf("webhooks.externalURL = %q after Load", cfg.Webhooks.ExternalURL)
 	}
 }

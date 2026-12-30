@@ -747,10 +747,10 @@ func TestAuditDetailAllowlistIsPinned(t *testing.T) {
 		// maintenance: the SCOPE alone. "reason" is free text, on the exact
 		// annotations "text" line.
 		"POST /api/v1/maintenance": {"scope"},
-		// webhooks: name + the event filter; NEVER "secret" (the HMAC signing key) and NEVER "url"
-		// (external infrastructure whose path routinely embeds a token).
-		"POST /api/v1/webhooks":     {"name", "events"},
-		"PUT /api/v1/webhooks/{id}": {"name", "events"},
+		// webhooks: name + the event filter + the format; NEVER "secret" (the HMAC signing key), NEVER
+		// "url" (external infrastructure whose path routinely embeds a token) and NEVER "chatId".
+		"POST /api/v1/webhooks":     {"name", "events", "format"},
+		"PUT /api/v1/webhooks/{id}": {"name", "events", "format"},
 		// alert rules: the NAME alone.
 		"POST /api/v1/alert-rules":     {"name"},
 		"PUT /api/v1/alert-rules/{id}": {"name"},

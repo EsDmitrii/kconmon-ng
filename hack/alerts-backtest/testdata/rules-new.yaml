@@ -1,0 +1,17 @@
+---
+# Rules-file shape: top-level groups.
+groups:
+  - name: kconmon-alerts
+    rules:
+      - alert: GapHeld
+        expr: gap_held > 0
+        for: 5m
+      - alert: GapBroken
+        expr: gap_broken > 0
+        for: 2m
+      - alert: ShortHeld
+        expr: short_held > 0
+        for: 30s
+      - alert: NewOnly
+        expr: new_only > 0
+        for: 1m

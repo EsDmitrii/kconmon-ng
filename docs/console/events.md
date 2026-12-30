@@ -23,7 +23,7 @@ Operator [annotations](metrics.md#annotations-and-maintenance-windows) are inter
 
 The **Type** filter offers, besides *All types*:
 
-- **Topology changed**: an agent registered, deregistered or was evicted after missing its heartbeats, or a node's zone label changed; the summary names the reason (`agent_registered`, `agent_deregistered`, `agent_evicted`, `zone_updated`). A node going Ready or NotReady is not an event here: the controller keeps node readiness for the topology view and publishes nothing when it changes.
+- **Topology changed**: an agent registered, deregistered or was evicted after missing its heartbeats (or replaced by the agent of a newer pod on its node), or a node's zone label changed; the summary names the reason (`agent_registered`, `agent_deregistered`, `agent_evicted`, `zone_updated`). A node going Ready or NotReady is not an event here: the controller keeps node readiness for the topology view and publishes nothing when it changes.
 - **Check observed**: a scheduled or continuous check produced a result worth reporting.
 - **MTR triggered**: an on-demand traceroute was dispatched, from a run or from `kubectl kconmon mtr` (see [Routes · MTR](routes-mtr.md#reactive-vs-manual-traces)). Reactive traces do not appear here.
 - **MTR completed**: that trace finished, with its hops.

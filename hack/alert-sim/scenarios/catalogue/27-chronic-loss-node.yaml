@@ -1,0 +1,67 @@
+# One node loses 0.5% of its packets all the time.
+name: 27-chronic-loss-node
+description: >-
+  Spec 4.1 #27, the first half. Every pair touching n4 loses 0.5% of its packets from the start of
+  the data, far below anything the fast alerts see. Its 24h loss is the median of its 15m windows,
+  above the 0.25% floor on all of n4's pairs and on two of every other node's twelve, so only n4 is
+  chronic; with minCoverage 1h and for 1h it pages two hours after the first windows are in.
+source: alerting design 3.0, section 4.1, entry 27; a node with a steady 0.5% loss
+model: "3.0"
+# A pair's 24h loss needs minCoverage of its 15m windows: this file runs at the schema minimum, 1h, on
+# 115 minutes of history (70 plus three 15m steps), so the pairs are covered an hour after the first
+# windows and the alert pages its for later, in the windows it had on 70 minutes without coverage
+# (degraded card Y4). The 13h profiles run at the default (Y3).
+cluster: {nodes: 7, warmup: 115m, duration: 2h}
+values: {prometheusRule.nodeNetworkLossChronic.minCoverage: 1h}
+timeline:
+  - {at: -115m, event: loss, node: n4, pct: 0.5, seed: 3}
+expect:
+  - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: [2m, 15m], to: end}
+profiles:
+  # vmalert at 60s dedup: the record's first windows land one 15m step of the subquery later.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 2h}
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: [2m, 25m], to: end}
+  # for at its schema minimum: the verdict pages as soon as it holds, well before the assert range.
+  "for0":
+    values: {prometheusRule.nodeNetworkLossChronic.for: 0s, prometheusRule.nodeNetworkLossChronic.minCoverage: 1h}
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: -2m, to: end}
+  # The loss one scrape later: the 15m windows of the record fall on other samples.
+  "shift15s":
+    timeline:
+      - {at: -114m45s, event: loss, node: n4, pct: 0.5, seed: 3}
+  # The slow group's 5m cadence and vmalert's delay, at their worst.
+  "lag":
+    slow_lag: 5m30s
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: [2m, 25m], to: end}
+  # The default minCoverage (12h) on 13h of history: the pairs are covered half a day after the first
+  # sample and the alert pages its for later (degraded card Y3).
+  # Five nodes: 13 hours of 15s samples of seven do not fit vmalert-tool's input.
+  "13h":
+    values: {}
+    cluster: {nodes: 5, warmup: 13h, duration: 1h}
+    timeline:
+      - {at: -13h, event: loss, node: n4, pct: 0.5, seed: 3}
+    expect:
+      # data start + 12h of windows + for 1h, as at 60s (13h0m and 13h1m30s there)
+      - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: [0, 1m30s], to: end}
+  "13h-60s":
+    values: {}
+    cluster: {scrape: 60s, dedup: 60s, warmup: 13h, duration: 1h}
+    timeline:
+      - {at: -13h, event: loss, node: n4, pct: 0.5, seed: 3}
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: [0, 1m30s], to: end}
+  # The coverage edge (degraded card Y5), for at 0s so the record itself is seen: on 11h30m of history the
+  # pairs hold 46 of the 48 windows minCoverage asks for, and nothing may page before the 48th is in.
+  "edge-60s":
+    values: {prometheusRule.nodeNetworkLossChronic.for: 0s}
+    cluster: {scrape: 60s, dedup: 60s, warmup: 11h30m, duration: 1h30m}
+    timeline:
+      - {at: -11h30m, event: loss, node: n4, pct: 0.5, seed: 3}
+    expect:
+      # measured: 30m (Prometheus) and 31m30s (vmalert), data start + 12h
+      - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: [30m, 31m30s], to: end}

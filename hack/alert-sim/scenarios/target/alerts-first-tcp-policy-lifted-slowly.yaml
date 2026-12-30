@@ -1,0 +1,40 @@
+# D2 (SWEEP D2): target/tcp-policy-lifted-slowly.yaml with kconmon-alerts evaluated before kconmon-verdicts, both engines.
+name: alerts-first-tcp-policy-lifted-slowly
+description: 'D2: target/tcp-policy-lifted-slowly.yaml with kconmon-alerts evaluated before kconmon-verdicts in both engines (Prometheus eval_phase,
+  vmalert group order), at 15s, 30s and 60s. The page set is the base''s: the read window holds a verdict sample whatever the order (spec 3.4).
+  30s takes the span of the base''s 15s and 60s windows.'
+source: SWEEP D2, hack/alert-sim/scenarios/target/tcp-policy-lifted-slowly.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+  eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+  vmalert_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+timeline:
+- {at: 0, event: tcp_block, dst: n1, for: 15m}
+- {at: 0, event: tcp_block, dst: n2, for: 18m}
+- {at: 0, event: tcp_block, dst: n3, for: 21m}
+- {at: 0, event: tcp_block, dst: n4, for: 24m}
+- {at: 0, event: tcp_block, dst: n5, for: 27m}
+- {at: 0, event: tcp_block, dst: n6, for: 30m}
+- {at: 0, event: tcp_block, dst: n7, for: 33m}
+expect:
+- alert: TCPProbesFailingClusterWide
+  labels: {scope: target, severity: warning}
+  from: [2m, 6m]
+  to: [33m, 35m]
+profiles:
+  30s:
+    cluster: {scrape: 30s, dedup: 30s}
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels: {scope: target, severity: warning}
+      from: [2m, 8m]
+      to: [33m, 38m]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels: {scope: target, severity: warning}
+      from: [3m, 8m]
+      to: [33m, 38m]

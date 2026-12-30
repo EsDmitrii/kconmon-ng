@@ -5,26 +5,27 @@
 **When someone says "the network is fine", answer with data.**
 
 kconmon-ng turns inter-node connectivity into a measured fact. An agent runs
-on every Kubernetes node and probes every other node over TCP, UDP and ICMP
-every five seconds, and once a minute checks that a full-size datagram with
-Don't Fragment set still crosses each pair (the path MTU probe, since 2.5.0);
+on every Kubernetes node and probes its assigned peers over TCP, UDP and
+ICMP every five seconds. Once a minute it checks that a full-size datagram
+with Don't Fragment set still crosses each monitored pair (the path MTU
+probe, since 2.5.0);
 it also resolves DNS from each node and can check HTTP endpoints you
 configure. Each probe is a specific act: a UDP probe sends a
-burst of 5 packets with a 250 ms reply timeout and computes loss as sent
-minus received over sent, while a TCP probe dials the peer with a 1 s
+burst of 5 packets 20 ms apart with one 1 s deadline for the replies and
+computes loss as sent minus received over sent, while a TCP probe dials the peer with a 3 s
 timeout. The default DNS check resolves
-`kubernetes.default.svc.cluster.local` through the pod's own resolver, and
+`kubernetes.default.svc.<cluster domain>.` (one A and one AAAA query) through the pod's own resolver, and
 explicit upstreams can be named instead.
 
-Every ordered node pair gets its own latency, jitter and packet-loss series,
-per protocol. A partial failure shows up as exactly that, instead of
+Each monitored direction gets its own measurements for each protocol.
+A partial failure shows up as exactly that, instead of
 vanishing into a green aggregate: UDP dropping on one pair while TCP stays
-clean, or DNS timing out from a single node. When a TCP, UDP or ICMP probe
-fails, the agent fires an MTR trace to that peer, so the bad hop is on record
-before anyone starts looking. One caution before a big rollout: pairs grow as
-N×(N−1) and each directed pair keeps 78 series, so read
-[Scaling and cardinality](metrics.md#scaling-and-cardinality) before pointing
-this at a large cluster.
+clean, or DNS timing out from a single node. During a loss episode
+the agent can trace selected peers and anchors automatically.
+The default topology covers all N×(N−1) directed pairs through 75 nodes
+and switches to sparse peering above that. Full metric detail exports 83
+series per monitored pair. See [Scaling and cardinality](metrics.md#scaling-and-cardinality)
+for topology and metric detail settings.
 
 On top of the measurements sit an N×N matrix, a topology map, MTR path
 history, incident timelines, Prometheus-evaluated alert rules, and a Time

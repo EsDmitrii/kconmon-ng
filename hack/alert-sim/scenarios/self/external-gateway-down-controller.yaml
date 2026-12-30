@@ -1,0 +1,31 @@
+name: external-gateway-down-controller
+description: >-
+  Card agent-self E8 (P31): self/external-gateway-down's three external agents down 0-120m with every
+  controller replica down 10m-100m. The kept words keep the cluster series' count and its N, so it is one
+  fleet series for the whole outage, not one series per agent and not two pages.
+source: card agent-self, line E8; triage row 79
+model: "3.0"
+cluster: {nodes: 4, external_agents: [ext1, ext2, ext3], duration: 130m}
+timeline:
+  - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+  - {at: 0, event: external_agent_down, agent: ext2, for: 120m}
+  - {at: 0, event: external_agent_down, agent: ext3, for: 120m}
+  - {at: 10m, event: controller_down, for: 90m}
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 7m], to: [120m, 122m]}
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [100m, 101m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 9m], to: [120m, 124m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m, 18m], to: [100m, 102m]}
+  "two-of-six":
+    cluster: {nodes: 4, external_agents: [ext1, ext2, ext3, ext4, ext5, ext6], duration: 130m}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 120m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 120m}
+      - {at: 10m, event: controller_down, for: 90m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [5m30s, 7m], to: [120m, 122m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [100m, 101m]}

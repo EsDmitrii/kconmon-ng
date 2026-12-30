@@ -1,0 +1,72 @@
+# Same 4/6 -> 3/6 cut as node/partial-cut-after-nnd. Keep its exact P6
+# release windows. The old 11m and 13m lower bounds are separately tested
+# with a real recovery in pair/independent-protocol-after-recovery.
+# A cut of four of n5's six pairs pages NodeNetworkDown and three stay cut for 30 minutes; at 15m TCP from
+# n5 to n6, a pair outside the cut, starts timing out while pings answer.
+name: tcf-beside-band-probe
+description: >-
+  The band keeps the pairs NodeNetworkDown explained quiet after its hysteresis runs out (the node
+  stays at half). n5 -> n6 is no pair of that cut: a TCP filter on it is a new trouble and pages
+  TCPChecksFailing within spec 2.4's 3-5 minutes, as it does on a node with no band (no-band). The node's
+  three remaining cut pairs exceed holdThreshold until 30m, exactly as in
+  node/partial-cut-after-nnd. Only those cut pairs belong to the incident.
+source: alerting design 3.0, sections 2.1, 2.4 and 3.5; triage row 28 (T4.12 review Minor 6)
+model: "3.0"
+row: [T28]
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+  - {at: 15m, event: tcp_block, src: n5, dst: n6, reason: timeout, for: 15m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+  - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 20m], to: [30m, 32m]}
+profiles:
+  # The TCPChecksFailing window is no-band-60s's.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [31m, 34m]}
+      - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 22m30s], to: [30m, 37m]}
+  # The same filter on a node with no cut: TCPChecksFailing pages.
+  "no-band":
+    timeline:
+      - {at: 15m, event: tcp_block, src: n5, dst: n6, reason: timeout, for: 15m}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 20m], to: [30m, 32m]}
+  "no-band-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 15m, event: tcp_block, src: n5, dst: n6, reason: timeout, for: 15m}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 22m30s], to: [30m, 37m]}
+  # UDP loss on n5 -> n6 instead.
+  "udp":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: loss, pct: 80, src: n5, dst: n6, protocols: [udp], for: 15m, seed: 5}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+      - {alert: UDPLossHigh, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 20m], to: [30m, 32m]}
+  "udp-no-band":
+    timeline:
+      - {at: 15m, event: loss, pct: 80, src: n5, dst: n6, protocols: [udp], for: 15m, seed: 5}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [18m, 20m], to: [30m, 32m]}
+  # The UDPLossHigh window is udp-no-band-60s's.
+  "udp-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: loss, pct: 80, src: n5, dst: n6, protocols: [udp], for: 15m, seed: 5}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [31m, 34m]}
+      - {alert: UDPLossHigh, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [19m, 23m], to: [31m, 36m]}
+  "udp-no-band-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 15m, event: loss, pct: 80, src: n5, dst: n6, protocols: [udp], for: 15m, seed: 5}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: n5, destination_node: n6, scope: pair, severity: warning}, from: [19m, 23m], to: [31m, 36m]}

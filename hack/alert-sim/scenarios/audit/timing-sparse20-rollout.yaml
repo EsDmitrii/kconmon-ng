@@ -1,0 +1,10 @@
+# Sparse mesh, 20 nodes, agent rollout maxUnavailable 1.
+name: timing-sparse20-rollout
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {nodes: [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20], zones: 3, zone_layout: interleave, controller: {nodes: [m01]}, prometheus: m02, coredns: [m01, m02], topology: sparse}
+timeline:
+  - {at: 0, event: rollout, maxUnavailable: 1, pull: 2s, step: 20s}
+expect_silent: true

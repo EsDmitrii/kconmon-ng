@@ -1,0 +1,19 @@
+# The controller runs degraded (403 on pods) when a node reboots for 20 minutes, its agent deregistering.
+name: controller-degraded-graceful-reboot
+description: >-
+  The control for controller-degraded-hang: a Deregister the degraded leader acknowledges takes the
+  node out of the peer lists at once, so its peers stop probing it before it goes down and nothing
+  pages for it. KconmonControllerDegraded pages as in 45-controller-forbidden-degraded-alert.
+source: alerting design 3.0, section 3.1 (owner decision 14.11, final review O-a)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: -5m, event: controller_degraded, reason: forbidden, for: 35m}
+  - {at: 0, event: reboot, node: n5, for: 20m}
+expect:
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 1m], to: [30m, 31m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 2m30s], to: [30m, 32m30s]}

@@ -42,6 +42,18 @@ func (q *Queries) AbandonRun(ctx context.Context, arg AbandonRunParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const claimEpisodeProjection = `-- name: ClaimEpisodeProjection :execrows
+UPDATE check_runs SET episode_pending = false WHERE id = $1 AND episode_pending
+`
+
+func (q *Queries) ClaimEpisodeProjection(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, claimEpisodeProjection, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countActiveRunsByInitiator = `-- name: CountActiveRunsByInitiator :one
 SELECT count(*)::bigint
 FROM check_runs
@@ -77,7 +89,7 @@ func (q *Queries) CountActiveRunsByInitiator(ctx context.Context, arg CountActiv
 const createRun = `-- name: CreateRun :one
 INSERT INTO check_runs (id, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, deadline_at)
 VALUES ($1, 'pending', $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at
+RETURNING id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending
 `
 
 type CreateRunParams struct {
@@ -120,6 +132,7 @@ func (q *Queries) CreateRun(ctx context.Context, arg CreateRunParams) (CheckRun,
 		&i.PairOk,
 		&i.PairFailed,
 		&i.DeadlineAt,
+		&i.EpisodePending,
 	)
 	return i, err
 }
@@ -205,7 +218,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at
+SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending
 FROM check_runs
 WHERE id = $1
 `
@@ -228,6 +241,7 @@ func (q *Queries) GetRun(ctx context.Context, id pgtype.UUID) (CheckRun, error) 
 		&i.PairOk,
 		&i.PairFailed,
 		&i.DeadlineAt,
+		&i.EpisodePending,
 	)
 	return i, err
 }
@@ -288,23 +302,113 @@ func (q *Queries) GetRunResults(ctx context.Context, arg GetRunResultsParams) ([
 	return items, nil
 }
 
+const insertEpisodeResult = `-- name: InsertEpisodeResult :one
+INSERT INTO check_results (run_id, source_node, destination_node, success, duration_ns, error, result, recorded_at, sample_seq)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0)
+RETURNING id, run_id, source_node, destination_node, success, duration_ns, error, result, recorded_at, sample_seq
+`
+
+type InsertEpisodeResultParams struct {
+	RunID           pgtype.UUID
+	SourceNode      string
+	DestinationNode string
+	Success         bool
+	DurationNs      int64
+	Error           string
+	Result          json.RawMessage
+	RecordedAt      time.Time
+}
+
+func (q *Queries) InsertEpisodeResult(ctx context.Context, arg InsertEpisodeResultParams) (CheckResult, error) {
+	row := q.db.QueryRow(ctx, insertEpisodeResult,
+		arg.RunID,
+		arg.SourceNode,
+		arg.DestinationNode,
+		arg.Success,
+		arg.DurationNs,
+		arg.Error,
+		arg.Result,
+		arg.RecordedAt,
+	)
+	var i CheckResult
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.SourceNode,
+		&i.DestinationNode,
+		&i.Success,
+		&i.DurationNs,
+		&i.Error,
+		&i.Result,
+		&i.RecordedAt,
+		&i.SampleSeq,
+	)
+	return i, err
+}
+
+const insertEpisodeRun = `-- name: InsertEpisodeRun :execrows
+INSERT INTO check_runs (id, created_at, started_at, finished_at, status, check_type, plane, spec,
+                        initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending)
+VALUES ($1, $2, $2, $3, $4,
+        'mtr', 'pod', $5, 'episode', $6, 1, $7, $8,
+        $3, $9)
+ON CONFLICT (id) DO NOTHING
+`
+
+type InsertEpisodeRunParams struct {
+	ID             pgtype.UUID
+	StartedAt      time.Time
+	FinishedAt     pgtype.Timestamptz
+	Status         string
+	Spec           json.RawMessage
+	InitiatorID    string
+	PairOk         int32
+	PairFailed     int32
+	EpisodePending bool
+}
+
+// An episode trace arrives finished, so its run is written terminal in one statement and stamped
+// with the trace's own start and end. The id is the report's: a report already on file (another
+// replica, a backfill after a reconnect) inserts nothing. A pending projection can still be retried.
+func (q *Queries) InsertEpisodeRun(ctx context.Context, arg InsertEpisodeRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertEpisodeRun,
+		arg.ID,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.Status,
+		arg.Spec,
+		arg.InitiatorID,
+		arg.PairOk,
+		arg.PairFailed,
+		arg.EpisodePending,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listRuns = `-- name: ListRuns :many
-SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at
+SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending
 FROM check_runs
 WHERE ($1::text IS NULL OR check_type = $1::text)
   AND ($2::text     IS NULL OR status = $2::text)
-  AND ($3::timestamptz IS NULL OR
-       (created_at, id) < ($3::timestamptz, $4::uuid))
+  AND ($3::text IS NULL OR initiator_kind = $3::text)
+  AND ($4::text IS NULL OR initiator_kind <> $4::text)
+  AND ($5::timestamptz IS NULL OR
+       (created_at, id) < ($5::timestamptz, $6::uuid))
 ORDER BY created_at DESC, id DESC
-LIMIT $5
+LIMIT $7
 `
 
 type ListRunsParams struct {
-	CheckType pgtype.Text
-	Status    pgtype.Text
-	CurTime   pgtype.Timestamptz
-	CurID     pgtype.UUID
-	Lim       int32
+	CheckType            pgtype.Text
+	Status               pgtype.Text
+	InitiatorKind        pgtype.Text
+	ExcludeInitiatorKind pgtype.Text
+	CurTime              pgtype.Timestamptz
+	CurID                pgtype.UUID
+	Lim                  int32
 }
 
 // Same keyset cursor shape as ListTopologyEvents/ListAuditEntries: (created_at, id) DESC.
@@ -312,6 +416,8 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]CheckRun,
 	rows, err := q.db.Query(ctx, listRuns,
 		arg.CheckType,
 		arg.Status,
+		arg.InitiatorKind,
+		arg.ExcludeInitiatorKind,
 		arg.CurTime,
 		arg.CurID,
 		arg.Lim,
@@ -338,6 +444,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]CheckRun,
 			&i.PairOk,
 			&i.PairFailed,
 			&i.DeadlineAt,
+			&i.EpisodePending,
 		); err != nil {
 			return nil, err
 		}
@@ -361,6 +468,29 @@ func (q *Queries) MarkRunStarted(ctx context.Context, id pgtype.UUID) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const pendingEpisodeResult = `-- name: PendingEpisodeResult :one
+SELECT r.id, r.run_id, r.source_node, r.destination_node, r.success, r.duration_ns, r.error, r.result, r.recorded_at, r.sample_seq FROM check_results r JOIN check_runs c ON c.id = r.run_id
+WHERE c.id = $1 AND c.episode_pending
+`
+
+func (q *Queries) PendingEpisodeResult(ctx context.Context, id pgtype.UUID) (CheckResult, error) {
+	row := q.db.QueryRow(ctx, pendingEpisodeResult, id)
+	var i CheckResult
+	err := row.Scan(
+		&i.ID,
+		&i.RunID,
+		&i.SourceNode,
+		&i.DestinationNode,
+		&i.Success,
+		&i.DurationNs,
+		&i.Error,
+		&i.Result,
+		&i.RecordedAt,
+		&i.SampleSeq,
+	)
+	return i, err
 }
 
 const reapStuckRuns = `-- name: ReapStuckRuns :execrows

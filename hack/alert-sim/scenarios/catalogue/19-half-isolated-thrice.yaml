@@ -1,0 +1,18 @@
+# Half of a six-node cluster isolated three times.
+name: 19-half-isolated-thrice
+description: >-
+  Spec 4.1 #19 at N=6 against spec 2.1: three of six isolated is a cluster outage, and the healthy
+  three see three of five peers down each time; the cluster explains every node's episodes, so
+  NodeNetworkFlapping stays silent. Two minutes is under ClusterNetworkDown's hold, so it pages none of
+  the three, and above all not after a cut has ended. Earlier heads paged one evaluation 30 s to 2 min after
+  the second and the third cut ended (Fable evidence review, table row 14: a pair's first failure after an agent
+  start is read a probe later than a repeat); it is silent now.
+source: alerting design 3.0, section 4.1, entry 19; half of a small cluster cut off three times
+model: "3.0"
+row: [W0.10]
+cluster: {nodes: 6, duration: 45m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n4, n5, n6], for: 2m}
+  - {at: 15m, event: segment_isolate, nodes: [n4, n5, n6], for: 2m}
+  - {at: 30m, event: segment_isolate, nodes: [n4, n5, n6], for: 2m}
+expect_silent: true

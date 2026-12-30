@@ -1,0 +1,54 @@
+# n5 cut from four of six peers, three of six from 7m to 30m (NodeNetworkDown's band); Prometheus scrapes nothing for a while.
+name: band-scrape-gap
+description: >-
+  Spec 2.2 and 2.4: a scrape gap of every target up to 5 minutes pages nothing new and resolves nothing
+  under way. NodeNetworkDown holds n5's half cut through its band before, during and after the gap; no
+  PairNetworkDown. A gap writes up 0 for every agent and leaves the controller silent, which is no
+  NodeLost of every node: the band's NodeLost release and the hold bar's NodeLost exclusion must not
+  read it as one.
+source: P6 review circle 1, B1
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+  - {at: 15m, event: scrape_gap, targets: all, for: 90s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+profiles:
+  "gap2m":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 2m}
+  "gap5m":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+  # The gap inside the hold bar's own window, gapBridge after the majority cut, before the band matters.
+  "hold-bar":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 8m, event: scrape_gap, targets: all, for: 2m}
+  "strict-gap":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3, n4], for: 30m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 4m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [31m, 34m]}
+  "hold-bar-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 9m, event: scrape_gap, targets: all, for: 3m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [31m, 34m]}

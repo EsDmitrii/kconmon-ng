@@ -1,0 +1,23 @@
+# The agent process on a live node is down for 10m: the node answers ICMP, TCP is refused.
+name: verdict-agent-down
+description: >-
+  An agent down on a live node is no network event: every source gets TCP refused while ICMP
+  answers, so pair_tcp_only_down holds towards the node and pair_down never does; its UDP echo
+  is gone, so UDP loss is total and two of three probes fail. The dead agent scrapes nothing, so
+  its own outbound pairs have no verdict at all until it is back, and then they read 0 again.
+  Refused is not network-class, so no node has an episode.
+source: alerting design 3.0, sections 3.4 and 4.1 #23
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 14m}
+timeline:
+  - {at: 0, event: agent_crash, node: n5, restart_after: 10m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning, node: n5}, from: 9m30s, to: 14m}
+expect_records:
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5}, value: 0}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5}, value: 0}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: [n1, n4], destination_node: n5}, value: 1, from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: [n1, n4], destination_node: n5}, value: [0.66, 0.67], from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n5, destination_node: [n1, n2, n3, n4, n6, n7]}, value: absent, from: [30s, 2m], to: [10m, 11m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

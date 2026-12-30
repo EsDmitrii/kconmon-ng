@@ -1,0 +1,14 @@
+# Node dies, Node object deleted 5m later.
+name: timing-node-removed-abrupt
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise / missed: PairWentSilent x6 14m30s..64m. 3.0 target: NodeLost{n5} until deletion.
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_remove, node: n5, drained: false}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n1, n2, n3, n4, n6, n7], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 14m30s, to: 1h4m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 15m30s, to: 1h5m, engine: vmalert}

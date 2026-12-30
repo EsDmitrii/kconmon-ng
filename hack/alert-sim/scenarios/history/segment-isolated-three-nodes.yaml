@@ -1,0 +1,25 @@
+# Replay: three nodes of one provider segment are cut off from the rest of the cluster for 31m.
+name: segment-isolated-three-nodes
+description: >-
+  Spec 4.2: one NodesUnreachable for the three, nothing per node or per pair, the healthy nodes
+  quiet. Inputs from the real incident in a 125-node sparse cluster scraped at 60s with 60s dedup:
+  pings to each of the three failed from every other node for about 30 minutes, the three were
+  NotReady for 30 minutes and not scraped (their exporters read up 0), no reboot; the members of
+  the segment stay connected to each other. The 15s profile keeps the sparse plan on 20 nodes
+  (the size that fits the test engines at 15s); the 60s profile is the cluster itself.
+source: alerting design 3.0, section 4.2; inputs from the real incident (metrics and alerts)
+model: "3.0"
+row: [H-promtool-cap]
+tags: [slow]
+cluster: {nodes: 20, topology: sparse, duration: 45m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n08, n09, n10], for: 31m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [31m, 33m], annotations: {summary: "3 nodes unreachable: n08, n09, n10"}}
+profiles:
+  "60s":
+    cluster: {nodes: 125, topology: sparse, scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+      - {at: 0, event: segment_isolate, nodes: [n008, n009, n010], for: 31m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 7m], to: [31m, 35m], annotations: {summary: "3 nodes unreachable: n008, n009, n010"}}

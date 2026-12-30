@@ -1,0 +1,81 @@
+# Five bursts of 8% packet loss, 210 seconds every nine minutes.
+name: stand-bursty-loss
+description: >-
+  S6 follow-up, degraded card B1. Compare aligned and staggered scrapes
+  and the alerts-first evaluation order at minute resolution.
+  Five 210s bursts every nine minutes. At 15s the median sits at the
+  entry boundary and this trace stays silent. At 60s require one continuous
+  episode from the second burst through the recovery hold after 39m30s.
+source: stand bursty-loss, degraded card amendment 3 B1 and End
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 5m
+  duration: 50m
+  eval_phase: {kconmon-alerts: 23s, kconmon-verdicts: 29s}
+  scrape_phase: {n2: 10s}
+timeline:
+  - {at: 0, event: loss, node: n2, pct: 8, seed: 5, for: 3m30s}
+  - {at: 9m, event: loss, node: n2, pct: 8, seed: 6, for: 3m30s}
+  - {at: 18m, event: loss, node: n2, pct: 8, seed: 7, for: 3m30s}
+  - {at: 27m, event: loss, node: n2, pct: 8, seed: 8, for: 3m30s}
+  - {at: 36m, event: loss, node: n2, pct: 8, seed: 9, for: 3m30s}
+expect_silent: true
+profiles:
+  "60s":
+    row: P16
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 30s, n2: 55s, n3: 55s, n4: 20s, n5: 25s}}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n2, scope: node, severity: warning}, from: [14m30s, 17m30s], to: [44m30s, 49m30s]}
+  # Aligned targets show how the order and phase of the first scrapes
+  # affect which burst first crosses the median.
+  aligned-60s:
+    row: P16
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: 0s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n2, scope: node, severity: warning}, from: [14m30s, 17m30s], to: [44m30s, 49m30s]}
+
+  # The stand starts its alert group before the verdict group. The
+  # simulator deduplicates records at write time, unlike a live TSDB.
+  alerts-first-60s:
+    row: P16
+    cluster: {vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}, scrape: 60s, dedup: 60s, scrape_phase: {n1: 30s, n2: 55s, n3: 55s, n4: 20s, n5: 25s}}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n2, scope: node, severity: warning}, from: [14m30s, 17m30s], to: [44m30s, 49m30s]}
+
+  # STT Calico 08:44 UTC. The first hourly zone baseline samples the
+  # second burst's tail. Its next slow evaluation cannot end the page.
+  first-hour:
+    cluster:
+      warmup: 44m
+      duration: 52m
+      scrape: 60s
+      dedup: 60s
+      scrape_phase: {n1: 30s, n2: 55s, n3: 55s, n4: 20s, n5: 25s}
+      vmalert_phase: {kconmon-alerts: 3s, kconmon-records: 6s, kconmon-verdicts: 19s}
+    slow_lag: 2m
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n2}, from: [14m30s, 17m30s], to: [44m30s, 49m30s]}
+
+  # The first short burst fills most of the available median on a fresh
+  # installation. Without a second burst there is nothing to page.
+  cold-single:
+    row: P16
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: 0s, duration: 22m}
+    timeline:
+      - {at: 0, event: loss, node: n2, pct: 8, seed: 5, for: 3m30s}
+    expect_silent: true
+
+  # A sustained incident still enters on a cold start. Allow another
+  # full median after recovery to catch any second page.
+  cold-sustained:
+    row: P16
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: 0s, duration: 45m}
+    timeline:
+      - {at: 0, event: loss, node: n2, pct: 8, seed: 5, for: 20m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n2, scope: node, severity: warning}, from: [6m, 10m], to: [25m, 29m]}

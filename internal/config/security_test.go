@@ -127,7 +127,9 @@ func TestAgentSecurityValidation(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := DefaultConfig()
+			flap := cfg.Agent.Flap
 			cfg.Agent = tt.agent
+			cfg.Agent.Flap = flap
 			err := NewLoader("").validate(cfg)
 			if tt.wantErr == "" {
 				if err != nil {

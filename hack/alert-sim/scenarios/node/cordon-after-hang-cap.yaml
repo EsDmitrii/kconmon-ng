@@ -1,0 +1,70 @@
+name: cordon-after-hang-cap
+source: task-review-levels B1, D2 cap and cap-60s
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 58m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 50m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n6
+  for: 10m
+  restart_after: 60s
+- at: 15m
+  event: cordon
+  node: n5
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m30s
+  - 4m30s
+  to:
+  - 40m
+  - 41m30s
+- alert: NodeLost
+  labels:
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 40m
+  - 42m30s
+  to:
+  - 50m
+  - 51m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      duration: 58m
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 4m
+      - 9m
+      to:
+      - 40m
+      - 42m
+    - alert: NodeLost
+      labels:
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 40m
+      - 43m
+      to:
+      - 50m
+      - 54m

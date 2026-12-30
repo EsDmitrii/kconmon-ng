@@ -20,6 +20,8 @@ sql:
             go_type: "encoding/json.RawMessage"
           - column: "audit_log.detail"
             go_type: "encoding/json.RawMessage"
+          - column: "alert_watcher_state.state"
+            go_type: "encoding/json.RawMessage"
           - column: "check_runs.spec"
             go_type: "encoding/json.RawMessage"
           - column: "check_results.result"

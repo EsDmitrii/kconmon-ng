@@ -1,0 +1,17 @@
+# Three nodes; one loses its egress for 15 minutes.
+name: three-nodes-egress-cut
+description: >-
+  At N=3 a node verdict needs both peers (min(3, N-1) = 2 checkers): n3 cannot reach either of them,
+  so NodeNetworkDown (egress).
+source: alerting design 3.0, section 3.4
+model: "3.0"
+cluster: {nodes: 3, prometheus: n1}
+timeline:
+  - {at: 0, event: iptables, node: n3, direction: egress, scope: all, for: 15m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [15m, 17m], annotations: {direction: "egress: it cannot reach its peers"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [15m, 18m], annotations: {direction: "egress: it cannot reach its peers"}}

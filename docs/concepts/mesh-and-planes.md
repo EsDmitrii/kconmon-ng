@@ -130,9 +130,17 @@ two full-size tries lost in a row on a congested path is not rare. A lossy
 path therefore tends to read `unreachable` rather than red. Every size above
 64 bytes lost, the found size lost on its second send, or the budget spent
 before anything above 64 bytes crossed all end as `unreachable`, which
-writes no result counter; the pair's loss shows on the UDP plane instead. A
+writes no result counter and, since 3.0.0, removes the pair's path MTU gauge
+until the next verdict; the pair's loss shows on the UDP plane instead. A
 truncated search that did find a size is still confirmed and reported as a
 black hole at that size.
+
+An ICMP frag-needed can arrive after its datagram's wait is over. The socket
+then hands it to the next send, whatever that send's size. With the router's
+number it still ends the search as `reduced` at that number, wherever it
+lands, the confirmation included. Without one (macOS cannot read the number
+back) it names no size, so after a lost datagram the agent sends that step
+once more and counts the size as too big only if the second send fails too.
 
 A failed path MTU probe triggers no MTR trace: a traceroute walks the path
 with small packets and cannot show a size problem. External targets are
@@ -194,37 +202,26 @@ it catches, and how to reproduce it, is in
 At registration the controller reads each agent's node label named by
 `config.failureDomainLabel` (default `topology.kubernetes.io/zone`) and hands
 the zone back, so every peer metric carries `source_zone` and
-`destination_zone` with no per-agent configuration. This needs
-`controller.leaderElection: true`, because the controller starts its node
-informer only with leader election on. An explicit `agent.zone` value always wins, and a node with no zone
+`destination_zone` with no per-agent configuration. Since 3.0.0 this works
+with `controller.leaderElection: false` too, which earlier releases needed on
+for the node informer. An explicit `agent.zone` value always wins, and a node with no zone
 label simply has empty zone labels (the Console's Topology page will say so
 out loud).
 
 Zones are also a measurement plane of their own: every peer probe is recorded
 a second time under only `(source_zone, destination_zone)`. Each agent
 exports its own set per destination zone, so the family grows as N×Z
-instead of N². Two bundled alert rules, `ZoneChecksFailing` and
-`ZoneLossHigh`, read only that family, and the `agent.metrics.detail:
-zone-only` scrape mode keeps only it. See the
-[zone aggregates](../metrics.md#agent-zone-aggregates) reference.
+instead of N². The `agent.metrics.detail: zone-only` scrape mode keeps only
+it. See the [zone aggregates](../metrics.md#agent-zone-aggregates) reference.
 
-Two design choices in the zone alerts answer questions people rightly ask.
-`ZoneLossHigh` computes loss from the zone packet *counters* (sent minus
-received over sent) rather than averaging the per-pair loss-ratio gauges,
-because an average would weight an idle pair the same as a busy one and
-report a number no packet ever experienced. And its default threshold is 0.1
-where the per-pair `UDPLossHigh` uses 0.5, because the zone aggregate dilutes
-any single link by the pair count: with N node pairs between two zones, one
-dead link reads about 1/N. That only means "the fabric, not one link" once N
-is large enough. Below about ten node pairs (up to eight for a UDP-only
-break) one dead link crosses 0.1 by itself, and `ZoneChecksFailing` crosses
-0.05 below twenty pairs (up to six when only one protocol fails), so both
-fire next to `UDPLossHigh` for one pair. On the kind demo stand, zone-a to zone-c is six pairs, and
-blackholing UDP on one of them put `ZoneLossHigh` at 13.9% and
-`ZoneChecksFailing` at 5.6%. In clusters that small, raise
-`prometheusRule.zoneLossHigh.threshold` and
-`prometheusRule.zoneChecksFailing.threshold` if you want the zone alerts to
-page only for the fabric.
+The zone alert is not built on that family. ZonePartition counts the
+per-pair verdicts between two zones (half or more of the cross-zone pairs
+down, from two sources towards two destinations), because a zone aggregate
+dilutes any single link by the pair count and cannot tell a split from one
+bad node. Under `zone-only` there are no per-pair verdicts, so ZonePartition
+and the node and pair alerts never fire; ZonePathMTUBlackHole is the one
+alert that reads the zone family. The 2.5.2 alerts `ZoneChecksFailing` and
+`ZoneLossHigh` are gone ([where they went](../reference/alerts.md#removed-in-300)).
 
 <figure markdown="span">
   ![Zone Heatmap Grafana dashboard during a staged break, 06:11 to 06:26 UTC: from-to tables with zones a, b and c as rows and columns for UDP packet loss, p95 UDP RTT, p95 ICMP RTT, TCP failure ratio, UDP failure ratio and MTR traces triggered over 1h; zone c between 68.7% and 70.1% as a row and a column on loss and both failure ratios, the c to c cells empty, and both RTT tables green](../img/zone-heatmap.png){ loading=lazy }
@@ -236,14 +233,17 @@ page only for the fabric.
 Per-pair, per-protocol measurement is the point of the tool, and it is also
 the bill. Where the series come from: the four per-pair histograms (TCP
 connect, TCP total, UDP RTT, ICMP RTT) cost 16 series each on the shared
-13-bucket scale (13 buckets plus `+Inf`, `_sum` and `_count`), for 64, plus
-three loss/jitter gauges, the two path MTU gauges (the size that crossed and
-the size probed at), the `probe_intended` plan gauge, and four result
-counters split by `result`. That is 78 active series per directed pair,
-growing quadratically: about 770k series at 100 nodes. The path MTU probe
+13-bucket scale (13 buckets plus `+Inf`, `_sum` and `_count`), and TCP connect
+18 on its 15 buckets, for 66, plus three loss/jitter gauges, the two path MTU
+gauges (the size that crossed and the size probed at), the `probe_intended`
+plan gauge, four result counters split by `result` and the two UDP packet
+counters. That is 83 active series per directed pair, growing quadratically:
+about 822k series at 100 nodes. A failing pair adds one `tcp_failures_total`
+series per failure reason, up to 7. The path MTU probe
 (since 2.5.0) accounts for four of them per pair and one gauge per agent,
 about 40 thousand series at 100 nodes.
-**50–100 nodes is the production-proven envelope.**
+Use full mesh through 75 nodes. Above 75 use sparse. See the
+[topology support matrix](../metrics.md#topology-support) for directed pair counts.
 
 !!! warning "Version skew: the zone family comes from the agent image"
     Everything zone-flavoured reads the `kconmon_ng_zone_*` family, and that
@@ -260,7 +260,7 @@ about 40 thousand series at 100 nodes.
 The levers that exist today, in one line each:
 
 - `agent.metrics.detail: counters-only` drops the per-pair histograms
-  (78 → 14 series per pair) while every pair alert keeps firing.
+  (83 → 17 series per pair) while every pair alert keeps firing.
 - `agent.metrics.detail: zone-only` drops per-pair series entirely and keeps
   the zone plane (N×Z series sets, linear in N), subject to the version-skew
   warning above.
@@ -278,7 +278,55 @@ without either. Running plain Prometheus instead, copy the equivalent
 [Levers that exist today](../metrics.md#levers-that-exist-today).
 
 The full arithmetic, what each checker costs and what each mode keeps, is in
-[Scaling and cardinality](../metrics.md#scaling-and-cardinality). A sparse
-mesh (`topology.mode: sparse`, since v2.3.0) probes a structured subset of
-pairs instead of all of them and is the lever for fleets past the full-mesh
-envelope; even with it, do not plan a 1000-node full mesh.
+[Scaling and cardinality](../metrics.md#scaling-and-cardinality). A
+[sparse mesh](#sparse-mesh) (`topology.mode: sparse`, since v2.3.0) probes a
+structured subset of pairs instead of all of them and is the lever for fleets
+past the full-mesh envelope; even with it, do not plan a 1000-node full mesh.
+
+## Sparse mesh
+
+With `topology.mode: sparse` the controller's leader plans which pairs are
+probed, and every agent probes only the peers its list names. The plan is
+made of nodes and is the same function the alert simulator in
+`hack/alert-sim` runs, so simulated incidents and backtests describe what the
+controller does:
+
+- Each node probes `topology.sparse.probersPerNode` nodes (default 6, an even
+  number from 2 to 16) and is probed by as many. The nodes are ordered by a
+  hash of the name rather than alphabetically: the nodes of one rack or
+  segment, which sort next to each other, do not end up checking only each
+  other, so a rack that goes dark still has probers outside it.
+- With 4 probers or fewer the plan is two independent hashed permutations,
+  half of a node's targets from each. The second permutation is the first of
+  up to 2000 re-hashed orders that shares no edge with the first, which is
+  what makes the probers of a node distinct and independent.
+- With more than 4 probers the plan is one hashed ring: each node probes the
+  `probersPerNode` nodes after it in the first permutation. A second
+  permutation without a shared edge almost never exists at that size, so the
+  controller does not look for one. In- and out-degree are the same; the
+  probers of a node are a contiguous stretch of that ring rather than two
+  independent halves.
+- Should the search for 4 probers or fewer ever fail, the plan is the same
+  one-ring shape and the controller logs one warning per fleet. None of the
+  fleets tested, up to 150 nodes, has needed more than a few hundred orders.
+- Every ordered pair of zones keeps at least one probe: a pair the
+  permutations left uncovered gets one edge between the two zones' first nodes
+  in the first permutation.
+- Fleets of at most `probersPerNode` nodes are a full mesh, and fleets smaller
+  than `topology.sparse.autoThreshold` stay on the full mesh in sparse mode.
+  The chart sets that threshold to 76, so a default install is full mesh
+  through 75 nodes and sparse above.
+- An agent that goes silent while its pod is still there is lost, not gone:
+  the node stays in the plan and its probers keep probing it, so the plan
+  does not move during exactly the outage it should measure.
+- An [external agent](../external-agents.md#presence-registered-lost-departed)
+  is a node of its own in the plan, named by its agent id, so a host named
+  like a cluster node is never merged into that node. A lost one stays
+  planned for a day.
+
+The plan is a pure function of the node names, their zones and
+`probersPerNode`, so every controller replica computes the same one. The
+probe count grows as `probersPerNode`×N instead of N×(N−1), and so do the
+per-pair series. `ringDegree` and `zoneChords`, the 2.x knobs of a ring
+sorted by name plus cross-zone chords, are removed in 3.0.0 (see
+[Configuration](../configuration.md#validation-rules-the-loader-enforces)).

@@ -107,9 +107,7 @@ const en = {
 
   /* The permission string is interpolated, never translated: it is what authz/roles.go spells. */
   "permission.requires": "Requires the {permission} permission",
-  "permission.body":
-    "Queries go through the console's guarded Prometheus proxy, and the proxy needs promql:query. A role without " +
-    "it sees this instead of an editor whose every run would be refused.",
+  "permission.body": "Ask an administrator for promql:query to run queries against Prometheus from the console.",
 } as const;
 
 export type PromQLConsoleKey = keyof typeof en;
@@ -170,7 +168,5 @@ export const promqlConsoleDict: Dictionary<PromQLConsoleKey> = defineDict(en, {
   "queryFailed": "запрос не выполнен",
 
   "permission.requires": "Нужно право {permission}",
-  "permission.body":
-    "Запросы идут через защищённый прокси консоли к Prometheus, а прокси нужно право promql:query. Роль без него " +
-    "видит эту карточку вместо редактора, каждый запуск в котором был бы отклонён.",
+  "permission.body": "Чтобы выполнять запросы к Prometheus из консоли, запросите у администратора право promql:query.",
 });

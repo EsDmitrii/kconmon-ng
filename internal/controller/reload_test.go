@@ -162,15 +162,15 @@ func TestControllerReloadReplansTopology(t *testing.T) {
 
 	sparse := cloneControllerConfig(cfg)
 	sparse.Topology = config.TopologyConfig{Mode: config.TopologyModeSparse,
-		Sparse: config.SparseTopologyConfig{RingDegree: 1}}
+		Sparse: config.SparseTopologyConfig{ProbersPerNode: 2}}
 	c.ApplyConfig(sparse)
 	plan := c.ProbePlan()
 	if len(plan) != 6 {
 		t.Fatalf("sparse plan after the reload covers %d agents, want 6: %v", len(plan), plan)
 	}
 	for id, peers := range plan {
-		if len(peers) != 1 {
-			t.Errorf("agent %s probes %v under ringDegree 1, want one ring successor", id, peers)
+		if len(peers) != 2 {
+			t.Errorf("agent %s probes %v under probersPerNode 2, want two targets", id, peers)
 		}
 	}
 

@@ -1,0 +1,93 @@
+# SPLIT: history/uplink-adm-kuber-10-3011.yaml with kconmon-records in group order ARV-RVA (Prometheus, then vmalert where it differs).
+name: split-ARV-RVA-uplink-adm-kuber-10-3011
+description: 'SPLIT: history/uplink-adm-kuber-10-3011.yaml with in Prometheus kconmon-alerts first, then kconmon-records,
+  then kconmon-verdicts (the records read the verdicts an evaluation late and the alerts read the records one more), in vmalert
+  kconmon-records first, then kconmon-verdicts, then kconmon-alerts (the records an evaluation behind the verdicts the alerts
+  read at once; vmalert''s alerts-before-verdicts order is D2''s and the same as before the split), in both engines (Prometheus
+  eval_phase, vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead,
+  which holds a sample in any group order (spec 3.4). 30s takes the span of the source''s 15s and 60s windows (D2).'
+source: SPLIT, hack/alert-sim/scenarios/node/alerts-first-uplink-adm-kuber-10-3011.yaml
+model: '3.0'
+row:
+- UT6b
+cluster:
+  nodes:
+  - n08
+  - n09
+  - n10
+  segments:
+    s1:
+      nodes:
+      - n08
+      - n09
+      gateway: 88.198.126.65
+    s2:
+      nodes:
+      - n10
+      gateway: 138.199.240.1
+  anchors:
+    cloudflare: 1.1.1.1
+    google: 8.8.8.8
+    hetzner: 185.12.64.1
+  eval_phase:
+    kconmon-alerts: 5s
+    kconmon-records: 13s
+    kconmon-verdicts: 24s
+  vmalert_phase:
+    kconmon-records: 1s
+    kconmon-verdicts: 2s
+    kconmon-alerts: 3s
+timeline:
+- at: 0
+  event: uplink_loss
+  node: n10
+  pct: 9.5
+  anchor_pct: 8.5
+  tcp_only_pairs: 0.6
+  for: 50m
+  seed: 30
+expect:
+- alert: NodeUplinkDegraded
+  labels:
+    node: n10
+    scope: node
+    severity: warning
+  from:
+  - 10m
+  - 15m
+  to:
+  - 51m
+  - 53m
+profiles:
+  30s:
+    cluster:
+      scrape: 30s
+      dedup: 30s
+    expect:
+    - alert: NodeUplinkDegraded
+      labels:
+        node: n10
+        scope: node
+        severity: warning
+      from:
+      - 10m
+      - 16m
+      to:
+      - 51m
+      - 56m
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeUplinkDegraded
+      labels:
+        node: n10
+        scope: node
+        severity: warning
+      from:
+      - 10m
+      - 16m
+      to:
+      - 52m
+      - 56m

@@ -1,0 +1,17 @@
+# One of two nodes hangs for 20 minutes.
+name: 15-dead-node-n2
+description: >-
+  Spec 4.1 #15, N=2. Two nodes have no node network verdict (one peer is one view), so only the
+  controller's NodeLost pages. Prometheus runs on the surviving node.
+source: alerting design 3.0, section 4.1, entry 15
+model: "3.0"
+cluster: {nodes: 2, prometheus: n1}
+timeline:
+  - {at: 0, event: node_hang, node: n2, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n2, scope: node, severity: warning}, from: [2m, 4m], to: [20m, 23m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n2, scope: node, severity: warning}, from: [3m, 6m], to: [20m, 24m]}

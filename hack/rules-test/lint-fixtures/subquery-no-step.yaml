@@ -1,0 +1,8 @@
+# 2.5 layout (no kconmon-verdicts group): a subquery without a step
+groups:
+  - name: kconmon-ng
+    rules:
+      - alert: TCPChecksFailing
+        expr: 'max_over_time(rate(kconmon_ng_tcp_errors_total[1m])[5m:]) > 0'
+        for: 5m
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#tcpchecksfailing"}

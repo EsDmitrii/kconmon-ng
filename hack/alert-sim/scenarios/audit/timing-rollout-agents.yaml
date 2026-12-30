@@ -1,0 +1,10 @@
+# Agent DaemonSet rollout, maxUnavailable 1.
+name: timing-rollout-agents
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: rollout, maxUnavailable: 1, pull: 2s, step: 20s}
+expect_silent: true

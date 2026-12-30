@@ -1,0 +1,65 @@
+# Reviewer probe (t411-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-t411-probe-disarm-long-tail
+# P6 row 26, cards/node-terms.md:120 O13. The armed band has no time cap above 40%.
+description: A 4/6 cut settles at 3/6. NodeNetworkDown lasts until repair even after the fast episode falls.
+source: 'harvested from persist/probes/t411-review/probe-disarm-long-tail.yaml (was: review probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  warmup: 70m
+  duration: 40m
+timeline:
+- at: -60m
+  event: node_hang
+  node: n5
+  for: 60s
+  recover: resume
+- at: -45m
+  event: node_hang
+  node: n5
+  for: 60s
+  recover: resume
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m30s
+  - 6m30s
+  to: 31m
+- alert: NodeNetworkFlapping
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 14m30s
+  - 15m

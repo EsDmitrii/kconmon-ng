@@ -1,0 +1,15 @@
+# Two nodes of zone-a lose three of zone-b, both ways, for 20 minutes.
+name: partial-zone-cut
+description: >-
+  Six of the sixteen pairs each way between the zones down (37.5%), from two sources towards three
+  destinations, measured from both sides (Prometheus and the controller in a third zone): under
+  ZonePartition's half, and no node loses a majority. No group or node alert pages; the twelve cut
+  pairs are PairNetworkDown's, one series each.
+source: alerting design 3.0, section 3.5 (ZonePartition)
+model: "3.0"
+cluster: {nodes: 9, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8], zone-c: [n9]}, controller: {nodes: [n9]}, prometheus: n9, coredns: [n9], duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: [n1, n2], b: [n6, n7, n8], for: 20m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: [n6, n7, n8], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n6, n7, n8], destination_node: [n1, n2], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}

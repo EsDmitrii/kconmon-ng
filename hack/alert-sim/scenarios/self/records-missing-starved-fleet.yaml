@@ -1,0 +1,21 @@
+name: records-missing-starved-fleet
+description: >-
+  Review agent-self B1 (F6): every agent starved on CPU 0-25m (a CPU limit too low for the fleet).
+  kconmon:pair_down:bool drops every starved source, so it has no series at all while the agents are
+  still scraped. One trouble, one page: the fleet KconmonAgentStarved, no KconmonRecordsMissing.
+source: review agent-self, blocker B1; card agent-self F6
+model: "3.0"
+cluster: {nodes: 5, duration: 35m}
+timeline:
+  - {at: 0, event: agent_starve, node: n1, for: 25m}
+  - {at: 0, event: agent_starve, node: n2, for: 25m}
+  - {at: 0, event: agent_starve, node: n3, for: 25m}
+  - {at: 0, event: agent_starve, node: n4, for: 25m}
+  - {at: 0, event: agent_starve, node: n5, for: 25m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 11m], to: [25m30s, 26m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 12m], to: [27m30s, 30m30s]}

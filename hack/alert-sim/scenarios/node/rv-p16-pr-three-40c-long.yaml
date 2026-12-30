@@ -1,0 +1,28 @@
+# P16 review probe. Degraded card rules below, DG5 recovery in section A3.2.
+name: rv-p16-pr-three-40c-long
+description: probe, three of seven lossy near CND's bar
+model: '3.0'
+cluster: {nodes: 7, duration: 50m}
+timeline:
+- {at: 0, event: loss, node: n4, pct: 40, seed: 23, for: 40m}
+- {at: 0, event: loss, node: n5, pct: 40, seed: 24, for: 40m}
+- {at: 0, event: loss, node: n6, pct: 40, seed: 25, for: 40m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as node/degraded-three-lossy.yaml@40c-long-60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 26m30s, to: 48m, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: [n4, n5, n6], scope: node, severity: warning}, from: 13m, to: 26m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 14m, to: 50m, engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n4, scope: node, severity: warning}, from: 12m, to: 14m, engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n5, scope: node, severity: warning}, from: 12m, to: 14m, engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n6, scope: node, severity: warning}, from: 12m, to: 14m, engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-three-40c-long.yaml
+# S1. The sources arm takes the nodes and holds them through the last recovery.
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 10m, to: [45m30s, 46m]}
+expect_records:
+  - {record: 'kconmon:cluster_degraded_hold:bool', value: 2, max_over: [7m, 13m]}
+  - {record: 'kconmon:node_degraded_owner:state', labels: {node: [n4, n5, n6]}, value: 2, max_over: [30m, 40m]}
+row: P16

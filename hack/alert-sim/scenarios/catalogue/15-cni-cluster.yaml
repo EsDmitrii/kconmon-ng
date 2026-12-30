@@ -1,0 +1,36 @@
+# The pod network dies on every node but the two that run the controller and Prometheus.
+name: 15-cni-cluster
+description: >-
+  Spec 4.1 #15, the whole cluster through the CNI. Prometheus scrapes over the pod network, so a CNI
+  dead everywhere leaves nothing to measure; the cluster that can still be measured is the one where
+  the CNI survives on Prometheus's and the controller's nodes. Their agents see the other five down,
+  each from both: one ClusterNetworkDown, and the five NodeNetworkDown (dead pod network) conditions
+  stay quiet under it.
+source: alerting design 3.0, section 4.1, entry 15
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n3, for: 20m}
+  - {at: 0, event: pod_net_down, node: n4, for: 20m}
+  - {at: 0, event: pod_net_down, node: n5, for: 20m}
+  - {at: 0, event: pod_net_down, node: n6, for: 20m}
+  - {at: 0, event: pod_net_down, node: n7, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n3, n4, n5, n6, n7"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The console's agent-missing template with the chart's KconmonAgentsMissing off: computed from the
+  # controller's gauges, it stays quiet under ClusterNetworkDown as the chart's alert does. It paged the
+  # five nodes whose agents the controller lost.
+  "console-own":
+    values: {prometheusRule.kconmonAgentsMissing.enabled: false}
+    console: {ConsoleAgentMissing: {template: agent-missing, for: 1m}, ConsoleAgentMissingNow: {template: agent-missing, for: 0s}}
+  "60s-console-own":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonAgentsMissing.enabled: false}
+    console: {ConsoleAgentMissing: {template: agent-missing, for: 1m}, ConsoleAgentMissingNow: {template: agent-missing, for: 0s}}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

@@ -1,0 +1,32 @@
+# n5 holds NodeNetworkDown on three of six pairs cut for 30 minutes; at 20m TCP from n6 to n5's agent fails while pings answer.
+name: tcf-beside-band
+description: >-
+  NodeNetworkDown's hold explains the node's down pairs (pair_down), not every verdict on its pairs:
+  a TCP filter between n6 and n5 that starts while n5 sits in its hysteresis band is a second trouble
+  (spec 2.1, 2.3) and pages TCPChecksFailing on its own time. The udp profile does the same with UDP
+  loss on n5's pair with n6 (NodeNetworkDegraded off, so the node's lossy cut pairs do not take it).
+source: alerting design 3.0, sections 2.1, 2.3 and 3.5; T4.12 review Minor 6; triage row 28
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+  - {at: 20m, event: tcp_block, src: n6, dst: n5, for: 10m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+  - {alert: TCPChecksFailing, labels: {source_node: n6, destination_node: n5, scope: pair, severity: warning}, from: [23m, 25m], to: [30m30s, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [31m, 34m]}
+      - {alert: TCPChecksFailing, labels: {source_node: n6, destination_node: n5, scope: pair, severity: warning}, from: [24m, 28m], to: [33m, 37m]}
+  "udp":
+    values: {prometheusRule.nodeNetworkDegraded.enabled: false}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 20m, event: loss, pct: 80, pair: [n5, n6], protocols: [udp], for: 10m, seed: 3}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+      - {alert: UDPLossHigh, labels: {source_node: [n5, n6], destination_node: [n5, n6], scope: pair, severity: warning}, from: [23m, 25m], to: [30m, 32m]}

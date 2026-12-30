@@ -1,0 +1,30 @@
+# n4 and n5 each cut from four of seven peers; at 7m one comes back and three of seven stay cut to 30m.
+name: nu-settles-in-band
+description: >-
+  Spec 2.1: one trouble, one page. Two nodes cut at once page NodesUnreachable; at 7m both settle at
+  three of seven, inside NodeNetworkDown's band, and stay there to 30m. NodesUnreachable counts them
+  through their bands for as long as the event lasts: no resolve at the strict hold's end and no
+  NodeNetworkDown per node after it.
+source: P6 review circle 1, B3
+model: "3.0"
+cluster: {nodes: 8, controller: {nodes: [n7, n8]}, prometheus: n8, coredns: [n7, n8], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: [n4, n5], b: [n1, n2, n3], for: 30m}
+  - {at: 0, event: pair_block, a: [n4, n5], b: n6, for: 7m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 5m], to: [30m30s, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 8m], to: [31m, 34m]}
+  # A node held in its band on its own is no node of a later event: the hang of n3, one of its cut
+  # peers (so n5's own share does not move), is NodeLost alone, not a NodesUnreachable of two.
+  "band-beside-lost":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n6, for: 7m}
+      - {at: 15m, event: node_hang, node: n3, for: 8m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+      - {alert: NodeLost, labels: {node: n3, scope: node, severity: warning}, from: [18m, 19m], to: [22m30s, 23m30s]}

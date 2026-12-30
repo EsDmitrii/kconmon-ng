@@ -1,0 +1,39 @@
+# Zone-a and zone-b split for 20 minutes; zone-a and zone-c lose 7 of their 16 pairs, both ways, all along.
+name: zone-hold-other-pair
+description: >-
+  The latch is per zone pair: zone-a and zone-c sit at 44% both ways, past holdThreshold (40%) and never
+  at threshold, so that zone pair never held ZonePartition's condition and stays out of it while zone-a
+  and zone-b, split, keep their own latch armed. The zones annotation names one zone pair. No node loses
+  more than half of its pairs. The seven zone-a/zone-c pairs page independently.
+source: alerting design 3.0, section 2.4; fix round 2 mutation check (the latch joined on the zone pair)
+model: "3.0"
+cluster: {nodes: 13, zones: {zone-a: [n01, n02, n03, n04], zone-b: [n05, n06, n07, n08], zone-c: [n09, n10, n11, n12], zone-d: [n13]}, controller: {nodes: [n13]}, prometheus: n13, coredns: [n13], duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+  - {at: 0, event: pair_block, a: n01, b: [n09, n10], for: 25m}
+  - {at: 0, event: pair_block, a: n02, b: [n10, n11], for: 25m}
+  - {at: 0, event: pair_block, a: n03, b: [n11, n12], for: 25m}
+  - {at: 0, event: pair_block, a: n04, b: n12, for: 25m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 23m], annotations: {zones: "zone-a ↔ zone-b"}}
+  - {alert: PairNetworkDown, labels: {source_node: n01, destination_node: [n09, n10], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n09, n10], destination_node: n01, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: n02, destination_node: [n10, n11], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n10, n11], destination_node: n02, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: n03, destination_node: [n11, n12], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n11, n12], destination_node: n03, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: n04, destination_node: n12, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+  - {alert: PairNetworkDown, labels: {source_node: n12, destination_node: n04, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [25m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [20m, 24m], annotations: {zones: "zone-a ↔ zone-b"}}
+      - {alert: PairNetworkDown, labels: {source_node: n01, destination_node: [n09, n10], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n09, n10], destination_node: n01, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: n02, destination_node: [n10, n11], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n10, n11], destination_node: n02, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: n03, destination_node: [n11, n12], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n11, n12], destination_node: n03, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: n04, destination_node: n12, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}
+      - {alert: PairNetworkDown, labels: {source_node: n12, destination_node: n04, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 8m], to: [25m, 29m]}

@@ -1,0 +1,72 @@
+# Reviewer probe (fable-evidence), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+row: E-engines
+name: rv-fable-thrash-2
+description: probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+  evict_grace: 0s
+  node_grace: 50s
+timeline:
+- at: 0
+  event: kubelet_down
+  node: n5
+  for: 20m
+- at: 0
+  event: agent_hang
+  node: n5
+  for: 20m
+- at: 0
+  event: kubelet_down
+  node: n6
+  for: 20m
+- at: 0
+  event: agent_hang
+  node: n6
+  for: 20m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m30s
+      # L1-L3, cards/levels.md:40-41, D3/D5. At 60s the last return allows up to four minutes.
+      to: [19m30s, 21m]
+source: harvested from persist/probes/fable-evidence/sc/thrash-2.yaml
+expect:
+- alert: NodesUnreachable
+  labels:
+    namespace: default
+    scope: nodes
+    severity: critical
+  from:
+  - 3m
+  - 4m
+  to:
+  - 19m30s
+  - 20m
+  engine: prometheus
+- alert: NodesUnreachable
+  labels:
+    namespace: default
+    scope: nodes
+    severity: critical
+  from:
+  - 3m
+  - 4m
+  # L1-L3, cards/levels.md:40-41: the end is the last return (20m) + [0, 1m30s] at 15s. node-terms holds the group
+  # one read past a simultaneous return in vmalert (21m).
+  to: 21m
+  engine: vmalert

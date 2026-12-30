@@ -1,0 +1,36 @@
+name: zone-recovery-gap
+description: >-
+  The partition heals while Prometheus is down. On resumption, counters can
+  still include pre-gap failures. No new cluster degradation should page.
+  With rules stalled instead, the two hung nodes stay part of the partition
+  through the first fresh evaluation.
+source: group-nu O2 and O3
+model: "3.0"
+cluster:
+  nodes: 9
+  zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8], zone-c: [n9]}
+  controller: {nodes: [n9]}
+  prometheus: n9
+  coredns: [n9]
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+timeline:
+  - &split {at: 0, event: pair_block, a: [n1, n2, n3, n4], b: [n5, n6, n7, n8], for: 20m}
+  - &first {at: 0, event: node_hang, node: n4, for: 20m, restart_after: 60s}
+  - &second {at: 0, event: node_hang, node: n8, for: 20m, restart_after: 60s}
+  - {at: 18m, event: prometheus_down, for: 5m}
+expect:
+  - alert: ZonePartition
+    labels: &zones {scope: zones, severity: critical}
+    from: [3m, 13m]
+    to: [18m30s, 30m30s]
+profiles:
+  rule-stall:
+    timeline:
+      - *split
+      - *first
+      - *second
+      - {at: 7m30s, event: rule_hole, for: 5m}
+    expect:
+      - {alert: ZonePartition, labels: *zones, from: [3m, 7m30s], to: [18m30s, 30m30s]}

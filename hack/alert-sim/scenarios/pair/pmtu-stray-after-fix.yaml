@@ -1,0 +1,41 @@
+# n5's hole of 20 minutes is fixed; one probe on every path of n5 fails 6 minutes after the fix.
+name: pmtu-stray-after-fix
+description: >-
+  Card pmtu Amendment 1, O12 (P19b): one failed probe 6m to about 22m after a fix pages nothing. The old
+  hole's failures plus the new one hold the 30m arm's verdict for the next 10 minutes; the clear's 30m
+  memory, which counts while the last 10m hold at most two failures, lets the three passes after the stray
+  clear it before the `for` runs out. The first page only.
+source: card pmtu (cards/pmtu.md) Amendment 1; persist/probes/cards-dp/tree-rpm/hack/alert-sim/scenarios/zcard/am1-repeat.yaml
+model: "3.0"
+cluster: {zones: 2, duration: 50m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+  - {at: 26m, event: pmtu_hole, node: n5, mtu: 1400, for: 1m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+profiles:
+  stray-12m:
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+      - {at: 32m, event: pmtu_hole, node: n5, mtu: 1400, for: 1m}
+  # ZonePathMTUBlackHole's zone-family arm (agent.metrics.detail: zone-only): a zone pair's hole fixed at
+  # 20m, then one failed probe on every path between the zones. It has the 10m memory only, so the stray
+  # pages again for 5 minutes (P 31m30s..36m30s at 26m); the expectation is the first page only.
+  zone-only:
+    cluster: {zones: 2, detail: zone-only, duration: 50m}
+    values: {serviceMonitor.enabled: true}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+      - {at: 26m, event: pmtu_hole, zones: [z1, z2], for: 1m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  zone-only-12m:
+    cluster: {zones: 2, detail: zone-only, duration: 50m}
+    values: {serviceMonitor.enabled: true}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+      - {at: 32m, event: pmtu_hole, zones: [z1, z2], for: 1m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}

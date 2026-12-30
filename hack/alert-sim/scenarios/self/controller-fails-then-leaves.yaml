@@ -1,0 +1,29 @@
+# Both controller pods fail their scrapes for 30s, then leave service discovery for 15 minutes.
+name: controller-fails-then-leaves
+description: >-
+  A controller pod that fails a scrape on its way out (a hang, then deletion) leaves no target behind:
+  no leader and nothing left to scrape is one KconmonControllerDown, factBridge + for after the last
+  leader sample (6m at 15s, 7m30s at 60s), and never KconmonControllerNotScraped while the failed
+  scrapes age out of its window.
+source: alerting design 3.0, sections 2.1 and 3.5; triage row 71
+model: "3.0"
+cluster: {nodes: 4, duration: 30m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: controller, for: 30s}
+  - {at: 30s, event: controller_down, for: 15m}
+expect:
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [15m30s, 16m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: scrape_gap, targets: controller, for: 1m}
+      - {at: 1m, event: controller_down, for: 15m}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [7m, 9m], to: [16m, 18m30s]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: scrape_gap, targets: controller, for: 30s}
+      - {at: 45s, event: controller_down, for: 15m}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [5m45s, 6m45s], to: [15m45s, 16m45s]}

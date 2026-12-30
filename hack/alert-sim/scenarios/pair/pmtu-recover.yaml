@@ -1,0 +1,95 @@
+# n5 loses full-size packets on every path for 20 minutes, then the hole is fixed.
+name: pmtu-recover
+description: >-
+  Card pmtu, row 50 (P19 M1): a hole that failed every probe and now passes three in a row is fixed, so
+  the alert ends within the clear window (fix + 3m to 5m at 15s, fix + 4m to 7m at 60s) instead of
+  draining the 10m failure window. Profiles: R1 (base, 60s), R2 (pair, pair-both), R3 under zone-only
+  (the zone-family arm), R4 (short: fixed 30s after the page), R6 (the hole returns 6m and 14m after the
+  fix), and a stray failure on the third probe after the fix (the clear needs three passes, not two).
+source: card pmtu (cards/pmtu.md) R1-R6; probe persist/probes/cards-dp/tree/hack/alert-sim/scenarios/zcard/pmtu-recover.yaml
+model: "3.0"
+cluster: {zones: 2, duration: 45m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+profiles:
+  "60s":
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 45m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [23m, 27m]}
+  pair:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 20m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  pair-both:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], both_directions: true, for: 20m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: PathMTUBlackHole, labels: {source_node: n4, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  zone-only:
+    cluster: {zones: 2, detail: zone-only, duration: 45m}
+    values: {serviceMonitor.enabled: true}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  # R4: fixed 30s after the page. It never read a full 10m of failures, so it may drain as today.
+  short:
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 9m30s}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [12m30s, 20m30s]}
+  short-60s:
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 9m30s}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [12m30s, 20m30s]}
+  # R6 (card Amendment 1): the hole comes back within about 26m of the fix; the pair is known, so the 30m arm
+  # reads it at the first failed probe and the second page comes `for` later, at the second start + 6m..7m30s.
+  # Past 26m (repeat-35m) it reads as a first onset.
+  repeat-6m:
+    cluster: {zones: 2, duration: 60m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+      - {at: 26m, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [32m, 33m30s], to: [49m, 51m]}
+  repeat-14m:
+    cluster: {zones: 2, duration: 70m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+      - {at: 34m, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [40m, 41m30s], to: [57m, 59m]}
+  repeat-35m:
+    cluster: {zones: 2, duration: 90m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+      - {at: 55m, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [63m, 65m], to: [78m, 80m]}
+  # Two probes pass after the fix, the third fails: the hole is not fixed until three pass after it.
+  stray:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 20m}
+      - {at: 22m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [25m, 28m]}
+    # The alert reads the record through a max over the last evaluations, so a clear of one evaluation
+    # between two passes and the stray shows only in the record: it must hold through the stray.
+    expect_records:
+      - {record: "kconmon:pair_pmtu_blackhole:ratio", labels: {source_node: n3, destination_node: n4}, value: [0.3, 1], from: 20m, to: 25m}
+  # Card pair-identity J1: against the byte order, the series is {n3, n4} and the summary says n4 → n3.
+  pair-reverse:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n4, n3], for: 20m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n4, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [23m, 25m], direction: "n4 → n3"}

@@ -1,0 +1,18 @@
+name: notready-blink-pending
+description: >-
+  Card agent-self M2 (P23, triage row 60). n6's kubelet is down 60s at 2m (a NotReady blink); its agent
+  pod is Pending from 3m to 35m. The blink costs the pod arm nothing: KconmonAgentsMissing{n6} once, half
+  a podWindow plus for after the pod went out.
+source: card agent-self, line M2; triage row 60
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 2m, event: kubelet_down, node: n6, for: 60s}
+  - {at: 3m, event: agent_pending, node: n6, for: 32m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [11m, 13m], to: [35m, 37m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [11m, 15m], to: [35m, 39m]}

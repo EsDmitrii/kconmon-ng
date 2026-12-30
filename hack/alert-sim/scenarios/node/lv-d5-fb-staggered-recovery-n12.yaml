@@ -1,0 +1,27 @@
+# The summary naming the held nodes (card section 4) is asserted once the annotation exists: TODO-impl.
+name: lv-d5-fb-staggered-recovery-n12
+description: 'Levels card line D5 (L3): a group outage recovers node by node, the last back at 23m: one ClusterNetworkDown
+  to the last node''s End, nothing else (no page per level).'
+source: cards/levels.md section 2, line D5
+model: '3.0'
+row: L3
+cluster: {nodes: 12, duration: 45m}
+timeline:
+- {at: 0, event: node_hang, node: n08, for: 15m}
+- {at: 0, event: node_hang, node: n09, for: 17m}
+- {at: 0, event: node_hang, node: n10, for: 19m}
+- {at: 0, event: node_hang, node: n11, for: 21m}
+- {at: 0, event: node_hang, node: n12, for: 23m}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [23m, 24m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [23m, 27m]

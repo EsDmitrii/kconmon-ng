@@ -1,0 +1,28 @@
+# Cordon a node ten minutes after it hangs.
+name: stand-cordon-after-hang
+description: >-
+  NotReady precedes the cordon. The node stays lost until unpause.
+  Only a cordon before the hang should mask this incident.
+source: kconmon-stand cordon-after-hang, node/rv-fable-fb-hang-then-cordon and catalogue/09-node-hang-1h
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 60m
+  duration: 48m
+  eval_phase: {kconmon-alerts: 9s, kconmon-verdicts: 24s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 5s, n2: 5s, n3: 10s, n4: 10s, n5: 10s}
+timeline:
+  - {at: 0, event: node_hang, node: n4, for: 40m, recover: resume}
+  - {at: 10m, event: cordon, node: n4, for: 30m}
+expect:
+  - {alert: NodeLost, labels: {node: n4, scope: node, severity: warning}, from: [2m, 4m], to: [40m, 42m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 25s, n2: 45s, n3: 55s, n4: 45s, n5: 40s}}
+    expect:
+      - {alert: NodeLost, labels: {node: n4, scope: node, severity: warning}, from: [3m, 6m], to: [40m, 44m]}

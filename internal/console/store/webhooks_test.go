@@ -124,6 +124,20 @@ func TestWebhookInputValidateRejects(t *testing.T) {
 
 // TestWebhookEventsAreTheClosedSet pins the VALUES, not just the count; the literal strings here
 // are deliberately NOT the constants.
+func TestWebhookURLSchemeRejectionDoesNotEchoTheURL(t *testing.T) {
+	// Slack and Telegram URLs carry their credential in the path, and the 422 detail goes back
+	// to the caller and into import results.
+	in := validWebhookInput()
+	in.URL = "api.telegram.org/bot123456:EXAMPLE-TOKEN/sendMessage"
+	err := in.Validate()
+	if err == nil {
+		t.Fatal("Validate accepted a URL without a scheme")
+	}
+	if strings.Contains(err.Error(), "EXAMPLE-TOKEN") {
+		t.Errorf("rejection echoes the URL: %v", err)
+	}
+}
+
 func TestWebhookEventsAreTheClosedSet(t *testing.T) {
 	want := map[string]bool{
 		"incident.created":  true,
@@ -169,6 +183,123 @@ func TestWebhookEventRejectionNamesEveryAcceptedValue(t *testing.T) {
 		if !strings.Contains(err.Error(), ev) {
 			t.Errorf("rejection message does not name %q: %v", ev, err)
 		}
+	}
+}
+
+func TestWebhookFormatValidation(t *testing.T) {
+	telegram := func(chatID string) WebhookInput {
+		in := validWebhookInput()
+		in.Format = WebhookFormatTelegram
+		in.URL = "https://api.telegram.example.com/bot123456:abc-DEF/sendMessage"
+		in.ChatID = chatID
+		return in
+	}
+	withFormat := func(format string) WebhookInput {
+		in := validWebhookInput()
+		in.Format = format
+		return in
+	}
+
+	accepted := []struct {
+		name string
+		in   WebhookInput
+	}{
+		{"empty format reads as generic", withFormat("")},
+		{"generic", withFormat(WebhookFormatGeneric)},
+		{"slack", withFormat(WebhookFormatSlack)},
+		{"alertmanager", withFormat(WebhookFormatAlertmanager)},
+		{"telegram with a user chat id", telegram("123456789")},
+		{"telegram with a supergroup chat id", telegram("-1001234567890")},
+		{"telegram with a channel username", telegram("@ops_alerts")},
+		{"telegram url with a query string", func() WebhookInput {
+			in := telegram("42")
+			in.URL += "?disable_notification=false"
+			return in
+		}()},
+	}
+	for _, tc := range accepted {
+		t.Run("accepts/"+tc.name, func(t *testing.T) {
+			in := tc.in
+			if err := in.Validate(); err != nil {
+				t.Errorf("Validate(%+v) = %v, want nil", tc.in, err)
+			}
+		})
+	}
+
+	rejected := []struct {
+		name string
+		in   WebhookInput
+		// phrase is what the operator must read: the field the refusal is about.
+		phrase string
+	}{
+		{"unknown format", withFormat("teams"), "format"},
+		{"format in the wrong case", withFormat("Slack"), "format"},
+		{"telegram without a chat id", telegram(""), "chatId"},
+		{"telegram chat id that is neither a number nor a username", telegram("ops alerts"), "chatId"},
+		{"telegram chat id with a bare @", telegram("@"), "chatId"},
+		{"telegram chat id over the length bound", telegram(strings.Repeat("9", 21)), "chatId"},
+		{"telegram chat id with a control character", telegram("42\n"), "chatId"},
+		{"chat id on a slack endpoint", func() WebhookInput {
+			in := withFormat(WebhookFormatSlack)
+			in.ChatID = "42"
+			return in
+		}(), "chatId"},
+		{"chat id on a generic endpoint", func() WebhookInput {
+			in := withFormat("")
+			in.ChatID = "42"
+			return in
+		}(), "chatId"},
+		{"telegram url without the sendMessage method", func() WebhookInput {
+			in := telegram("42")
+			in.URL = "https://api.telegram.example.com/bot123456:abc-DEF"
+			return in
+		}(), "url"},
+	}
+	for _, tc := range rejected {
+		t.Run("rejects/"+tc.name, func(t *testing.T) {
+			in := tc.in
+			err := in.Validate()
+			if err == nil {
+				t.Fatalf("Validate(%+v) = nil, want an error", tc.in)
+			}
+			if !strings.HasPrefix(err.Error(), "store: webhook: ") {
+				t.Errorf("error %q lacks the prefix httpapi maps to 422", err)
+			}
+			if !strings.Contains(err.Error(), tc.phrase) {
+				t.Errorf("error %q does not name %q", err, tc.phrase)
+			}
+		})
+	}
+}
+
+// The web form routes a 422 to a field by the first phrase it finds, so a chatId refusal must not
+// name the url and a url refusal must not name chatId.
+func TestWebhookFormatRefusalsNameOneField(t *testing.T) {
+	in := validWebhookInput()
+	in.Format = "teams"
+	err := in.Validate()
+	if err == nil {
+		t.Fatal("Validate accepted an unknown format")
+	}
+	for _, f := range []string{"generic", "slack", "telegram", "alertmanager"} {
+		if !strings.Contains(err.Error(), f) {
+			t.Errorf("format rejection does not name %q: %v", f, err)
+		}
+	}
+
+	in = validWebhookInput()
+	in.Format = WebhookFormatTelegram
+	in.URL = "https://api.telegram.example.com/bot1:x/sendMessage"
+	err = in.Validate()
+	if err == nil || strings.Contains(strings.ToLower(err.Error()), "url") {
+		t.Errorf("missing chatId refusal = %v, want one that does not mention the url", err)
+	}
+
+	in.ChatID = "42"
+	in.URL = "https://api.telegram.example.com/bot1:x/getMe"
+	err = in.Validate()
+	if err == nil || strings.Contains(strings.ToLower(err.Error()), "chatid") {
+		t.Errorf("telegram url refusal = %v, want one that does not mention chatId", err)
 	}
 }
 

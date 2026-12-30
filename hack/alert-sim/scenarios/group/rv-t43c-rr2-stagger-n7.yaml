@@ -1,0 +1,79 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43c-rr2-stagger-n7
+description: probe, three dead at N=7 within 30 s is one ClusterNetworkDown
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n7
+  for: 20m
+  restart_after: 60s
+- at: 30s
+  event: node_hang
+  node: n5
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 2m
+  - 8m
+  to:
+  - 20m
+  - 25m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+  60s-st15:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 15s
+      event: node_hang
+      node: n5
+      for: 20m
+      restart_after: 60s
+  st60:
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 60s
+      event: node_hang
+      node: n5
+      for: 20m
+      restart_after: 60s
+source: harvested from persist/probes/t43c-review/rr2/rr2-stagger-n7.yaml
+row: R-t43c

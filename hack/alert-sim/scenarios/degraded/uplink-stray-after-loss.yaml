@@ -1,0 +1,30 @@
+# REG1 (battery O12-stray30s on history/uplink-adm-kuber-10-1111 @60s, red since FLOOR)
+name: uplink-stray-after-loss
+description: 'n10''s uplink loses 4% for 17m, then 30s at 23m (the stray of a real incident, adm-kuber): NodeNetworkDegraded{n10}
+  for the loss and nothing after the stray, no ClusterNetworkDegraded. In a three-node cluster the typical pair is n10''s
+  own, so a stray whose 15m median reads between 0.8 x the floor and the floor must not turn the cluster band''s share and
+  peer exclusion on.'
+source: REG1 (battery O12-stray30s on history/uplink-adm-kuber-10-1111 @60s, red since FLOOR)
+model: '3.0'
+row: [UT6a, UT6b]
+cluster:
+  nodes: [n08, n09, n10]
+  segments:
+    s1:
+      nodes: [n08, n09]
+      gateway: 88.198.126.65
+    s2:
+      nodes: [n10]
+      gateway: 138.199.240.1
+  anchors: {cloudflare: 1.1.1.1, google: 8.8.8.8, hetzner: 185.12.64.1}
+  scrape: 60s
+  dedup: 60s
+timeline:
+- {at: 0, event: uplink_loss, node: n10, pct: 4, for: 17m, seed: 11}
+- {at: 23m, event: uplink_loss, node: n10, pct: 4, for: 30s, seed: 11}
+expect:
+- alert: NodeNetworkDegraded
+  labels: {node: n10, scope: node, severity: warning}
+  from: [11m, 19m30s]
+  to: [19m30s, 24m]
+  annotations: {locus: uplink of n10}

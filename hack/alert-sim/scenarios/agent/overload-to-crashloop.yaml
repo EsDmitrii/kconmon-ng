@@ -1,0 +1,22 @@
+# n4's agent is overloaded from 0 to 30m; from 9m its liveness probe keeps killing it (a crashloop that registers between kills).
+name: overload-to-crashloop
+description: >-
+  Catalogue 24 turning into catalogue 23. KconmonAgentUnresponsive pages the overload and its restart
+  carry keeps it through the first kills; once the crashloop makes the agent KconmonAgentsMissing's,
+  KconmonAgentUnresponsive yields to it. One handover, not both firing for one agent's trouble (17
+  minutes with the carry alone), and no 9-minute hole between them as without the carry.
+source: alerting design 3.0, sections 2.1, 3.5 (KconmonAgentUnresponsive, KconmonAgentsMissing) and 4.1 #23, #24
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: agent_overload, node: n4, for: 30m}
+  - {at: 9m, event: agent_crashloop, node: n4, for: 21m, registers: true, run: 45s}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [3m30s, 5m], to: [16m30s, 18m30s]}
+  - {alert: KconmonAgentsMissing, labels: {node: n4, scope: agent, severity: warning}, from: [18m, 20m], to: [40m, 42m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [4m, 8m], to: [18m, 20m30s]}
+      - {alert: KconmonAgentsMissing, labels: {node: n4, scope: agent, severity: warning}, from: [19m30s, 22m], to: [40m, 42m30s]}

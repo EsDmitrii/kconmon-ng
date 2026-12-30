@@ -1,0 +1,28 @@
+# A cluster-wide TCP policy lifted at once, and an agent that turns unresponsive inside the alert's latch
+# (card target L8, P25 review circle 1 Minor 2).
+name: tcp-policy-lift-then-overload
+description: >-
+  Every pair TCP-blocked 0..15m; n3's agent is overloaded from 16m, inside the latch of the fired
+  TCPProbesFailingClusterWide, while the share is far under the hold bar. A destination enters the alert's
+  tail only while the hold record holds too: n3 is its own trouble, so the cluster page ends with its
+  latch and KconmonAgentUnresponsive{n3} pages on its own.
+source: kconmon-ng 3.0.0 triage, row 64; card target L8
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: tcp_block, for: 15m}
+  - {at: 16m, event: agent_overload, node: n3, for: 14m}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [15m, 17m]}
+  - {alert: KconmonAgentUnresponsive, labels: {node: n3, scope: agent, severity: warning}, from: [19m, 21m], to: [30m, 32m]}
+profiles:
+  # At 60s the share decays for a fast window after the lift and still holds the hold bar at 16m: the
+  # overload comes once it is under the bar, inside the latch.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, for: 15m}
+      - {at: 20m, event: agent_overload, node: n3, for: 14m}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [15m, 21m]}
+      - {alert: KconmonAgentUnresponsive, labels: {node: n3, scope: agent, severity: warning}, from: [22m, 30m], to: [34m, 38m]}

@@ -1,0 +1,93 @@
+# Reviewer probe (t44a1-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t44a1-zone3-ac
+description: probe - zone-a agents stay registered (controller reachable) but are not scraped (Prometheus across
+  the cut); ZonePartition owns it.
+source: 'harvested from persist/probes/t44a1-review/sc/zone3-ac.yaml (was: review T4.4a1)'
+model: '3.0'
+cluster:
+  nodes: 9
+  zones:
+    zone-a:
+    - n1
+    - n2
+    - n3
+    zone-b:
+    - n4
+    - n5
+    - n6
+    zone-c:
+    - n7
+    - n8
+    - n9
+  controller:
+    nodes:
+    - n4
+    - n5
+  prometheus: n7
+  coredns:
+  - n4
+  - n5
+  duration: 40m
+timeline:
+- at: 0
+  event: zone_partition
+  zones:
+  - zone-a
+  - zone-c
+  for: 25m
+expect:
+- alert: ZonePartition
+  labels:
+    scope: zones
+    severity: critical
+  from:
+  - 2m
+  - 4m
+  to:
+  - 25m
+  - 27m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 25m
+      - 28m
+  ctl-c:
+    cluster:
+      controller:
+        nodes:
+        - n7
+        - n8
+      prometheus: n4
+  ctl-c-60s:
+    cluster:
+      controller:
+        nodes:
+        - n7
+        - n8
+      prometheus: n4
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 25m
+      - 28m
+row: R-t44a1

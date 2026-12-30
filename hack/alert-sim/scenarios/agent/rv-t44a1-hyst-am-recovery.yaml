@@ -1,0 +1,54 @@
+# Reviewer probe (t44a1-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t44a1-hyst-am-recovery
+description: probe - one trouble recovering node by node; ideal is one cluster series and no per-node pages.
+source: 'harvested from persist/probes/t44a1-review/sc/hyst-am-recovery.yaml (was: review T4.4a1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 35m
+timeline:
+- at: 0
+  event: agent_pending
+  node: n6
+  for: 14m
+- at: 0
+  event: agent_pending
+  node: n5
+  for: 16m
+- at: 0
+  event: agent_pending
+  node: n4
+  for: 18m
+- at: 0
+  event: agent_pending
+  node: n3
+  for: 20m
+expect:
+- alert: KconmonAgentsMissing
+  labels:
+    scope: agent
+    severity: warning
+  from:
+  - 8m
+  - 9m30s
+  to:
+  - 14m
+  - 22m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: KconmonAgentsMissing
+      labels:
+        scope: agent
+        severity: warning
+      from:
+      - 8m
+      - 11m
+      to:
+      - 14m
+      - 23m
+row: R-t44a1

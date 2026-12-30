@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
-import { restoreDistPlaceholder } from "./build/dist-placeholder";
+import { restoreDistPlaceholder } from "./build/dist-placeholder.ts";
 
 const distDir = path.resolve(import.meta.dirname, "../internal/console/ui/dist");
 

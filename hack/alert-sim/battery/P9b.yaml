@@ -1,0 +1,49 @@
+family: node
+card: cards/misc.md
+cells:
+- catalogue/42-cni-rollout-thrice.yaml
+- catalogue/18-stupor-thrice.yaml
+- catalogue/18-stupor-30s-once.yaml
+- catalogue/18-stupor-60s-once.yaml
+- catalogue/18-stupor-90s-once.yaml
+- catalogue/42-cni-rollout.yaml
+- node/edge-stupor-once.yaml
+- node/edge-cni-rollout.yaml
+- node/cni-thrice-then-cut.yaml
+- node/cni-thrice-agent-restarts.yaml
+- node/cni-thrice-unscraped-1m.yaml
+- node/cni-thrice-unscraped-10m.yaml
+- node/short-breaks-then-stalls.yaml
+readers:
+- group_nu
+- pair
+mutants:
+- id: rise-without-term
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: |-
+    {{ include "kconmon-ng.node.shortBreak" . }}
+    {{- end -}}
+  new: '{{- end -}}'
+  cell: node/edge-cni-rollout.yaml
+- id: fall-without-term
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: |-
+    {{ include "kconmon-ng.node.shortBreak" . }}
+    unless on (node)
+  new: unless on (node)
+  cell: node/edge-cni-rollout.yaml
+- id: term-without-long
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: unless on (node) {{ printf $break "_long" }})
+  new: unless on (node) {{ $short }} == 99)
+  cell: catalogue/18-stupor-thrice.yaml
+- id: term-long-alone
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: unless on (node) ({{ $short }} unless on (node) {{ printf $break "_long" }})
+  new: and on (node) {{ printf $break "_long" }}
+  cell: node/cni-thrice-unscraped-10m.yaml
+- id: break-window-short
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: '{{- $breakW := include "kconmon-ng.rules.duration" (add (mul 2 $w) $t.fastMs $t.groupReadMs) -}}'
+  new: '{{- $breakW := include "kconmon-ng.rules.duration" (int64 $w) -}}'
+  cell: catalogue/42-cni-rollout-thrice.yaml

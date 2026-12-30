@@ -150,13 +150,15 @@ func TestProbeReadBufferHoldsTheLargestIPv4Datagram(t *testing.T) {
 	}
 }
 
-// countingConn counts datagrams the echo server reads and the replies it writes.
+// countingConn counts datagrams the echo server reads and the replies it writes. calls counts
+// ReadFrom calls: the serve loop makes the next one only after it has handled the last datagram.
 type countingConn struct {
 	net.PacketConn
-	reads, writes atomic.Int64
+	calls, reads, writes atomic.Int64
 }
 
 func (c *countingConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	c.calls.Add(1)
 	n, addr, err := c.PacketConn.ReadFrom(p)
 	if err == nil {
 		c.reads.Add(1)
@@ -217,8 +219,6 @@ func TestProbeServerBreaksAnEchoLoopBetweenAgents(t *testing.T) {
 			if _, err = px.WriteTo([]byte{0, 0, 0, 7}, pe.LocalAddr()); err != nil {
 				t.Fatal(err)
 			}
-			// A probe from an ordinary source behind it: E serves datagrams in order, so the probe's echo
-			// means the forged datagram was handled first.
 			probe, err := (&net.Dialer{}).DialContext(context.Background(), "udp", pe.LocalAddr().String())
 			if err != nil {
 				t.Fatal(err)
@@ -227,10 +227,14 @@ func TestProbeServerBreaksAnEchoLoopBetweenAgents(t *testing.T) {
 			if _, err = probe.Write([]byte{0, 0, 0, 8}); err != nil {
 				t.Fatal(err)
 			}
-			_ = probe.SetReadDeadline(time.Now().Add(time.Second))
+			_ = probe.SetReadDeadline(time.Now().Add(10 * time.Second))
 			if _, err = probe.Read(make([]byte, 16)); err != nil {
 				t.Fatalf("E did not echo an ordinary probe: %v", err)
 			}
+			// The probe's echo does not mean the forged datagram was handled: nothing orders two sockets'
+			// datagrams, and on Linux the forged one can reach E second. E's third read call means it is
+			// done with both.
+			waitFor(t, 10*time.Second, "E to handle both datagrams", func() bool { return connE.calls.Load() >= 3 })
 			if r, w := connE.reads.Load(), connE.writes.Load(); r != 2 || w != 1 {
 				t.Fatalf("E read %d datagrams and wrote %d replies, want 2 and 1: it answered X's echo endpoint", r, w)
 			}
@@ -363,7 +367,7 @@ func TestProbeServerRateLimitNeverDropsProbes(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 
 	port := listener.LocalAddr().(*net.UDPAddr).Port
-	udp := checker.NewUDPChecker(time.Second, 100, port)
+	udp := checker.NewUDPChecker(time.Second, 0, 100, port)
 	for round := range 5 {
 		res := udp.Check(context.Background(), checker.Target{PodIP: "127.0.0.1", UDPPort: port})
 		d, _ := res.Details.(*model.UDPDetails)
@@ -446,7 +450,7 @@ func TestProbeServerRepliesFromTheProbedAddress(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Close() })
 	port := srv.listener.LocalAddr().(*net.UDPAddr).Port
 
-	udp := checker.NewUDPChecker(300*time.Millisecond, 5, port)
+	udp := checker.NewUDPChecker(300*time.Millisecond, 0, 5, port)
 	for _, ip := range []string{"127.0.0.1", "127.0.0.2"} {
 		res := udp.Check(context.Background(), checker.Target{PodIP: ip, UDPPort: port})
 		if !res.Success {
@@ -468,7 +472,7 @@ func TestProbeServerListensOnBothFamilies(t *testing.T) {
 		targets = append(targets, "::1")
 	}
 
-	udp := checker.NewUDPChecker(300*time.Millisecond, 5, port)
+	udp := checker.NewUDPChecker(300*time.Millisecond, 0, 5, port)
 	for _, ip := range targets {
 		res := udp.Check(context.Background(), checker.Target{PodIP: ip, UDPPort: port})
 		if !res.Success {

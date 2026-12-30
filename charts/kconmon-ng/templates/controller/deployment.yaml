@@ -1,4 +1,4 @@
-{{- if and (gt (int .Values.controller.replicaCount) 1) (not .Values.controller.leaderElection) }}
+{{- if and (gt (int (include "kconmon-ng.controller.replicas" .)) 1) (not .Values.controller.leaderElection) }}
 {{- fail "controller.replicaCount > 1 with controller.leaderElection=false: every replica accepts registrations through the ClusterIP Service and serves peer lists from its OWN registry, so the agents split into that many disjoint meshes and every cross-partition link goes unprobed -- with no alert, because the leader metric the alerts key on is never published either" }}
 {{- end }}
 {{- if .Values.controller.externalGateway.enabled }}
@@ -20,7 +20,7 @@ metadata:
     {{- include "kconmon-ng.labels" . | nindent 4 }}
     app.kubernetes.io/component: controller
 spec:
-  replicas: {{ .Values.controller.replicaCount }}
+  replicas: {{ include "kconmon-ng.controller.replicas" . }}
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -42,6 +42,9 @@ spec:
         app.kubernetes.io/component: controller
     spec:
       serviceAccountName: {{ include "kconmon-ng.serviceAccountName" . }}
+      {{- /* default: a --reuse-values upgrade over pre-3.0 values has no such key; int64: a values
+             file hands Helm a float64, which would render as 1.234567e+06. */}}
+      terminationGracePeriodSeconds: {{ .Values.controller.terminationGracePeriodSeconds | default 45 | int64 }}
       {{- with .Values.controller.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
@@ -50,10 +53,21 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.controller.affinity }}
       affinity:
+        {{- with .Values.controller.affinity }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- else }}
+        {{- /* Replicas on one node fail together: the standby is only worth having elsewhere. */}}
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "kconmon-ng.selectorLabels" . | nindent 20 }}
+                    app.kubernetes.io/component: controller
+                topologyKey: kubernetes.io/hostname
+        {{- end }}
       {{- with .Values.controller.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
@@ -87,6 +101,21 @@ spec:
           env:
             - name: KCONMON_NG_CONFIG
               value: /etc/kconmon-ng/config.yaml
+            - name: KCONMON_NG_AGENT_POD_SELECTOR
+              value: {{ include "kconmon-ng.agent.podSelector" . | quote }}
+            - name: KCONMON_NG_STATE_CONFIGMAP
+              value: {{ include "kconmon-ng.controller.stateConfigMap" . | quote }}
+            {{- /* Absent under --reuse-values over values older than the key: the default. */}}
+            {{- $bound := (.Values.controller.presence | default dict).departureBound | default "30m" }}
+            {{- if lt (include "kconmon-ng.durationNanos" $bound | float64) 1230000000000.0 }}
+            {{- fail (printf "controller.presence.departureBound %s is under 20m30s: a planned reboot of 20 minutes would read lost before its agent could register" $bound) }}
+            {{- end }}
+            - name: KCONMON_NG_DEPARTURE_BOUND
+              value: {{ $bound | quote }}
+            - name: KCONMON_NG_CALLER_BINDING
+              value: {{ .Values.controller.callerBinding | default "node" | quote }}
+            - name: KCONMON_NG_AGENT_SCHEDULING
+              value: {{ include "kconmon-ng.agent.scheduling" . | quote }}
             {{- if .Values.controller.leaderElection }}
             {{- /* Lease identity and location; the pod name is what shows up as the lease holder. */}}
             - name: KCONMON_NG_POD_NAME

@@ -1,0 +1,99 @@
+name: lv-f1-second-node-flaps
+description: 'Levels card line F1 (L3): beside a node dead 40m the second node hangs long enough for NodesUnreachable (5m
+  at 15s, 9m at 60s) and returns for 1m, five times: NodeLost{n6} until NU''s first firing, then one NU to the End. The
+  second node starts after the first has paged (4m at 15s, 5m at 60s): 2m apart is one group from the start since
+  NodeLost''s cascade wait (L5). @short (F2, L2): it hangs 90s and returns 90s: one NodeLost{n6}, NU silent.'
+source: cards/levels.md section 2, line F1
+model: '3.0'
+row: L3
+cluster: {nodes: 7, duration: 70m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 40m, restart_after: 60s}
+- {at: 4m, event: node_hang, node: n7, for: 5m, recover: resume}
+- {at: 10m, event: node_hang, node: n7, for: 5m, recover: resume}
+- {at: 16m, event: node_hang, node: n7, for: 5m, recover: resume}
+- {at: 22m, event: node_hang, node: n7, for: 5m, recover: resume}
+- {at: 28m, event: node_hang, node: n7, for: 5m, recover: resume}
+expect:
+- alert: NodeLost
+  labels: {node: n6, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [6m30s, 10m]
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [6m30s, 8m30s]
+  to: [40m, 41m30s]
+# Pin the history page separately. One-minute returns can merge on the fast path.
+- alert: NodeNetworkFlapping
+  labels: {node: n7, scope: node, severity: warning}
+  from: [23m30s, 23m30s]
+  engine: vmalert
+profiles:
+  60s:
+    cluster: &id001 {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 55m, restart_after: 60s}
+    - {at: 5m, event: node_hang, node: n7, for: 9m, recover: resume}
+    - {at: 15m, event: node_hang, node: n7, for: 9m, recover: resume}
+    - {at: 25m, event: node_hang, node: n7, for: 9m, recover: resume}
+    - {at: 35m, event: node_hang, node: n7, for: 9m, recover: resume}
+    - {at: 45m, event: node_hang, node: n7, for: 9m, recover: resume}
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [4m, 5m30s]
+      to: [9m, 17m30s]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [9m, 14m]
+      to: [55m, 59m]
+  short:
+    timeline: &id002
+    - {at: 0, event: node_hang, node: n6, for: 40m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n7, for: 1m30s, recover: resume}
+    - {at: 5m, event: node_hang, node: n7, for: 1m30s, recover: resume}
+    - {at: 8m, event: node_hang, node: n7, for: 1m30s, recover: resume}
+    - {at: 11m, event: node_hang, node: n7, for: 1m30s, recover: resume}
+    - {at: 14m, event: node_hang, node: n7, for: 1m30s, recover: resume}
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [3m, 4m]
+      to: [40m, 41m30s]
+    - alert: NodeNetworkFlapping
+      labels: {node: n7, scope: node, severity: warning}
+      from: [12m, 12m]
+    row: L2
+  short-60s:
+    cluster: *id001
+    timeline: *id002
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [3m30s, 5m30s]
+      to: [40m, 44m]
+    - alert: NodeNetworkFlapping
+      labels: {node: n7, scope: node, severity: warning}
+      from: [17m30s, 17m30s]
+      engine: prometheus
+    row: L2
+  # The same two nodes with recovery long enough to separate all three hangs.
+  separated-60s:
+    cluster: *id001
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 55m, restart_after: 60s}
+    - {at: 5m, event: node_hang, node: n7, for: 9m, recover: resume}
+    - {at: 20m, event: node_hang, node: n7, for: 9m, recover: resume}
+    - {at: 35m, event: node_hang, node: n7, for: 9m, recover: resume}
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [4m, 5m30s]
+      to: [9m, 17m30s]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [9m, 14m]
+      to: [55m, 59m]
+    - alert: NodeNetworkFlapping
+      labels: {node: n7, scope: node, severity: warning}
+      from: [44m, 50m]

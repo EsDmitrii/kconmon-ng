@@ -1,0 +1,31 @@
+# Two of four nodes hang for 20 minutes.
+name: 15-half-dead-n4
+description: >-
+  Spec 4.1 #15, half the nodes at N=4. The explained nodes are half the cluster, so the guard drops
+  the attribution and each survivor sees two of its three outbound pairs down: the NodeNetworkDown
+  (egress) condition holds on the healthy nodes. Two nodes are below the ClusterNetworkDown floor,
+  but four of the six pairs left with a verdict are down, from both survivors: one cluster series,
+  naming the dead nodes only, and no node alert and no NodesUnreachable.
+source: alerting design 3.0, section 4.1, entry 15; section 3.4 (the half-cluster guard)
+model: "3.0"
+cluster: {nodes: 4, prometheus: n1, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n3, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n4, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n3, n4"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # A for shorter than the pair pipeline: the pairs arm makes the cluster event plausible from the count.
+  "nufor1m-60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    values: {prometheusRule.nodesUnreachable.for: 2m, prometheusRule.clusterNetworkDown.for: 1m, prometheusRule.zonePartition.for: 1m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

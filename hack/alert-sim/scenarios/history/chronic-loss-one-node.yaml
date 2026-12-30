@@ -1,0 +1,39 @@
+# Replay: one node's NIC drops about 1.5% of received packets for weeks.
+name: chronic-loss-one-node
+description: >-
+  Spec 4.2: NodeNetworkLossChronic for the node, nothing else. Inputs from the real case: the NIC
+  missed 1.4-1.7% of received packets for six weeks, symmetric in the probes, against an edge median
+  of 0.02%; the node stayed Ready and scraped, no pair ever down. The loss runs from the first sample
+  on, so the 24h windows fill as in production after a day. A 42-node cluster for a day does not fit
+  the test engines, so both profiles use 6 nodes; the 15s profile runs 8 hours, the 60s profile 26.
+source: alerting design 3.0, section 4.2; inputs from the real case (NIC counters, probe metrics)
+model: "3.0"
+row: [T41]
+tags: [slow]
+cluster: {nodes: 6, duration: 8h}
+# 70 minutes of history before 8 hours: minCoverage at its schema minimum (degraded card Y4); the 60s
+# profile runs 26 hours at the default.
+values: {prometheusRule.nodeNetworkLossChronic.minCoverage: 1h}
+timeline:
+  - {at: -70m, event: loss, node: n6, pct: 1.5, seed: 5}
+expect:
+  # The loss starts 70m before the window and fills the 24h medians alone, as on a fresh install.
+  - {alert: NodeNetworkLossChronic, labels: {node: n6, scope: node, severity: warning}, from: [5m, 7h], to: end}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 26h}
+    values: {}
+    # Degraded card C1 at 60s (Amendment 2): before n6's pairs are covered (data start + 12h) they are
+    # judged on the zone baseline, and the entry band keeps a 1.5% loss (0.75x the floor) out of
+    # NodeNetworkDegraded; Chronic at data start + [13h, 14h].
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n6, scope: node, severity: warning}, from: [11h30m, 12h50m], to: end}
+  # Row 41 under the entry band: n6 at 3% (1.5x the floor, past the 1.2x entry bar) is covered from data
+  # start + 1h, so its pairs count only past twice their own 24h loss: NodeNetworkLossChronic alone. Without
+  # the own baseline (or at 1x) NodeNetworkDegraded pages on the median's noise.
+  3pct:
+    cluster: {duration: 3h}
+    timeline:
+      - {at: -70m, event: loss, node: n6, pct: 3, seed: 5}
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n6, scope: node, severity: warning}, from: [50m, 51m], to: end}

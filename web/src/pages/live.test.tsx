@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetWsClient } from "@/hooks/use-ws-topic";
 import { LOCALE_STORAGE_KEY, LocaleProvider } from "@/lib/i18n";
@@ -21,6 +21,9 @@ const offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.protot
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 600 });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 900 });
+  // @tanstack/virtual-core 3.19 sizes the viewport from client*, older releases from offset*.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
 });
 
 afterAll(() => {
@@ -30,6 +33,8 @@ afterAll(() => {
   if (offsetWidthDescriptor) {
     Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
   }
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
 });
 
 const json = (body: unknown) =>
@@ -52,6 +57,7 @@ function ev(seq: number, over: Partial<LiveEvent> = {}): LiveEvent {
 /** `capabilities: null` leaves the version cache unseeded, i.e. the cold load. */
 function renderPage(capabilities: string[] | null = ["events"], databaseConfigured = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["me"], { subject: { kind: "user", id: "u1" }, permissions: ["events:read", "annotations:read"] });
   if (capabilities !== null) {
     qc.setQueryData(["version"], { version: "1.6.0", commit: "abc123", capabilities });
   }
@@ -651,7 +657,7 @@ describe("LivePage scrollback (Task 5's GET /api/v1/events)", () => {
 
     fireEvent.change(screen.getByLabelText("Scope contains"), { target: { value: "node-a -> node-b" } });
 
-    await vi.waitFor(() =>
+    await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
           ([url]) =>
@@ -804,6 +810,7 @@ describe("LivePage — a failed GET /api/v1/config", () => {
       }),
     );
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["me"], { subject: { kind: "user", id: "u1" }, permissions: ["events:read", "annotations:read"] });
     qc.setQueryData(["version"], { version: "1.6.0", commit: "abc123", capabilities: ["events"] });
     render(
       <QueryClientProvider client={qc}>
@@ -829,6 +836,7 @@ describe("LivePage — ru", () => {
     localStorage.setItem(LOCALE_STORAGE_KEY, "ru");
     // No "events" capability: resolved, and honestly not receiving the stream.
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["me"], { subject: { kind: "user", id: "u1" }, permissions: ["events:read", "annotations:read"] });
     qc.setQueryData(["version"], { version: "1.6.0", commit: "abc123", capabilities: [] });
     qc.setQueryData(["config"], {
       auth: { mode: "anonymous", role: "admin" },

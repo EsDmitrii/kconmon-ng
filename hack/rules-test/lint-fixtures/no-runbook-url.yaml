@@ -1,0 +1,8 @@
+# 2.5 layout (no kconmon-verdicts group): an alert without runbook_url
+groups:
+  - name: kconmon-ng
+    rules:
+      - alert: UDPLossHigh
+        expr: 'kconmon_ng_udp_packet_loss_ratio > 0.5'
+        for: 5m
+        annotations: {summary: "UDP loss"}

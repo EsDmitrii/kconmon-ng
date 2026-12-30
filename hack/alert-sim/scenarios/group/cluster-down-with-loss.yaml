@@ -1,0 +1,53 @@
+# Three of ten nodes hang while the other seven lose about a fifth of their packets.
+name: cluster-down-with-loss
+description: >-
+  The probes that fail on the live pairs make ClusterNetworkDegraded's condition hold too (the
+  survivors are not in node episodes: three of nine pairs down each); it stays quiet under
+  ClusterNetworkDown, one page. The zones profile does the same under a split of a two-node zone.
+source: alerting design 3.0, section 2.1
+model: "3.0"
+cluster: {nodes: 10, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n08, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n09, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+  - {at: 0, event: loss, node: n01, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n02, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n03, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n04, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n05, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n06, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n07, pct: 22, seed: 1, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  zones:
+    cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3], zone-b: [n4, n5, n6], zone-c: [n7, n8]}}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-c], for: 20m}
+      - {at: 0, event: zone_partition, zones: [zone-b, zone-c], for: 20m}
+      - {at: 0, event: loss, node: n1, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 22, seed: 1, for: 20m}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [4m, 7m], to: [20m, 24m]}
+  zones-60s:
+    cluster: {nodes: 8, scrape: 60s, dedup: 60s, zones: {zone-a: [n1, n2, n3], zone-b: [n4, n5, n6], zone-c: [n7, n8]}}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-c], for: 20m}
+      - {at: 0, event: zone_partition, zones: [zone-b, zone-c], for: 20m}
+      - {at: 0, event: loss, node: n1, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 22, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 22, seed: 1, for: 20m}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [4m, 7m], to: [20m, 24m]}

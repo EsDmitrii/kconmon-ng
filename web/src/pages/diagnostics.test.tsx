@@ -6,7 +6,15 @@ import { LOCALE_STORAGE_KEY, LocaleProvider, type Locale } from "@/lib/i18n";
 import { TimeMachineProvider } from "@/lib/timemachine";
 import { CHECK_TYPES } from "@/lib/types";
 import { diagnosticsDict } from "@/lib/i18n/dict/diagnostics";
-import { ADHOC_SHAPE, DiagnosticsPage, estimatePairCount, estimateRawPairCount, RUN_DURATIONS } from "./diagnostics";
+import {
+  ADHOC_SHAPE,
+  buildRunRequest,
+  DiagnosticsPage,
+  estimatePairCount,
+  estimateRawPairCount,
+  parseCycles,
+  RUN_DURATIONS,
+} from "./diagnostics";
 import { EXTERNAL_RUN_TYPES, probesNodesOnly } from "./targets";
 import { emulatePhone, lightThemeHazards, phoneOverflowHazards, resetTheme, restoreViewport, startInLight } from "@/lib/phone-and-light";
 
@@ -92,7 +100,7 @@ function renderPage(opts: {
   locale?: Locale;
 }) {
   const {
-    permissions = ["runs:create"],
+    permissions = ["runs:read", "runs:create"],
     nodes = ["a", "b"],
     agents = [],
     databaseConfigured = true,
@@ -164,7 +172,7 @@ const problem = (status: number, title: string, detail: string) =>
 
 /** OPERATOR is a subject who can start runs, read targets and write check
  *  definitions — everything the form v2 can surface at once. */
-const OPERATOR = ["runs:create", "targets:read", "checks:read", "checks:write"];
+const OPERATOR = ["runs:read", "runs:create", "targets:read", "checks:read", "checks:write"];
 
 async function pickDestination(name: RegExp) {
   fireEvent.click(await screen.findByRole("radio", { name }));
@@ -287,12 +295,14 @@ describe("DiagnosticsPage form", () => {
     await waitFor(() => expect(navigateSpy).toHaveBeenCalledWith("/diagnostics/runs/run-xyz"));
   });
 
-  it("hides the form entirely without runs:create, and explains why", async () => {
-    renderPage({ permissions: [], nodes: ["a", "b"] });
+  it("explains both missing permissions without requesting run history", async () => {
+    const { urls } = renderPage({ permissions: [], nodes: ["a", "b"] });
 
-    await waitFor(() => expect(screen.getByText(/runs:create/)).toBeInTheDocument());
+    expect(await screen.findByText(/runs:create/)).toBeInTheDocument();
+    expect(screen.getByText(/runs:read/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /start run/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "TCP" })).not.toBeInTheDocument();
+    expect(urls.some((url) => new URL(url, "http://localhost").pathname === "/api/v1/runs")).toBe(false);
   });
 
   /*
@@ -319,6 +329,68 @@ describe("DiagnosticsPage form", () => {
     const destGroup = screen.getByRole("group", { name: /destinations/i });
     expect(within(sourcesGroup).getByLabelText(/all nodes/i)).toBeChecked();
     expect(within(destGroup).getByLabelText(/all nodes/i)).toBeChecked();
+  });
+});
+
+describe("DiagnosticsPage mtr cycles", () => {
+  it("offers the field for mtr only, and a blank field posts no cycles", async () => {
+    const { createCalls } = renderPage({ nodes: ["a", "b"] });
+    await screen.findByRole("radio", { name: "TCP" });
+    expect(screen.queryByLabelText("Cycles")).toBeNull();
+
+    fireEvent.click(screen.getByRole("radio", { name: "MTR" }));
+    expect(screen.getByLabelText("Cycles")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+    await waitFor(() => expect(createCalls).toHaveLength(1));
+    expect(createCalls[0]).toEqual({ type: "mtr", plane: "pod", sources: [], destinations: [] });
+  });
+
+  it("posts the cycles, and the per-pair timeout only when the 90s floor cannot hold them", async () => {
+    const { createCalls } = renderPage({ nodes: ["a", "b"] });
+    await screen.findByRole("radio", { name: "TCP" });
+    fireEvent.click(screen.getByRole("radio", { name: "MTR" }));
+
+    fireEvent.change(screen.getByLabelText("Cycles"), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: /start run/i }));
+    await waitFor(() => expect(createCalls).toHaveLength(1));
+    expect(createCalls[0]).toEqual({ type: "mtr", plane: "pod", sources: [], destinations: [], cycles: 30 });
+  });
+
+  it("refuses what the server would refuse, before sending it", async () => {
+    renderPage({ nodes: ["a", "b"] });
+    await screen.findByRole("radio", { name: "TCP" });
+    fireEvent.click(screen.getByRole("radio", { name: "MTR" }));
+    for (const bad of ["101", "0", "2.5", "ten"]) {
+      fireEvent.change(screen.getByLabelText("Cycles"), { target: { value: bad } });
+      expect(screen.getByRole("alert")).toHaveTextContent("Cycles must be a whole number from 1 to 100.");
+      expect(screen.getByRole("button", { name: /start run/i })).toBeDisabled();
+    }
+    // Back on another type the field is gone and judges nothing.
+    fireEvent.click(screen.getByRole("radio", { name: "ICMP" }));
+    expect(screen.getByRole("button", { name: /start run/i })).toBeEnabled();
+  });
+});
+
+describe("buildRunRequest mtr cycles", () => {
+  const base = {
+    type: "mtr" as const, sources: [], destinations: [], destinationKind: "node" as const,
+    destinationTargetId: "", destinationAddress: "",
+  };
+  it("adds the timeout a long trace needs, capped at the server's 120s", () => {
+    expect(buildRunRequest({ ...base, cycles: 85 })).toEqual({ type: "mtr", plane: "pod", sources: [], destinations: [], cycles: 85 });
+    expect(buildRunRequest({ ...base, cycles: 90 }).timeoutNs).toBe(95_000_000_000);
+    expect(buildRunRequest({ ...base, cycles: 100 }).timeoutNs).toBe(105_000_000_000);
+  });
+  it("ignores cycles on another type", () => {
+    expect(buildRunRequest({ ...base, type: "icmp", cycles: 50 })).toEqual({ type: "icmp", plane: "pod", sources: [], destinations: [] });
+  });
+  it("reads the field: blank is the default, the range is 1..100", () => {
+    expect(parseCycles("")).toBe(0);
+    expect(parseCycles(" 42 ")).toBe(42);
+    expect(parseCycles("100")).toBe(100);
+    expect(parseCycles("101")).toBeNull();
+    expect(parseCycles("0")).toBeNull();
+    expect(parseCycles("-3")).toBeNull();
   });
 });
 
@@ -1135,7 +1207,7 @@ describe("DiagnosticsPage — Russian", () => {
 
     // The duration control: its own name, its Instant option, and the caption
     // that says what Instant actually does.
-    const duration = screen.getByRole("radiogroup", { name: "Длительность" });
+    const duration = await screen.findByRole("radiogroup", { name: "Длительность" });
     expect(within(duration).getByRole("radio", { name: "Мгновенно" })).toBeInTheDocument();
     expect(screen.getByText("По одному зонду на пару, прямо сейчас.")).toBeInTheDocument();
 
@@ -1350,7 +1422,7 @@ describe("DiagnosticsPage sample interval", () => {
     renderPage({ locale: "ru", permissions: OPERATOR });
     await screen.findByRole("heading", { name: "Проверки вручную" });
 
-    const duration = screen.getByRole("radiogroup", { name: "Длительность" });
+    const duration = await screen.findByRole("radiogroup", { name: "Длительность" });
     fireEvent.click(within(duration).getByRole("radio", { name: "5m" }));
 
     const control = await screen.findByRole("radiogroup", { name: "Период опроса" });

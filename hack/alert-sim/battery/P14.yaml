@@ -1,0 +1,138 @@
+# Z1 and Z2-Z11, including O14. Z9 covers the existing zone suite. Z12 is a server performance run.
+family: group_cluster
+card: cards/misc.md
+readers:
+- levels
+- group_nu
+- node
+- pair
+- agent
+- target
+- self
+cells:
+- group/zone-split-plus-node-in-third-zone.yaml
+- group/zone-hold-other-pair.yaml
+- group/cluster-down-zone-blip-hold.yaml
+- group/cluster-down-zone-blip.yaml
+- group/dead-nodes-in-one-zone.yaml
+- group/five-zones-split.yaml
+- group/lv-a1-zone-intra-hover.yaml
+- group/lv-a1-zone-share-levels.yaml
+- group/lv-a2-cluster-down-zone-blip-hold.yaml
+- group/lv-a3-cluster-down-zone-blip-early.yaml
+- group/lv-a5-zone-then-cluster.yaml
+- group/lv-d3-zone-split-staggered-end.yaml
+- group/lv-d4-zone-split-node-left-down.yaml
+- group/lv-u7-zone-split-after-one-node.yaml
+- group/node-cut-in-small-zone.yaml
+- group/partial-zone-cut.yaml
+- group/partial-zone-split.yaml
+- group/prometheus-restart-during-zone-partition.yaml
+- group/rv-p12-probe-cluster-down-zone-blip-early.yaml
+- group/rv-p12-zone-intra-hover.yaml
+# P2 summary at 15m30s is KNOWN on c27f10f (Prometheus), covered by the group reader diff.
+# The two half-zone probes are red at 60s on c27f10f (NU starts 8m/8m30s). Keep their pins.
+- group/rv-t43c-half-zone-n7.yaml@
+- group/rv-t43c-half-zone4-n7.yaml@
+- group/rv-t43d-t43dr-zone-asym-onset.yaml
+- group/rv-t44a1-zone3-ac.yaml
+- group/small-zone-isolated.yaml
+- group/two-dead-two-zones-pair-flap.yaml
+- group/two-nodes-cut-from-zone.yaml
+- group/zone-45pct-spike.yaml
+- group/zone-internal-cut.yaml
+- group/zone-intra-hover.yaml
+- group/zone-split-60s-heal.yaml
+- group/zone-split-asym-onset-60s.yaml
+- group/zone-split-beside-two-dead-n9.yaml
+- group/zone-split-cluster-blip.yaml
+- group/zone-split-short.yaml
+- group/zone-split-staged.yaml
+- group/zone-threshold-hover.yaml
+- group/zoned-cluster-outage.yaml
+- catalogue/28-control-plane-far-zone.yaml
+- catalogue/28-controller-prometheus-split.yaml
+- catalogue/28-cross-site.yaml
+- catalogue/28-three-zones.yaml
+- catalogue/28-two-zones.yaml
+- catalogue/28-zone-partition-thrice-minority.yaml
+- catalogue/28-zone-partition-thrice.yaml
+- target/dns-zone-split-three-zones.yaml
+base:
+- spec: group/zone-split-plus-node-in-third-zone.yaml
+  join_zone: zone-c
+  subject: n09
+  anchors: {pending: 11m, firing: 15m, tail: 29m, after: 31m}
+- spec: group/zone-hold-other-pair.yaml
+operators:
+- O1
+- O2
+- O3
+- O4
+- O5
+- O6
+- O7
+- O8
+- O9
+- O10
+- O11
+- O12
+- O13
+- O14
+mutants:
+- id: global-node
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: unless on (node) ({{ $zone }})
+  new: unless on () ({{ $zone }})
+  cell: group/zone-split-plus-node-in-third-zone.yaml@pending
+- id: global-pair
+  file: charts/kconmon-ng/templates/_rules_pair.tpl
+  old: unless on (source_zone, destination_zone) {{ $both }}
+  new: unless on () {{ $both }}
+  cell: group/zone-hold-other-pair.yaml@
+- id: endpoint-pair
+  file: charts/kconmon-ng/templates/_rules_pair.tpl
+  old: unless on (source_zone, destination_zone) {{ $both }}
+  new: unless on (source_zone) {{ $both }}
+  # Z1's reverse path survives the source-only match and still pages after direction folding.
+  # Z10 cuts only ingress to n09, so a missing path from either split zone breaks its episode.
+  cell: group/zone-split-plus-node-in-third-zone.yaml@off
+- id: global-nu
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: group.clusterSupp" (list $root $nu.for)
+  new: group.overGroups" (list $root $nu.for)
+  cell: group/zone-split-plus-node-in-third-zone.yaml@hangs
+- id: count-split
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $counted = printf "%s unless (%s)" $counted . -}}'
+  new: ''
+  cell: group/zone-split-plus-node-in-third-zone.yaml@double
+- id: no-hold
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: 2 * (max_over_time(kconmon:zone_split_hold:bool
+  new: 1 * (max_over_time(kconmon:zone_split_hold:bool
+  cell: group/zone-split-plus-node-in-third-zone.yaml@unscraped
+- id: no-zero
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: or 0 * {{ $members }}
+  new: ''
+  cell: group/zone-split-plus-node-in-third-zone.yaml@short
+- id: controller-zone
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: '{{ $members }} * on (destination_zone)'
+  new: ({{ $members }} and on () {{ .Values.config.metricsPrefix }}_node_ready) * on (destination_zone)
+  cell: group/zone-split-plus-node-in-third-zone.yaml@unscraped
+- id: take-all
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $take = printf "%s and on (node) %s" $take $zoneHeld -}}'
+  new: ''
+  cell: group/zone-split-plus-node-in-third-zone.yaml@later
+- id: zone-off
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: '{{- if and $zp.enabled $pv }}
+
+    {{- $pz :='
+  new: '{{- if $pv }}
+
+    {{- $pz :='
+  cell: group/zone-split-plus-node-in-third-zone.yaml@no-zone

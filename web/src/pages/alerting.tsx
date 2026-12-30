@@ -785,6 +785,13 @@ function RuleRow({
             {SYNC_KEYS[rule.syncStatus] ? t(SYNC_KEYS[rule.syncStatus]) : rule.syncStatus}
           </Badge>
         </span>
+        {rule.nameConflict ? (
+          <span data-testid="name-conflict" title={rule.nameConflict}>
+            <Badge dot variant="warn">
+              {t("row.nameConflict")}
+            </Badge>
+          </span>
+        ) : null}
       </span>
       <span
         data-testid="last-synced"
@@ -917,6 +924,7 @@ function RuleRow({
           {rule.syncMessage === "" ? null : (
             <p className="mt-2 leading-relaxed text-muted-foreground">{rule.syncMessage}</p>
           )}
+          {rule.nameConflict ? <p className="mt-2 leading-relaxed text-muted-foreground">{rule.nameConflict}</p> : null}
           {/* "for" keeps its own name inside the line — it is the rule's field,
               the same three letters the form's box is labelled with. */}
           <p className="mt-2 text-muted-foreground">

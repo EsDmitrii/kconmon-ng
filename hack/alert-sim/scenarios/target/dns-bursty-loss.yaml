@@ -1,0 +1,55 @@
+# Card target.md part III (P32b, Fable review of the target block, B1): a bad uplink loses packets in bursts,
+# so NodeNetworkDegraded's 15m median never rises. The fast-loss term must not mute the node's own DNS page
+# for good: one episode, not one short page per burst lapse.
+name: dns-bursty-loss
+description: >-
+  T5: n5 loses 8% for 3m30s every 9m (0, 9m, 18m, 27m), NodeNetworkDegraded never pages; 30% of its lookups
+  fail from 0 to 36m: DNSChecksFailing{n5}, one episode. price: one burst at 0, then an unrelated lookup
+  failure from 6m: DNSChecksFailing{n5} pages once the fast loss is a bound old (about 20m), not at 6m.
+source: Fable review of the target block (task-review-target.md, B1)
+model: "3.0"
+cluster: {nodes: 7, coredns: [n6, n7], duration: 45m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+  - {at: 9m, event: loss, node: n5, pct: 8, seed: 6, for: 3m30s}
+  - {at: 18m, event: loss, node: n5, pct: 8, seed: 7, for: 3m30s}
+  - {at: 27m, event: loss, node: n5, pct: 8, seed: 8, for: 3m30s}
+  - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 36m}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 25m], to: [36m, 43m]}
+profiles:
+  # At 60s the fast window is 4m and a burst every 9m holds the 15m median up (NodeNetworkDegraded pages):
+  # bursts every 15m keep it down and still pass the fast form.
+  "60s":
+    cluster: {nodes: 7, coredns: [n6, n7], scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+      - {at: 15m, event: loss, node: n5, pct: 8, seed: 6, for: 3m30s}
+      - {at: 30m, event: loss, node: n5, pct: 8, seed: 7, for: 3m30s}
+      - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 36m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 35m], to: [36m, 45m]}
+  # The accepted price of the bound (coordinator, 12.12): a lookup failure that starts after a loss burst
+  # waits until the burst's fast loss is a bound old, about 20m, instead of the record's keep.
+  "price":
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+      - {at: 6m, event: dns_fail, node: n5, ratio: 0.3, for: 30m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [15m, 30m], to: [36m, 43m]}
+  # The same price at 60s: the first fast loss is read on the resolution's grid, so the page comes an
+  # evaluation before the one a finer grid gives (the windows end half a minute short of it, per engine).
+  "price-60s":
+    cluster: {nodes: 7, coredns: [n6, n7], scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+      - {at: 6m, event: dns_fail, node: n5, ratio: 0.3, for: 30m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [15m, 30m30s], to: [36m, 45m], engine: prometheus, row: E-engines}
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [15m, 31m30s], to: [36m, 45m], engine: vmalert, row: E-engines}
+  # The P32b shape at 60s (DG5, the degraded review's B1): bursts every 9m raise the record, and with the
+  # member keep NodeNetworkDegraded{n5} pages once and explains the lookups to the end.
+  "9m-60s":
+    cluster: {nodes: 7, coredns: [n6, n7], scrape: 60s, dedup: 60s, duration: 55m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [14m30s, 17m30s], to: [38m, 41m]}

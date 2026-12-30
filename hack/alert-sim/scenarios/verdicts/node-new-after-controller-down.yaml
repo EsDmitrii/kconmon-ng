@@ -1,0 +1,18 @@
+# Every controller replica is down for 8 minutes; no node joins.
+name: verdict-node-new-after-controller-down
+description: >-
+  After a controller silence longer than gapBridge no node had node_ready samples X ago (7m at 15s),
+  and without the gate (the controller spoke X ago) every node would read as new for minutes: the
+  record keeps every node at 0 (or absent while the controller says nothing at all).
+source: alerting design 3.0, section 3.4 (without controller data); T4.3b re-review N3; T4.3c
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 20m}
+timeline:
+  - {at: 0, event: controller_down, for: 8m}
+expect:
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: 6m30s, to: 8m30s}
+expect_records:
+  - {record: "kconmon:node_new:bool", labels: {node: all}, value: 0, max_over: [-2m, 20m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}

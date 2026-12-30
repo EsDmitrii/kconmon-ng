@@ -1,0 +1,21 @@
+# Four nodes, n1 cordoned long before with its agent running; n4 loses its egress for 20 minutes.
+name: cordoned-live-checker-n4
+description: >-
+  Spec 11 for the attribution: a cordoned node with a live agent on a Ready node is a checker like
+  any other, not a peer that explains its pairs. At N=4 the floor is three checkers, so n4, cut
+  towards all three, is NodeNetworkDown; with the cordon alone explaining n1 it would have two and
+  no verdict. Egress and not ingress: n4 down both ways would explain itself, and two explained
+  nodes of four lift every exclusion.
+source: alerting design 3.0, sections 3.4 (attribution) and 11
+model: "3.0"
+cluster: {nodes: 4, prometheus: n2, duration: 30m}
+timeline:
+  - {at: -20m, event: cordon, node: n1}
+  - {at: 0, event: iptables, node: n4, direction: egress, scope: all, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

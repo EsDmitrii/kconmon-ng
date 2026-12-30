@@ -1,0 +1,18 @@
+# n5's egress is cut for 15 minutes; at 12m its agent starts crashlooping (no registration) for 30 minutes.
+name: egress-cut-then-crashloop
+description: >-
+  The restart hold of an egress cut keeps NodeNetworkDown only while the agent runs and answers
+  Prometheus but the controller cannot hear it: that is evidence of the cut. A crashlooping agent,
+  mostly not scraped, is not held, so NodeNetworkDown ends with the cut and the crashloop pages as
+  KconmonAgentsMissing once the node record is lostFor behind, instead of a NodeNetworkDown that
+  outlives the cut by the whole crashloop. Since F1a a restart in place keeps the agent lost, so the
+  crash loop no longer ends NodeNetworkDown before the cut does.
+source: alerting design 3.0, sections 2.1, 3.5 (NodeNetworkDown, KconmonAgentsMissing) and 4.1 #13, #23
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+  - {at: 12m, event: agent_crashloop, node: n5, for: 30m, registers: false}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 8m], to: [16m, 19m]}
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [27m, 31m]}

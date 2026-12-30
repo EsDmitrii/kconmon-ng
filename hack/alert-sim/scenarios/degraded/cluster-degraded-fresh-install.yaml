@@ -1,0 +1,129 @@
+# A fresh install: a cluster that always fails some pings gets a partial fault ten minutes after its first data.
+name: cluster-degraded-fresh-install
+description: >-
+  ClusterNetworkDegraded compares with a baseline from the first slow evaluations on, not only from the
+  24h record's first 30m step (up to about 35 minutes after the first data). Every node fails 8% of its
+  pings from the start, about 6% of the probes; ten minutes in, a fault takes the cluster to 11-16%:
+  above failShare, under baselineFactor times the baseline, so nothing pages. In the pages profiles the
+  pings fail 4% and every node loses 30% on top: that pages, the young baseline holds back no fault
+  far above it. baselineFactor 5 keeps both faults clear of the bar
+  while the baseline is the median of two or three samples.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded); T5.1 carry (no baseline after install)
+model: "3.0"
+row: [T16, E-engines]
+cluster: {nodes: 7, warmup: 10m, duration: 20m}
+values: {prometheusRule.clusterNetworkDegraded.baselineFactor: 5}
+timeline:
+  - {at: -10m, event: loss, node: n1, pct: 8, seed: 1, protocols: [icmp]}
+  - {at: -10m, event: loss, node: n2, pct: 8, seed: 2, protocols: [icmp]}
+  - {at: -10m, event: loss, node: n3, pct: 8, seed: 3, protocols: [icmp]}
+  - {at: -10m, event: loss, node: n4, pct: 8, seed: 4, protocols: [icmp]}
+  - {at: -10m, event: loss, node: n5, pct: 8, seed: 5, protocols: [icmp]}
+  - {at: -10m, event: loss, node: n6, pct: 8, seed: 6, protocols: [icmp]}
+  - {at: -10m, event: loss, node: n7, pct: 8, seed: 7, protocols: [icmp]}
+  - {at: 0, event: loss, node: n1, pct: 10, seed: 11, for: 6m}
+  - {at: 0, event: loss, node: n2, pct: 10, seed: 12, for: 6m}
+  - {at: 0, event: loss, node: n3, pct: 10, seed: 13, for: 6m}
+  - {at: 0, event: loss, node: n4, pct: 10, seed: 14, for: 6m}
+  - {at: 0, event: loss, node: n5, pct: 10, seed: 15, for: 6m}
+  - {at: 0, event: loss, node: n6, pct: 10, seed: 16, for: 6m}
+  - {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 6m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}
+  pages:
+    timeline:
+      - {at: -10m, event: loss, node: n1, pct: 4, seed: 1, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n2, pct: 4, seed: 2, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n3, pct: 4, seed: 3, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n4, pct: 4, seed: 4, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n5, pct: 4, seed: 5, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n6, pct: 4, seed: 6, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n7, pct: 4, seed: 7, protocols: [icmp]}
+      - {at: 0, event: loss, node: n1, pct: 30, seed: 11, for: 6m}
+      - {at: 0, event: loss, node: n2, pct: 30, seed: 12, for: 6m}
+      - {at: 0, event: loss, node: n3, pct: 30, seed: 13, for: 6m}
+      - {at: 0, event: loss, node: n4, pct: 30, seed: 14, for: 6m}
+      - {at: 0, event: loss, node: n5, pct: 30, seed: 15, for: 6m}
+      - {at: 0, event: loss, node: n6, pct: 30, seed: 16, for: 6m}
+      - {at: 0, event: loss, node: n7, pct: 30, seed: 17, for: 6m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [2m30s, 3m30s], to: [6m30s, 8m]}
+  pages-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -10m, event: loss, node: n1, pct: 4, seed: 1, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n2, pct: 4, seed: 2, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n3, pct: 4, seed: 3, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n4, pct: 4, seed: 4, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n5, pct: 4, seed: 5, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n6, pct: 4, seed: 6, protocols: [icmp]}
+      - {at: -10m, event: loss, node: n7, pct: 4, seed: 7, protocols: [icmp]}
+      - {at: 0, event: loss, node: n1, pct: 30, seed: 11, for: 6m}
+      - {at: 0, event: loss, node: n2, pct: 30, seed: 12, for: 6m}
+      - {at: 0, event: loss, node: n3, pct: 30, seed: 13, for: 6m}
+      - {at: 0, event: loss, node: n4, pct: 30, seed: 14, for: 6m}
+      - {at: 0, event: loss, node: n5, pct: 30, seed: 15, for: 6m}
+      - {at: 0, event: loss, node: n6, pct: 30, seed: 16, for: 6m}
+      - {at: 0, event: loss, node: n7, pct: 30, seed: 17, for: 6m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [4m, 5m], to: [8m, 9m30s]}
+  # Every node loses 30% for 20 minutes from ten minutes after the first data, at the default factor: the
+  # fault outlasts the clean lead, and the young baseline leaves out the steps under the condition, so it
+  # does not learn the fault and resolve the page mid-fault.
+  long-fault:
+    values: {}
+    cluster: {duration: 22m}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 30, seed: 11, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 30, seed: 12, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 30, seed: 13, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 30, seed: 14, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 30, seed: 15, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 30, seed: 16, for: 20m}
+      - {at: 0, event: loss, node: n7, pct: 30, seed: 17, for: 20m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 2m30s, to: [20m, 22m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 3m, to: [20m, 22m], engine: vmalert}
+    # Every pair is healthy during warm-up. Neither young baseline may
+    # learn the fault while ClusterNetworkDegraded owns the cluster.
+    expect_records:
+      - {record: kconmon:cluster_fail:baseline24h, value: 0, from: 6m, to: 19m}
+  long-fault-60s:
+    values: {}
+    cluster: {duration: 22m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 30, seed: 11, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 30, seed: 12, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 30, seed: 13, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 30, seed: 14, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 30, seed: 15, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 30, seed: 16, for: 20m}
+      - {at: 0, event: loss, node: n7, pct: 30, seed: 17, for: 20m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 4m, to: end, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 5m, to: end, engine: vmalert}
+  # Every node loses 30% from 20 minutes after the first data for two hours, kconmon-slow at its 5m
+  # cadence: the 24h record has under 12h of its 30m steps, so it reads the steps outside the condition
+  # and does not learn the fault at :00 and :30; one page to the end of the fault.
+  long-fault-2h:
+    values: {}
+    slow_lag: 5m
+    cluster: {warmup: 20m, duration: 2h5m}
+    timeline: &f2
+      - {at: 0, event: loss, node: n1, pct: 30, seed: 11, for: 2h}
+      - {at: 0, event: loss, node: n2, pct: 30, seed: 12, for: 2h}
+      - {at: 0, event: loss, node: n3, pct: 30, seed: 13, for: 2h}
+      - {at: 0, event: loss, node: n4, pct: 30, seed: 14, for: 2h}
+      - {at: 0, event: loss, node: n5, pct: 30, seed: 15, for: 2h}
+      - {at: 0, event: loss, node: n6, pct: 30, seed: 16, for: 2h}
+      - {at: 0, event: loss, node: n7, pct: 30, seed: 17, for: 2h}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [2m, 3m30s], to: [2h30s, 2h2m30s]}
+  long-fault-2h-60s:
+    values: {}
+    slow_lag: 5m
+    cluster: {warmup: 20m, duration: 2h10m, scrape: 60s, dedup: 60s}
+    timeline: *f2
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [4m, 6m30s], to: [2h1m30s, 2h5m]}

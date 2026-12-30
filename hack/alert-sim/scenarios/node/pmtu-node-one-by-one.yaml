@@ -1,0 +1,23 @@
+# n5 loses full-size packets on all six paths; the fix lands path by path, three at 25m, then one at
+# 31m, 34m and 37m.
+name: pmtu-node-one-by-one
+description: >-
+  The pair alerts read the node set held over the pair verdict's own tail, so the last paths of a node
+  hole that recovers path by path do not page after the node alert resolves: NodePathMTUBlackHole{n5}
+  once and nothing per pair.
+source: alerting design 3.0, sections 2.1 and 3.4 (hysteresis inside expressions)
+model: "3.0"
+cluster: {zones: 2, duration: 60m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n5, n1], for: 25m}
+  - {at: 0, event: pmtu_hole, pair: [n5, n2], for: 25m}
+  - {at: 0, event: pmtu_hole, pair: [n5, n3], for: 25m}
+  - {at: 0, event: pmtu_hole, pair: [n5, n4], for: 31m}
+  - {at: 0, event: pmtu_hole, pair: [n5, n6], for: 34m}
+  - {at: 0, event: pmtu_hole, pair: [n5, n7], for: 37m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [9m, 9m30s], to: [34m, 36m]}
+# A cleared pair writes 0, not nothing, while the clear's memory lasts (10m after the fix): the node share
+# keeps the fixed paths in its denominator.
+expect_records:
+  - {record: "kconmon:pair_pmtu_blackhole:ratio", labels: {source_node: n5, destination_node: [n1, n2, n3]}, value: 0, from: 29m30s, to: 34m30s}

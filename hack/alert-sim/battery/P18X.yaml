@@ -1,0 +1,51 @@
+# Degraded D4 T1, including the original P18 controls and DG5's keep.
+family: degraded
+card: cards/degraded.md
+cells:
+  - degraded/conntrack-full.yaml
+  - catalogue/22-tcp-policy-one-agent.yaml
+  - catalogue/22-tcp-policy-pair.yaml
+  - pair/tcf-hover.yaml
+  - agent/tcp-policy-cluster-wide.yaml
+  - pair/tcf-beside-band.yaml
+  - pair/tcf-recovery.yaml
+  - agent/unresponsive-half-checkers.yaml
+  - agent/unresponsive-checker-floor-n4.yaml
+  - agent/overload-liveness-restarts.yaml
+  - agent/overload-to-crashloop.yaml
+  - agent/agent-hang.yaml
+  - stand/overload-1.yaml
+  - catalogue/24-agent-overload.yaml
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  - target/dns-bursty-loss.yaml@9m-60s
+  - target/external-bursty-loss.yaml@9m-60s
+  - degraded/cluster-degraded-fresh-install.yaml@60s
+  - group/cluster-degraded-over-baseline.yaml@
+  - history/chronic-loss-one-node.yaml@3pct
+  - degraded/down-then-stray.yaml
+  - degraded/cluster-chronic-tail.yaml@hole-5m
+  - node/degraded-hover.yaml@h2
+  - node/degraded-hover.yaml@h2-60s
+base:
+  - spec: degraded/conntrack-full.yaml
+    subject: n5
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+# The alert and its own restart witness are the only readers of the changed define.
+readers: []
+mutants:
+  - id: no-gap-bridge
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: 'last_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.gapBridge $t.evaluationInterval'
+    new: 'last_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.groupRead $t.evaluationInterval'
+    cell: degraded/conntrack-full.yaml@down-firing-60s
+  - id: read-before-write
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: 'last_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.gapBridge $t.evaluationInterval'
+    new: 'max_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.recWindow $t.evaluationInterval'
+    cell: degraded/conntrack-full.yaml@alerts-first-60s
+  - id: ignore-fresh-zero
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: 'last_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.gapBridge $t.evaluationInterval'
+    new: 'max_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.gapBridge $t.evaluationInterval'
+    cell: degraded/conntrack-full.yaml@gap-pending

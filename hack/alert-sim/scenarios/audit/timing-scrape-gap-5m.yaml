@@ -1,0 +1,10 @@
+# Every scrape fails for 5m (stale markers).
+name: timing-scrape-gap-5m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: scrape_gap, targets: all, for: 5m}
+expect_silent: true

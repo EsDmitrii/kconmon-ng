@@ -1,0 +1,16 @@
+name: records-missing-ext-label
+description: >-
+  Card agent-self D1 (F6) with an external label on vmalert (card section 3, O14: absent() returns no
+  labels, the rule must not fail on a duplicate labelset). The degraded family's
+  kconmon:cluster_degraded_hold:bool used to fail the vmalert group under the external label before the deadman
+  was reached (backlog row P16-extlabel); it passes now.
+source: card agent-self, line D1, axis O14; triage F6
+model: "3.0"
+vmalert: {externalLabels: {cluster: test}}
+cluster: {nodes: 7}
+timeline:
+  - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+expect:
+  - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: "kconmon:pair_down:bool", summary: "kconmon records: not written for 6m, network alerts cannot fire"}}
+  - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 12m], to: [19m30s, 20m30s]}

@@ -3,8 +3,8 @@ apiVersion: v2
 name: kconmon-ng
 description: Kubernetes Node Connectivity Monitor - Next Generation
 type: application
-version: 2.5.2
-appVersion: "2.5.2"
+version: 3.0.0
+appVersion: "3.0.0"
 keywords:
   - kubernetes
   - connectivity
@@ -33,30 +33,60 @@ annotations:
       url: https://esdmitrii.github.io/kconmon-ng/reference/release-notes/
   # artifacthub.io/changes is per version: list this release's changes only.
   artifacthub.io/changes: |
-    - kind: security
+    - kind: removed
       description: >-
-        Built with Go 1.27.3 and golang.org/x/net 0.60.0: fixes for HTTP/2, net/http, crypto/tls and
-        html/template vulnerabilities reachable from the controller, the gateway and the console
-    - kind: fixed
+        NodeUnreachable, NodeIsolated, PairWentSilent, ZoneChecksFailing and ZoneLossHigh, without
+        aliases; a values block tuned off its 2.5.2 defaults fails the render naming the successors
+      links:
+        - name: Upgrading to 3.0
+          url: https://esdmitrii.github.io/kconmon-ng/alerting/upgrading-to-3.0/
+    - kind: added
       description: >-
-        KconmonAgentsMissing counts a cordoned node while its agent is registered, so that agent no
-        longer hides one missing agent elsewhere
-    - kind: fixed
-      description: >-
-        TCP total-duration histograms no longer record failed readiness requests, so timeouts stay out
-        of the latency quantiles
-    - kind: fixed
-      description: >-
-        The matrix names console.prometheus.maxResponseBytes when Prometheus answers with more than it,
-        instead of saying Prometheus did not answer
-    - kind: fixed
-      description: >-
-        Console alert rules can no longer take the name of one of the chart's built-in alerts
+        Alerts per scale with the cause in the name: ClusterNetworkDown, ZonePartition, NodesUnreachable,
+        NodeLost, NodeNetworkDown, PairNetworkDown and more; a level above silences the ones it explains
     - kind: changed
       description: >-
-        helm test checks the controller on its metrics port; the NetworkPolicy no longer opens the HTTP
-        API to the test pod's label
+        Every alert carries a scope label, and node-level alerts key on node, the Kubernetes node name,
+        instead of source_node or destination_node
     - kind: changed
       description: >-
-        PairWentSilent's summary counts the 5m rate window (about 15m with the default for); NOTES warn
-        when networkPolicy is off
+        Severity by impact: a single dead node (NodeLost) and KconmonControllerDown are warning;
+        ZonePartition, NodesUnreachable and a live node with a dead network are critical
+    - kind: changed
+      description: >-
+        Rules split into the groups kconmon-verdicts, kconmon-alerts and kconmon-slow, with windows
+        sized from prometheusRule.resolution; the same tests pass in Prometheus and vmalert
+    - kind: added
+      description: >-
+        The controller derives agent presence from the agent pods and records planned departures in a
+        ConfigMap, so reboots, drains and rollouts stay quiet; needs a new Role on pods and that ConfigMap
+    - kind: added
+      description: >-
+        Agent metrics that separate causes: UDP packet counters, TCP failures by reason and CPU
+        starvation gauges; the agent ServiceMonitor adds a node label
+    - kind: changed
+      description: >-
+        Defaults: TCP timeout 3s, UDP sends one burst against a 1s deadline, two controller replicas
+        with anti-affinity and a PDB, sparse plans with 6 probers per node
+    - kind: changed
+      description: >-
+        config.checkers.udp.timeout and topology.sparse.ringDegree/zoneChords are removed; a value off
+        its 2.5.2 default fails the render with the key to set instead
+      links:
+        - name: Values that fail the render
+          url: https://esdmitrii.github.io/kconmon-ng/alerting/upgrading-to-3.0/#values-that-fail-the-render
+    - kind: added
+      description: >-
+        Console webhook formats for Slack, Telegram and Alertmanager, with console.webhooks.externalURL
+        for the link back to the console
+    - kind: added
+      description: >-
+        prometheusRule.kinds renders the rules as a ConfigMap for vmalert without an operator, and
+        dashboards.kinds renders GrafanaDashboard objects for grafana-operator
+    - kind: fixed
+      description: >-
+        pmtu_bytes no longer keeps the last size of a pair that turned unreachable, and agents advertise
+        the path MTU plane only where the OS can run the probe
+    - kind: fixed
+      description: >-
+        A path MTU search that met a late frag-needed reported the path unreachable or too small

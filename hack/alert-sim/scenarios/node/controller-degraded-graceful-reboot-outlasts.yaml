@@ -1,0 +1,33 @@
+# The controller runs degraded (403 on pods) for the first ten minutes of a 20-minute graceful reboot.
+name: controller-degraded-graceful-reboot-outlasts
+description: >-
+  A Deregister the degraded leader acknowledges is a planned departure (spec 2.2) even when the node is
+  still down after presence comes back: nothing pages for n5, not when the sync grace ends and not
+  when the node returns. KconmonControllerDegraded pages as in 45-controller-forbidden-degraded-alert.
+source: alerting design 3.0, section 3.1 (owner decision 14.11; T4.13 review F1)
+model: "3.0"
+row: [T103]
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: -5m, event: controller_degraded, reason: forbidden, for: 15m}
+  - {at: 0, event: reboot, node: n5, for: 20m}
+expect:
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 1m], to: [10m, 11m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 2m30s], to: [10m, 12m30s]}
+  # The leader that acknowledged the departure crashes before presence returns: the next one takes it
+  # over from the Lease. KconmonControllerDegraded across a failover is 45-controller-forbidden-degraded-alert's.
+  "failover":
+    timeline:
+      - {at: -5m, event: controller_degraded, reason: forbidden, for: 15m}
+      - {at: 0, event: reboot, node: n5, for: 20m}
+      - {at: 5m, event: controller_crash, replica: leader, restart_after: 10s}
+  "60s-failover":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -5m, event: controller_degraded, reason: forbidden, for: 15m}
+      - {at: 0, event: reboot, node: n5, for: 20m}
+      - {at: 5m, event: controller_crash, replica: leader, restart_after: 10s}

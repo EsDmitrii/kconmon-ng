@@ -1,0 +1,15 @@
+# The leader crashes, then the controller rolls out.
+name: 05-controller-failover
+description: >-
+  Spec 4.1 #5 and 2.2: a failover and a rollout of the controller page nothing. The new leader's
+  series replace the old one's within a factBridge, and the agents re-register.
+source: alerting design 3.0, section 4.1, entry 5
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: controller_crash, replica: leader, restart_after: 30s}
+  - {at: 10m, event: controller_rollout}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}
+  "lost15": {cluster: {lost_grace: 15s}}

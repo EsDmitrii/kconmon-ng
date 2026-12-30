@@ -1,0 +1,32 @@
+family: agent
+card: cards/degraded.md
+cells:
+  - stand/overload-1.yaml
+  - agent/overload-liveness-restarts.yaml
+  - agent/overload-to-crashloop.yaml
+  - agent/crashloop-first-backoff-scraped.yaml@60s
+  - catalogue/23-agent-crashloop.yaml@
+  - catalogue/23-agent-crashloop.yaml@60s
+  - degraded/young-node-loss.yaml
+  - degraded/conntrack-full.yaml@
+  - degraded/conntrack-full.yaml@60s
+base:
+  - spec: stand/overload-1.yaml
+    subject: n3
+    anchors: {firing: 20m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: [node, degraded]
+mutants:
+  - id: backoff-only
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '$history $bad $ready'
+    new: '$crash $bad $ready'
+    cell: stand/overload-1.yaml@shifted-60s
+  - id: miss-short-restarts
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '$loop $restarts'
+    new: '$loop $loop'
+    cell: stand/overload-1.yaml@shifted
+  # blame-node (the restarting exclusion of the node record, `unless on (node) restarting`) is dropped: with it ignored, none of the 832
+  # runs of stand/, agent/, degraded/ and self/ (all profiles, both engines) turns red, so nothing tells it from
+  # the other terms that leave a restarting agent's node out (the pod-state, agent_missing and agent.over terms)

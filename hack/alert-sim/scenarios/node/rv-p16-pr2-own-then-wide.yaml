@@ -1,0 +1,34 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr2-own-then-wide
+description: probe, n1 loses 10% from 0 for 50m (its own NIC); n2-n7 lose 5% from 15m for 20m (a moderate cluster-wide loss)
+model: '3.0'
+cluster: {nodes: 7, duration: 55m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 10, seed: 11, for: 50m}
+- {at: 15m, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+- {at: 15m, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+- {at: 15m, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+- {at: 15m, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+- {at: 15m, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+- {at: 15m, event: loss, node: n7, pct: 5, seed: 7, for: 20m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as degraded/cluster-moderate-loss.yaml@own-then-wide-60s (degraded card, DG5 recovery).
+    handover:
+      - {from: NodeNetworkDegraded, to: ClusterNetworkDegraded, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: [10m30s, 12m], to: 26m30s, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: [12m30s, 13m30s], to: 28m30s, engine: vmalert}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [25m30s, 27m], to: [52m, 55m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 28m30s, to: [52m, 55m], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/r2/scen/pr2-own-then-wide.yaml
+# Same input and contract as degraded/cluster-moderate-loss.yaml@own-then-wide (degraded card, DG5 recovery).
+handover:
+  - {from: NodeNetworkDegraded, to: ClusterNetworkDegraded, max_gap: 1e}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 26m30s, to: [54m30s, 56m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 11m30s, to: 26m, engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 26m, to: [54m30s, 56m], engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 11m30s, to: 26m, engine: vmalert}
+row: P16

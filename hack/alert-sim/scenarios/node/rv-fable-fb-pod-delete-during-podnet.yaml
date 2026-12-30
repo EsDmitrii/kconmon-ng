@@ -1,0 +1,51 @@
+name: rv-fable-fb-pod-delete-during-podnet
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+timeline:
+- at: 0
+  event: pod_net_down
+  node: n5
+  for: 40m
+- at: 12m
+  event: agent_pending
+  node: n5
+  for: 20s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 7m30s
+      - 9m
+      to:
+      - 42m
+      - 42m30s
+      annotations:
+        direction: 'both: its pod network is dead, the agent lost while the node stays Ready'
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-pod-delete-during-podnet.yaml
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 6m
+  - 6m30s
+  to:
+  - 40m30s
+  - 41m
+  annotations:
+    direction: 'both: its pod network is dead, the agent lost while the node stays Ready'

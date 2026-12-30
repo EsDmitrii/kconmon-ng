@@ -1,0 +1,23 @@
+# A node loses three of six pairs for 30 minutes and a fourth that comes and goes (8m down, 90s up).
+name: threshold-hover
+description: >-
+  Spec 2.4: no flapping around the threshold. Four of six is a majority, three of six is not; once the
+  node is in an episode, NodeNetworkDown holds while more than holdThreshold (0.4) of its pairs stay
+  down, so the 90-second dips to three of six keep one alert, and the end of the cut releases it. The
+  dips drop the fast episode, but a fall counts towards NodeNetworkFlapping only once NodeNetworkDown's
+  condition has ended too: one episode, no flapping page.
+source: alerting design 3.0, sections 2.4 and 3.4
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 8m}
+  - {at: 9m30s, event: pair_block, a: n5, b: n4, for: 8m}
+  - {at: 19m, event: pair_block, a: n5, b: n4, for: 8m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [30m, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [30m, 35m]}

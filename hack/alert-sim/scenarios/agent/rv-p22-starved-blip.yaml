@@ -1,0 +1,64 @@
+name: rv-p22-starved-blip
+description: 'Probe: three agents starve on, a fourth is counted for less than the rule''s minute. One trouble per node: n3..n5
+  keep one page each.'
+source: 'harvested from persist/probes/p22-review/c2/tree/hack/alert-sim/scenarios/zp22c2/starved-blip.yaml (was: P22 review
+  circle 2)'
+model: '3.0'
+cluster: {nodes: 7, duration: 45m}
+timeline:
+- {at: 0, event: agent_starve, node: n3, for: 40m}
+- {at: 0, event: agent_starve, node: n4, for: 40m}
+- {at: 0, event: agent_starve, node: n5, for: 40m}
+- {at: 2m, event: agent_starve, node: n6, for: 8m30s}
+expect:
+- alert: KconmonAgentStarved
+  labels:
+    node: [n3, n4, n5]
+    scope: agent
+    severity: warning
+  from: [10m, 11m]
+  to: [40m30s, 41m30s]
+profiles:
+  n6-8m:
+    timeline:
+    - {at: 0, event: agent_starve, node: n3, for: 40m}
+    - {at: 0, event: agent_starve, node: n4, for: 40m}
+    - {at: 0, event: agent_starve, node: n5, for: 40m}
+    - {at: 2m, event: agent_starve, node: n6, for: 8m}
+  n6-9m:
+    timeline:
+    - {at: 0, event: agent_starve, node: n3, for: 40m}
+    - {at: 0, event: agent_starve, node: n4, for: 40m}
+    - {at: 0, event: agent_starve, node: n5, for: 40m}
+    - {at: 2m, event: agent_starve, node: n6, for: 9m}
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+    - {at: 0, event: agent_starve, node: n3, for: 40m}
+    - {at: 0, event: agent_starve, node: n4, for: 40m}
+    - {at: 0, event: agent_starve, node: n5, for: 40m}
+    - {at: 2m, event: agent_starve, node: n6, for: 5m30s}
+    expect:
+    - alert: KconmonAgentStarved
+      labels:
+        node: [n3, n4, n5]
+        scope: agent
+        severity: warning
+      from: [10m, 12m]
+      to: [43m30s, 46m30s]
+  60s-n6-5m:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+    - {at: 0, event: agent_starve, node: n3, for: 40m}
+    - {at: 0, event: agent_starve, node: n4, for: 40m}
+    - {at: 0, event: agent_starve, node: n5, for: 40m}
+    - {at: 2m, event: agent_starve, node: n6, for: 5m}
+    expect:
+    - alert: KconmonAgentStarved
+      labels:
+        node: [n3, n4, n5]
+        scope: agent
+        severity: warning
+      from: [10m, 12m]
+      to: [43m30s, 46m30s]
+row: P22

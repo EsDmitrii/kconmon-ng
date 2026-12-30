@@ -1,0 +1,34 @@
+# Replay: adm-kuber-10 loses 9.5% to its own gateway for 50 minutes, its pairs fail TCP only (30.11.2026).
+name: uplink-adm-kuber-10-3011
+description: >-
+  uplink-trace card A1 (was U2). The 30.11 episode, about 10:20-11:12 UTC: pinged from n10 at 11:10,
+  9.5% lost to its gateway 138.199.240.1 and 8.5% to 1.1.1.1; kconmon's pings and UDP between the
+  nodes showed nothing (one flow per pair), its TCP probes failed on the pairs of n10 (TCPChecksFailing
+  on 09->10 and 10->08, the other two pending; 08-09 clean). The note gives no TCP failure share: 0.6
+  of the TCP probes to and from n10 puts the pairs over tcpOnlyShare (0.5). On integ 5181e49 three nodes
+  with four of six pairs failing TCP page TCPProbesFailingClusterWide, not TCPChecksFailing per pair nor
+  KconmonAgentUnresponsive{n10} (15s: Prometheus 4m..51m, vmalert 4m30s..14m30s and again 17m30s..51m30s;
+  60s: 6m..51m30s and 7m30s..53m). Expected after T6b, as the card writes it: NodeUplinkDegraded{n10}
+  once, nothing else (the verdict explains TCF, AgUnresp and DNSChecksFailing of n10); T6b: the verdict
+  explains TCPProbesFailingClusterWide too while the pairs without a lossy-uplink end stay under its hold
+  bar (spec 2.1: the uplink explains its node's checks).
+source: >-
+  uplink-trace card sections 1 and 2 (U2) and A.3 (A1);
+  docs/memory/flux-adm-kuber/incidents/2026-11-11-потери-пакетов-на-аплинке-adm-kuber-10.md (30.11)
+model: "3.0"
+row: [UT6b]
+cluster:
+  nodes: [n08, n09, n10]
+  segments: {s1: {nodes: [n08, n09], gateway: 88.198.126.65}, s2: {nodes: [n10], gateway: 138.199.240.1}}
+  anchors: {cloudflare: 1.1.1.1, google: 8.8.8.8, hetzner: 185.12.64.1}
+timeline:
+  - {at: 0, event: uplink_loss, node: n10, pct: 9.5, anchor_pct: 8.5, tcp_only_pairs: 0.6, for: 50m, seed: 30}
+# 9.5% against the young entry bar (1.2 x 6%): vmalert's 15m median crosses it near 11m (UT6b, the band).
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [10m, 15m], to: [51m, 53m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      # vmalert at 15m30s: the median counts the steps measured (UT6b).
+      - {alert: NodeUplinkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [10m, 16m], to: [52m, 56m]}

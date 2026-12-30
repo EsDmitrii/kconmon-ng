@@ -1,0 +1,15 @@
+# One node with a steady 0.1% loss: under the floor.
+name: 27-low-loss-under-floor
+description: >-
+  Spec 3.5, NodeNetworkLossChronic's floor. n4 loses 0.1% on every pair, above 3 times its zero
+  baseline but under the 0.25% floor: nothing pages.
+source: alerting design 3.0, section 3.5, NodeNetworkLossChronic; a loss too small to act on
+model: "3.0"
+cluster: {nodes: 7, duration: 2h}
+values: {prometheusRule.nodeNetworkLossChronic.minCoverage: 1h}
+timeline:
+  - {at: -70m, event: loss, node: n4, pct: 0.1, seed: 3}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 2h}

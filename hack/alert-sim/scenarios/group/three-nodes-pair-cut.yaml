@@ -1,0 +1,15 @@
+# Three nodes at 60s resolution; the pair n1-n3 is blocked both ways for 10 minutes.
+name: three-nodes-pair-cut
+description: >-
+  At three nodes a source has two pairs, so one bad pair is its median. After the cut the pair keeps
+  failing in the 4-minute window for a while with no pair verdict down any more and no node in an
+  episode (one pair of two is not more than half), and ClusterNetworkDegraded stays quiet. The cut is
+  a third of all pairs, but from two sources: ClusterNetworkDown's spread arm wants three. The pair
+  itself is PairNetworkDown's: one series per direction.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded)
+model: "3.0"
+cluster: {nodes: 3, prometheus: n2, controller: {nodes: [n2]}, coredns: [n2], scrape: 60s, dedup: 60s, duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: n1, b: n3, for: 10m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n3], destination_node: [n1, n3], scope: pair, severity: warning}, from: [4m, 8m], to: [13m, 17m]}

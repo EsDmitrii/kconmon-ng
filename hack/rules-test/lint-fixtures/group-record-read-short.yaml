@@ -1,0 +1,18 @@
+# 3.0 layout: an alert reads a record its own group writes over one evaluation; vmalert may not have
+# written that evaluation's value yet.
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: max_over_time(kconmon_ng_tcp_up[1m:30s]) == bool 0
+  - name: kconmon-alerts
+    interval: 30s
+    rules:
+      - record: kconmon:cluster_down:bool
+        expr: group(avg(max_over_time(kconmon:pair_down:bool[1m:30s])) > 0.5) or vector(0)
+      - alert: ClusterNetworkDown
+        expr: max_over_time(kconmon:cluster_down:bool[30s:30s]) == 1
+        for: 2m
+        labels: {severity: critical, scope: cluster}
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#clusternetworkdown"}

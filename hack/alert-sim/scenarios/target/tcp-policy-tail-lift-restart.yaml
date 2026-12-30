@@ -1,0 +1,51 @@
+# Row 64's policy lifted slowly, n7's lift coinciding with its agent's restart (card target L7).
+name: tcp-policy-tail-lift-restart
+description: >-
+  As tcp-policy-lifted-slowly, n7 blocked to 38m, while n7 alone holds the page. An agent rollout starts at
+  38m (base, 60s), or n7's agent crashes 20s at 38m and n7 is lifted at 38m30s (crash). Nothing measures n7
+  while its agent is down, so the page may outlast the lift by factWindow: one page, ending within the
+  lift + 6m (10m at 60s). Non-goal of the card: a lift seen factWindow late.
+source: kconmon-ng 3.0.0 triage, row 64 (P25 review circle 2, zp25c/tail-lift-rollout)
+model: "3.0"
+cluster: {nodes: 7, duration: 60m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - {at: 0, event: tcp_block, dst: n7, for: 38m}
+  - {at: 38m, event: rollout, maxUnavailable: 1}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [38m, 44m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [38m, 48m]}
+  "crash":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 38m30s}
+      - {at: 38m, event: agent_crash, node: n7, restart_after: 20s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [38m30s, 44m30s]}
+  "60s-crash":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 38m30s}
+      - {at: 38m, event: agent_crash, node: n7, restart_after: 20s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [38m30s, 48m30s]}

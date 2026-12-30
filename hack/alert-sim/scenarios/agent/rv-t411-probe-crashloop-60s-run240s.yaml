@@ -1,0 +1,29 @@
+# Reviewer probe (t411-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t411-probe-crashloop-60s-run240s
+description: The agent on n3 crashloops for 80 minutes and works 240s between crashes, at 60s with dedup.
+source: 'harvested from persist/probes/t411-review/probe-crashloop-60s-run240s.yaml (was: review probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  scrape: 60s
+  dedup: 60s
+  duration: 100m
+timeline:
+- at: 0
+  event: agent_crashloop
+  node: n3
+  for: 80m
+  run: 240s
+expect:
+- alert: KconmonAgentsMissing
+  labels:
+    node: n3
+    scope: agent
+    severity: warning
+  from:
+  - 20m
+  - 21m
+  to:
+  - 94m
+  - 97m

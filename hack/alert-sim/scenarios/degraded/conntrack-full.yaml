@@ -1,0 +1,101 @@
+# n5's TCP fails both ways for 20 minutes (conntrack full); pings and UDP pass.
+name: conntrack-full
+description: >-
+  Degraded card row 38 (owner call 3): TCP failing both ways on one node with pings answering is
+  KconmonAgentUnresponsive's (its checkers cannot reach the agent), not six TCPChecksFailing; the node's
+  outbound TCP failing alone is NodeNetworkDegraded's TCP arm, the one thing the agent alert cannot see.
+source: degraded card T1, T2 (probe zcard/conntrack-full, P18)
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: tcp_block, src: n5, for: 20m}
+  - {at: 0, event: tcp_block, dst: n5, for: 20m}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [3m30s, 5m], to: [20m30s, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [4m, 8m], to: [22m, 25m]}
+  out-only:
+    timeline:
+      - {at: 0, event: tcp_block, src: n5, for: 20m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [9m30s, 12m], to: [20m30s, 22m]}
+  out-only-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, src: n5, for: 20m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 14m], to: [22m, 25m]}
+  # T4: the TCP failure share of n5's outbound pairs swept across tcpOnlyShare (0.5). A probe fails at the
+  # square of the packet loss, so 50, 63, 71, 77 and 100% loss give shares of 0.25, 0.4, 0.5, 0.6 and 1.
+  # Under the bar and at it nothing (at the bar the card allows one page; none came), from 1.2x one
+  # NodeNetworkDegraded{n5} and never a TCPChecksFailing per peer. At 1.2x the 15m half fills late (the
+  # pair verdict is up about two thirds of the time): P 13m30s, V 17m.
+  out-hover-0p5:
+    timeline:
+      - {at: 0, event: loss, src: n5, dst: n1, pct: 50, protocols: [tcp], seed: 21, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n2, pct: 50, protocols: [tcp], seed: 21, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 50, protocols: [tcp], seed: 21, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n4, pct: 50, protocols: [tcp], seed: 21, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n6, pct: 50, protocols: [tcp], seed: 21, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n7, pct: 50, protocols: [tcp], seed: 21, for: 20m}
+    expect_silent: true
+  out-hover-0p8:
+    timeline:
+      - {at: 0, event: loss, src: n5, dst: n1, pct: 63, protocols: [tcp], seed: 22, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n2, pct: 63, protocols: [tcp], seed: 22, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 63, protocols: [tcp], seed: 22, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n4, pct: 63, protocols: [tcp], seed: 22, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n6, pct: 63, protocols: [tcp], seed: 22, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n7, pct: 63, protocols: [tcp], seed: 22, for: 20m}
+    expect_silent: true
+  out-hover-1p0:
+    timeline:
+      - {at: 0, event: loss, src: n5, dst: n1, pct: 71, protocols: [tcp], seed: 23, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n2, pct: 71, protocols: [tcp], seed: 23, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 71, protocols: [tcp], seed: 23, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n4, pct: 71, protocols: [tcp], seed: 23, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n6, pct: 71, protocols: [tcp], seed: 23, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n7, pct: 71, protocols: [tcp], seed: 23, for: 20m}
+    expect_silent: true
+  out-hover-1p2:
+    timeline:
+      - {at: 0, event: loss, src: n5, dst: n1, pct: 77, protocols: [tcp], seed: 24, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n2, pct: 77, protocols: [tcp], seed: 24, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 77, protocols: [tcp], seed: 24, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n4, pct: 77, protocols: [tcp], seed: 24, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n6, pct: 77, protocols: [tcp], seed: 24, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n7, pct: 77, protocols: [tcp], seed: 24, for: 20m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 18m], to: [20m30s, 22m]}
+  out-hover-2x:
+    timeline:
+      - {at: 0, event: loss, src: n5, dst: n1, pct: 100, protocols: [tcp], seed: 25, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n2, pct: 100, protocols: [tcp], seed: 25, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 100, protocols: [tcp], seed: 25, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n4, pct: 100, protocols: [tcp], seed: 25, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n6, pct: 100, protocols: [tcp], seed: 25, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n7, pct: 100, protocols: [tcp], seed: 25, for: 20m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [9m30s, 12m], to: [20m30s, 22m]}
+  # Degraded T1. A monitoring gap during the fault must neither restart the
+  # pending timer nor split the page. Recovery still has the original deadline.
+  gap-pending:
+    timeline:
+      - {at: 0, event: tcp_block, src: n5, for: 20m}
+      - {at: 0, event: tcp_block, dst: n5, for: 20m}
+      - {at: 2m30s, event: scrape_gap, targets: all, for: 90s}
+  down-firing-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, src: n5, for: 20m}
+      - {at: 0, event: tcp_block, dst: n5, for: 20m}
+      - {at: 9m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [4m, 8m], to: [22m, 25m]}
+  alerts-first-60s:
+    cluster: {scrape: 60s, dedup: 60s, vmalert_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [4m, 8m], to: [22m, 25m]}

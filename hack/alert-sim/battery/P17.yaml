@@ -1,0 +1,198 @@
+# Battery of P17 (cards/degraded.md, step D3). Built in lane r-dg2: row 41 (own baseline, C1-C3) and C4
+# (the quiet after node_down, X1), plus the P30 follow-up cell (coordinator 11.12). Row 42 and the hover
+# were built and backed out (task-degraded-b-report.md) and come back by Amendment 2 of the card: the
+# entry band (step BAND), the hover (HOV) and row 42 redone (R42), built in the third box; their mutants
+# (card section 8, A2.6) quote the template.
+# Cells carry their row as `step:`.
+family: degraded
+card: cards/degraded.md
+cells:
+  # C1: Chronic only, NodeNetworkDegraded silent (minCoverage 1h as in Y4; its pending lifted)
+  - {cell: history/chronic-loss-one-node.yaml@, step: R41}
+  # R41 under the band: a 3% chronic NIC, past the entry bar, held back by its own baseline alone
+  - {cell: history/chronic-loss-one-node.yaml@3pct, step: R41}
+  # C2
+  - {cell: catalogue/26-node-link-loss.yaml@chronic, step: R41}
+  - {cell: catalogue/26-node-link-loss.yaml@chronic-60s, step: R41}
+  # C3
+  - {cell: degraded/young-node-loss.yaml, step: R41}
+  # X1 at 15s and 60s (the 60s pin is C4's alone, see the scenario)
+  - {cell: node/degraded-then-ingress-cut.yaml, step: C4}
+  # P30 follow-up (coordinator 11.12): the zone baseline from covered pairs only, beside young lossy pairs
+  - degraded/chronic-young-zone.yaml
+  # A2, BAND: C1 at 60s before coverage (26h; NodeNetworkDegraded silent, pending lifted)
+  - {cell: history/chronic-loss-one-node.yaml@60s, step: BAND}
+  # A2, BAND: the cluster band takes a loss on every pair at the node band's entry bar, and above it
+  - {cell: degraded/cluster-moderate-loss.yaml@all-1p2-60s, step: BAND}
+  - {cell: degraded/cluster-moderate-loss.yaml@all-1p5-60s, step: BAND}
+  # BAND, owner 12.12: three lossy nodes of seven are three node pages (S1, 15s and 60s)
+  - {cell: node/rv-p16-pr-three-30.yaml, step: BAND}
+  - {cell: node/degraded-three-lossy.yaml@38-60s, step: BAND}
+  # A2, HOV: H1 (the O13 sweep, 15s and 60s) and H2
+  - {cell: node/degraded-hover.yaml, step: HOV}
+  # A2, R42: L1 (vmalert, 125 sparse), L2 (catalogue/26, every profile), no node page before the cluster
+  # alert at 60s (M4, M2), and M7 at 15s
+  - {cell: history/node-loss-10pct-12m.yaml@60s, step: R42}
+  - {cell: catalogue/26-node-link-loss.yaml@, step: R42}
+  - {cell: catalogue/26-node-link-loss.yaml@shift, step: R42}
+  - {cell: catalogue/26-node-link-loss.yaml@for0, step: R42}
+  - {cell: catalogue/26-node-link-loss.yaml@lost15, step: R42}
+  - {cell: catalogue/26-node-link-loss.yaml@60s, step: R42}
+  - {cell: catalogue/26-node-link-loss.yaml@60s-for0, step: R42}
+  - {cell: catalogue/26-saturated-link.yaml, step: R42}
+  - {cell: degraded/cluster-chronic-tail.yaml@60s, step: R42}
+  - {cell: degraded/degraded-cluster-onset-staggered.yaml@60s, step: R42}
+  - {cell: degraded/node-then-cluster-tcp.yaml, step: R42}
+  # R42: the wide-loss patience on a lone node over a sub-floor background (no card cell separated it)
+  - {cell: degraded/cluster-moderate-loss.yaml@lone-over-wide-60s, step: R42}
+  # HOV: a member keeps the stay terms through a 5m rule hole (A1.1's M4 cell)
+  - {cell: degraded/cluster-chronic-tail.yaml@hole-5m, step: HOV}
+  # P1: UDPLossHigh and PairNetworkDown read kconmon:node_degraded:ratio (pair.overNodeDegraded), as pinned
+  - pair/udp-loss.yaml
+  - pair/pair-down-hover.yaml
+  - node/degraded-busy-node.yaml
+  - group/two-lossy-nodes.yaml
+base:
+  # Card section 3 gives D3 the operators O8 and O10 on C3 (a node that joined), O2 on C1 and O13 on H1, H2
+  # (O13 is the H1 sweep itself, the profiles of node/degraded-hover.yaml).
+  - spec: degraded/young-node-loss.yaml
+    subject: n8
+operators: [O8, O10]
+# The pair readers run as the card's P1 cells above, not as the pair family's tier 1.
+readers: []
+mutants:
+  - id: quiet-15m
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $quiet := include "kconmon-ng.rules.duration" (max $t.slowMs $t.factWindowMs) -}}
+    new: |-
+      {{- $quiet := "15m" -}}
+    cell: node/degraded-then-ingress-cut.yaml@
+    step: C4
+  - id: own-baseline-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- if and (include "kconmon-ng.chronic.on" .) (gt (float64 $b.ownBaselineFactor) 0.0) -}}
+    new: |-
+      {{- if false -}}
+    # C1 at 1.5% is under the entry band's bar with or without the term (A2); at 3% only the own baseline
+    # keeps NodeNetworkDegraded quiet
+    cell: history/chronic-loss-one-node.yaml@3pct
+    step: R41
+  - id: own-baseline-uncovered
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $pl = include "kconmon-ng.slowRec" (list . "kconmon:pair_loss:ratio_24h") -}}
+    new: |-
+      {{- $pl = "quantile_over_time(0.5, (kconmon:pair_loss:ratio_15m < 0.5)[24h:15m])" -}}
+    cell: degraded/young-node-loss.yaml
+    step: R41
+  - id: own-baseline-factor-1
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      $medHi (float64 $b.ownBaselineFactor) $pl -}}
+    new: |-
+      $medHi 1.0 $pl -}}
+    # C1 at 1.5% is under the entry band's bar with or without the term (A2); at 3% only the own baseline
+    # keeps NodeNetworkDegraded quiet
+    cell: history/chronic-loss-one-node.yaml@3pct
+    step: R41
+  - id: zone-baseline-uncovered
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (include "kconmon-ng.chronic.pairLoss24h" . | indent 2) | nindent 4 }}
+    new: |-
+      "  quantile_over_time(0.5, (kconmon:pair_loss:ratio_15m < 0.5)[24h:15m])" | nindent 4 }}
+    cell: degraded/chronic-young-zone.yaml
+  # A2.6: the entry band, the cluster band, row 42 redone
+  - id: band-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $k := printf "clamp_min(1.2 - 0.4 * %s - 0.4 * %s, 0.8)" $in $wideK -}}
+    new: |-
+      {{- $k := printf "clamp_min(1 + 0 * %s + 0 * %s, 1)" $in $wideK -}}
+    cell: node/degraded-hover.yaml@0p9
+    step: HOV
+  - id: share-outside-band
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (%v - %v * (%s < bool 1))
+    new: |-
+      (%v - 0 * %v * (%s < bool 1))
+    cell: node/degraded-hover.yaml@h2
+    step: HOV
+  - id: entry-without-stay
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      clamp_min(1.2 - 0.4 * %s - 0.4 * %s, 0.8)
+    new: |-
+      clamp_min(1.2 - 0 * %s - 0.4 * %s, 0.8)
+    cell: node/degraded-hover.yaml@h2
+    step: HOV
+  - id: cluster-band-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      clamp_min(1.2 - 0.4 * %s - 0.4 * %s, 0.8)
+    new: |-
+      clamp_min(1.2 - 0.4 * %s - 0 * %s, 0.8)
+    cell: degraded/cluster-moderate-loss.yaml@all-1p2-60s
+    step: BAND
+  - id: for-2m-at-60s
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (ternary "1m" "2m" (ge (int64 $t.resolutionMs) 60000))
+    new: |-
+      "2m"
+    cell: history/node-loss-10pct-12m.yaml@60s
+    step: R42
+  - id: young-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- if gt $cMs (include "kconmon-ng.rules.ms" (list "for" (index . 1)) | int64) -}}
+    new: |-
+      {{- if false -}}
+    # onset-staggered@60s and own-then-wide-60s page as the head with the term off: the cluster band fills
+    # the record at once there
+    cell: degraded/cluster-moderate-loss.yaml@lone-over-wide-60s
+    step: R42
+  - id: young-without-wide
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      > 0 and on () quantile(0.5, last_over_time(kconmon:pair_loss:median15m[{{ $t.groupRead }}:{{ $t.evaluationInterval }}])) > {{ divf $floor 2 }})
+    new: |-
+      > 0)
+    cell: history/node-loss-10pct-12m.yaml@60s
+    step: R42
+  - id: self-read-short
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (add $t.gapBridgeMs $t.evaluationIntervalMs $t.evaluationIntervalMs)) -}}
+    new: |-
+      (add $t.groupReadMs 0)) -}}
+    # the card names O3 on H2; there NodeNetworkDegraded's own record read ends the page at the hole either
+    # way. M4's hole (A1.1) loses n7's hold with the short read, and n7 pages after the cluster alert.
+    cell: degraded/cluster-chronic-tail.yaml@hole-5m
+    step: HOV
+  # A2.6 "young term in the alert, not in the owner's rule 5" is not listed: no cell of the card or of the
+  # family separates it (task-degraded-b-report.md, third box).
+  # Owner 12.12: a node outside the record does not count its pairs into nodes the record holds, and the band
+  # waits an evaluation, so three lossy nodes of seven page as nodes (S1)
+  - id: band-explained-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      %s%s%s" $p $k $thr $now $own $x -}}
+    new: |-
+      %s%s%s" $p $k $thr $now $own "" -}}
+    cell: node/rv-p16-pr-three-30.yaml@
+    step: BAND
+  # The base profile now passes with a one-evaluation band read. At 60s vmalert sees the difference.
+  - id: band-not-lagged
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $wide := printf $wideOf $med $floor (include "kconmon-ng.rules.duration" (add $t.groupReadMs $t.evaluationIntervalMs)) $t.evaluationInterval -}}
+      {{- $wideK := printf $wideOf $med (printf "%.6g" (mulf $floor 0.8)) (include "kconmon-ng.rules.duration" (add $t.groupReadMs $t.evaluationIntervalMs)) $t.evaluationInterval -}}
+    new: |-
+      {{- $wide := printf $wideOf $med $floor (include "kconmon-ng.rules.duration" $t.evaluationIntervalMs) $t.evaluationInterval -}}
+      {{- $wideK := printf $wideOf $med (printf "%.6g" (mulf $floor 0.8)) (include "kconmon-ng.rules.duration" $t.evaluationIntervalMs) $t.evaluationInterval -}}
+    cell: node/rv-p16-pr-three-30.yaml@60s
+    step: BAND

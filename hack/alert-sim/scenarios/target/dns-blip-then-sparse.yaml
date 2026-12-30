@@ -1,0 +1,25 @@
+# Card target.md part II, row C2: a node's sparse failure that starts a minute after a cluster-wide CoreDNS
+# blip pages once; the cluster gate may hold it while the blip is in its 5m window.
+name: dns-blip-then-sparse
+description: >-
+  CoreDNS is down 60s at 5m (nothing pages, spec 2.4); n4 fails 10% of its lookups from 6m to 30m:
+  DNSChecksFailing{n4}, one page, up to 5m later than without the blip. bg1: the six other nodes
+  fail 1% throughout (the gate reads a share over half the threshold, not any failure).
+source: card target.md (P24 re-card), C2
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 5m, event: coredns_down, for: 60s}
+  - {at: 6m, event: dns_fail, node: n4, ratio: 0.10, for: 24m}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [8m, 17m], to: [30m, 36m30s]}
+profiles:
+  "bg1":
+    timeline:
+      - {at: 0, event: dns_fail, node: [n1, n2, n3, n5, n6, n7], ratio: 0.01, for: 30m}
+      - {at: 5m, event: coredns_down, for: 60s}
+      - {at: 6m, event: dns_fail, node: n4, ratio: 0.10, for: 24m}
+  "60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 45m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [8m, 20m], to: [30m, 37m30s]}

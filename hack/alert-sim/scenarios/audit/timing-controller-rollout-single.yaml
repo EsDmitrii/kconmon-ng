@@ -1,0 +1,10 @@
+# Single-replica controller rollout, new pod up 20s before the old exits.
+name: timing-controller-rollout-single
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: -20s, event: controller_rollout, step: 20s}
+expect_silent: true

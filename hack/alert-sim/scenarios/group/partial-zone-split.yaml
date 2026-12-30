@@ -1,0 +1,15 @@
+# Half of zone-b loses zone-a, both ways, for 20 minutes.
+name: partial-zone-split
+description: >-
+  Two of zone-b's four nodes lose every pair with zone-a; Prometheus and the controller sit in a third
+  zone that reaches both. Half of the zone pair's cross-zone pairs are down each way, measured from
+  both sides, from four sources towards two destinations and back: ZonePartition. No node loses a
+  majority of its pairs. (With Prometheus in zone-a the two nodes are not scraped, their zone pair
+  reads as healthy the other way, and they are NodesUnreachable: two-nodes-cut-from-zone.)
+source: alerting design 3.0, section 3.5 (ZonePartition)
+model: "3.0"
+cluster: {nodes: 9, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8], zone-c: [n9]}, controller: {nodes: [n9]}, prometheus: n9, coredns: [n9], duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: [n1, n2, n3, n4], b: [n7, n8], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "zone-a ↔ zone-b split: 50% of cross-zone pairs down"}}

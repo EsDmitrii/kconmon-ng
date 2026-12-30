@@ -1,0 +1,19 @@
+# A pair touching a node cordoned long before (agent running) is blocked both ways for 15 minutes.
+name: cordoned-live-pair
+description: >-
+  Spec 11: a cordoned end explains its pairs only together with maintenance (agent lost or departed,
+  or the node NotReady). With its agent live and the node Ready, the blocked pair pages as on any
+  other two nodes: PairNetworkDown, one series per direction.
+source: alerting design 3.0, sections 3.5 (PairNetworkDown), 4.1 #21 and 11
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: -20m, event: cordon, node: n5}
+  - {at: 0, event: pair_block, a: n5, b: n3, for: 15m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n3, n5], destination_node: [n3, n5], scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n5], destination_node: [n3, n5], scope: pair, severity: warning}, from: [5m, 8m], to: [15m, 22m]}

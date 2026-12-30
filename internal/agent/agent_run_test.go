@@ -3,14 +3,17 @@ package agent
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -25,6 +28,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	grpcstatus "google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 // freePorts reserves n distinct loopback TCP ports and releases them just
@@ -48,26 +52,39 @@ func freePorts(t *testing.T, n int) []int {
 	return ports
 }
 
-// testRunConfig builds a config for a full Run() with every checker disabled
-// and fresh ports, so tests opt in to exactly what they exercise. grpcPort is
-// the agent's UDP echo port, so it is reserved as UDP: a free TCP number says
-// nothing about a UDP socket another test package holds.
+// The test needs known ports to dial. Check wildcard binds below the
+// ephemeral range so parallel clients cannot take them between close and Run.
+func healthTestPorts(t *testing.T) (int, int) {
+	t.Helper()
+	var lc net.ListenConfig
+	var ports []int
+	for range 100 {
+		port := 16000 + rand.IntN(4000) //nolint:gosec // test listener port
+		l, err := lc.Listen(t.Context(), "tcp", fmt.Sprintf(":%d", port))
+		if err != nil {
+			continue
+		}
+		defer func() { _ = l.Close() }()
+		ports = append(ports, port)
+		if len(ports) == 2 {
+			return ports[0], ports[1]
+		}
+	}
+	t.Fatal("no free listener ports")
+	return 0, 0
+}
+
+// testRunConfig disables the checkers and chooses distinct listener ports
+// outside the usual ephemeral ranges for tests that dial the agent.
 func testRunConfig(t *testing.T, controllerAddr string) *config.Config {
 	t.Helper()
-	ports := freePorts(t, 2)
-	echoPort := freeUDPPort(t)
-	for echoPort == ports[0] || echoPort == ports[1] {
-		echoPort = freeUDPPort(t)
-	}
-	ports = append(ports, echoPort)
 	cfg := config.DefaultConfig()
+	cfg.GRPCPort = freeEchoPort(t)
+	cfg.HTTPPort, cfg.MetricsPort = healthTestPorts(t)
 	cfg.ControllerAddress = controllerAddr
 	// Autodetect over the loopback controller is refused (peers cannot probe 127.0.0.1), and nothing
 	// dials the agent's own address in these tests, so a documentation address stands in.
 	cfg.Agent.AdvertiseAddress = "192.0.2.10"
-	cfg.HTTPPort = ports[0]
-	cfg.MetricsPort = ports[1]
-	cfg.GRPCPort = ports[2]
 	cfg.Checkers.TCP.Enabled = false
 	cfg.Checkers.UDP.Enabled = false
 	cfg.Checkers.ICMP.Enabled = false
@@ -80,6 +97,9 @@ func testRunConfig(t *testing.T, controllerAddr string) *config.Config {
 // run context and waits for Run to return, so no agent outlives its test.
 func startRun(t *testing.T, a *Agent) chan error {
 	t.Helper()
+	// Every run ends in a shutdown, and a fake controller that never ACKs a Deregister (it lacks
+	// the RPC, or the test stopped it) would hold that shutdown for the production budget.
+	a.deregisterBudget = min(a.deregisterBudget, time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	runErr := make(chan error, 1)
 	done := make(chan struct{})
@@ -209,7 +229,7 @@ func TestProbesContinueAcrossControllerDrop(t *testing.T) {
 	cfg.Agent.NodeName = "m2-agent-node"
 	cfg.Checkers.UDP.Enabled = true
 	cfg.Checkers.UDP.Interval = 50 * time.Millisecond
-	cfg.Checkers.UDP.Timeout = 250 * time.Millisecond
+	cfg.Checkers.UDP.ProbeTimeout = 250 * time.Millisecond
 	cfg.Checkers.UDP.Packets = 1
 
 	a, err := New(cfg)
@@ -288,7 +308,7 @@ func TestProbesReachThePeerOnItsReportedUDPPort(t *testing.T) {
 	cfg.Agent.NodeName = "m2-agent-node"
 	cfg.Checkers.UDP.Enabled = true
 	cfg.Checkers.UDP.Interval = 50 * time.Millisecond
-	cfg.Checkers.UDP.Timeout = 250 * time.Millisecond
+	cfg.Checkers.UDP.ProbeTimeout = 250 * time.Millisecond
 	cfg.Checkers.UDP.Packets = 1
 
 	a, err := New(cfg)
@@ -561,5 +581,333 @@ func TestReadvertiseLogsConfigRejectionAsErrorAndKeepsRetrying(t *testing.T) {
 
 	if out := logs.String(); !strings.Contains(out, `level=ERROR msg="controller rejected the re-registration payload`) {
 		t.Errorf("no ERROR log for the InvalidArgument rejection of a re-advertise; logs:\n%s", out)
+	}
+}
+
+// shutdownRegistry is a controller for a whole Run: registration succeeds, the peer watch sends an
+// empty FULL_SYNC (nothing at all when silent) and stays open, and Deregister calls onDeregister
+// before it answers from the script.
+type shutdownRegistry struct {
+	scriptedDeregisterRegistry
+	silent       bool
+	watching     chan struct{}
+	watchOnce    sync.Once
+	onDeregister func()
+}
+
+func (s *shutdownRegistry) WatchPeers(_ *pb.WatchPeersRequest, stream grpc.ServerStreamingServer[pb.PeerUpdate]) error {
+	s.watchOnce.Do(func() { close(s.watching) })
+	if !s.silent {
+		if err := stream.Send(&pb.PeerUpdate{Type: pb.PeerUpdate_FULL_SYNC}); err != nil {
+			return err
+		}
+	}
+	<-stream.Context().Done()
+	return nil
+}
+
+func (s *shutdownRegistry) Deregister(ctx context.Context, req *pb.DeregisterRequest) (*emptypb.Empty, error) {
+	if s.onDeregister != nil {
+		s.onDeregister()
+	}
+	return s.scriptedDeregisterRegistry.Deregister(ctx, req)
+}
+
+// serveRegistry serves srv on loopback for the rest of the test and returns its address.
+func serveRegistry(t *testing.T, srv pb.AgentRegistryServer) string {
+	t.Helper()
+	var lc net.ListenConfig
+	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listening for the fake controller: %v", err)
+	}
+	gs := grpc.NewServer()
+	pb.RegisterAgentRegistryServer(gs, srv)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+	return lis.Addr().String()
+}
+
+// runUntil runs a until stop is called, which returns once Run has; runErr gets what Run returned.
+func runUntil(t *testing.T, a *Agent) (stop func(), runErr <-chan error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	errc := make(chan error, 1)
+	done := make(chan struct{})
+	go func() {
+		errc <- a.Run(ctx)
+		close(done)
+	}()
+	t.Cleanup(cancel)
+	return func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("agent Run did not return within 10s of the shutdown")
+		}
+	}, errc
+}
+
+// Tests that never dial HTTP or metrics can let the OS choose both ports.
+func unracedPorts(t *testing.T, cfg *config.Config) *config.Config {
+	t.Helper()
+	cfg.HTTPPort, cfg.MetricsPort = 0, 0
+	return cfg
+}
+
+// ListenUDP binds IPv4 and IPv6 to the same port. Check both families
+// below the default ephemeral ranges (Linux 32768+, macOS 49152+).
+func freeEchoPort(t *testing.T) int {
+	t.Helper()
+	var lc net.ListenConfig
+	for range 100 {
+		port := 20000 + rand.IntN(12768) //nolint:gosec // a port number, not a secret
+		c4, err := lc.ListenPacket(context.Background(), "udp4", fmt.Sprintf(":%d", port))
+		if err != nil {
+			continue
+		}
+		c6, err := lc.ListenPacket(context.Background(), "udp6", fmt.Sprintf(":%d", port))
+		_ = c4.Close()
+		if errors.Is(err, syscall.EADDRINUSE) {
+			continue
+		}
+		if c6 != nil {
+			_ = c6.Close()
+		}
+		return port
+	}
+	t.Fatal("no UDP port below the ephemeral ranges is free in both families")
+	return 0
+}
+
+// awaitReady waits up to 10s for readiness and fails with Run's own error if Run returns first, which
+// would otherwise read as a slow start.
+func awaitReady(t *testing.T, a *Agent, runErr <-chan error) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !a.httpServer.Ready() {
+		select {
+		case err := <-runErr:
+			t.Fatalf("Run returned before the agent became ready: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out after 10s waiting for the agent to become ready")
+		}
+	}
+}
+
+/*
+On SIGTERM the agent first stops being a target (readiness off, probes paused), then deregisters,
+retrying through a standby's refusal: peers and the controller must not see it serve after its
+departure is on record.
+*/
+func TestRunDeregistersOnShutdownAfterDroppingReadinessAndProbes(t *testing.T) {
+	captureLogs(t)
+	t.Setenv("KCONMON_NG_POD_NAME", "shutdown-agent-pod")
+	t.Setenv("KCONMON_NG_POD_UID", "uid-shutdown")
+
+	var a *Agent
+	var mu sync.Mutex
+	var servingAtDeregister []bool
+	srv := &shutdownRegistry{watching: make(chan struct{})}
+	srv.script = []error{grpcstatus.Error(codes.Unavailable, "not the leader"), nil}
+	srv.onDeregister = func() {
+		a.scheduler.mu.RLock()
+		paused := a.scheduler.paused
+		a.scheduler.mu.RUnlock()
+		mu.Lock()
+		servingAtDeregister = append(servingAtDeregister, a.httpServer.Ready() || !paused)
+		mu.Unlock()
+	}
+	var err error
+	a, err = New(unracedPorts(t, testRunConfig(t, serveRegistry(t, srv))))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.deregisterBudget = 5 * time.Second
+
+	stop, runErr := runUntil(t, a)
+	awaitReady(t, a, runErr)
+	stop()
+
+	calls := srv.deregisterCalls()
+	if len(calls) != 2 {
+		t.Fatalf("controller saw %d Deregister calls at shutdown, want the refusal and the ACK", len(calls))
+	}
+	for i, req := range calls {
+		if req.GetPodUid() != "uid-shutdown" {
+			t.Errorf("Deregister call %d carried pod_uid %q, want uid-shutdown", i+1, req.GetPodUid())
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i, serving := range servingAtDeregister {
+		if serving {
+			t.Errorf("Deregister call %d arrived while the agent was still ready or probing", i+1)
+		}
+	}
+}
+
+// A SIGTERM before the first peer list arrived still leaves a registration behind, and the agent
+// takes it back the same way.
+func TestRunDeregistersWhenStoppedBeforeThePeerWatchConfirms(t *testing.T) {
+	captureLogs(t)
+	t.Setenv("KCONMON_NG_POD_NAME", "early-agent-pod")
+	t.Setenv("KCONMON_NG_POD_UID", "uid-early")
+
+	srv := &shutdownRegistry{silent: true, watching: make(chan struct{})}
+	srv.script = []error{nil}
+	a, err := New(unracedPorts(t, testRunConfig(t, serveRegistry(t, srv))))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.deregisterBudget = 5 * time.Second
+
+	stop, runErr := runUntil(t, a)
+	select {
+	case <-srv.watching:
+	case err := <-runErr:
+		t.Fatalf("Run returned before the agent opened its peer watch: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the agent never opened its peer watch")
+	}
+	stop()
+
+	calls := srv.deregisterCalls()
+	if len(calls) != 1 || calls[0].GetPodUid() != "uid-early" {
+		t.Fatalf("controller saw Deregister calls %v, want one carrying pod_uid uid-early", calls)
+	}
+}
+
+/*
+A re-registration in flight at SIGTERM must not commit after the departure: the controller would
+take the pod back as registered and then as lost. The shutdown waits for it (its context is
+already cancelled, so only for the RPC to return) before the first Deregister goes out.
+*/
+func TestRunDeregistersOnlyAfterAReregistrationInFlightReturns(t *testing.T) {
+	logs := captureLogs(t)
+	t.Setenv("KCONMON_NG_POD_NAME", "rereg-agent-pod")
+	t.Setenv("KCONMON_NG_POD_UID", "uid-rereg")
+
+	srv := &shutdownRegistry{watching: make(chan struct{})}
+	srv.script = []error{nil}
+	a, err := New(unracedPorts(t, testRunConfig(t, serveRegistry(t, srv))))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.deregisterBudget = 5 * time.Second
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	runErr := make(chan error, 1)
+	go func() { runErr <- a.Run(ctx) }()
+	awaitReady(t, a, runErr)
+
+	// Stands in for the retry loop holding the lock around a Register call.
+	a.reregMu.Lock()
+	cancel()
+	waitFor(t, 5*time.Second, "the shutdown to pause probing", func() bool {
+		out := logs.String()
+		i := strings.Index(out, "shutting down agent")
+		return i >= 0 && strings.Contains(out[i:], "scheduler paused")
+	})
+	if n := len(srv.deregisterCalls()); n != 0 {
+		t.Errorf("%d Deregister calls went out while a re-registration was still in flight", n)
+	}
+	a.reregMu.Unlock()
+
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Errorf("Run returned %v from a clean shutdown", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("agent Run did not return after the re-registration let go")
+	}
+	if n := len(srv.deregisterCalls()); n != 1 {
+		t.Errorf("%d Deregister calls after the re-registration returned, want 1", n)
+	}
+}
+
+// An agent that fails after registering (a listener it cannot bind, say) restarts in a loop; each
+// exit deregisters, so the controller sees departures, not an agent that keeps going lost.
+func TestRunDeregistersWhenAListenerFailsAfterRegistration(t *testing.T) {
+	captureLogs(t)
+	t.Setenv("KCONMON_NG_POD_NAME", "crashing-agent-pod")
+	t.Setenv("KCONMON_NG_POD_UID", "uid-crashing")
+
+	srv := &shutdownRegistry{watching: make(chan struct{})}
+	srv.script = []error{nil}
+	cfg := testRunConfig(t, serveRegistry(t, srv))
+	var lc net.ListenConfig
+	taken, err := lc.Listen(context.Background(), "tcp", fmt.Sprintf(":%d", cfg.MetricsPort))
+	if err != nil {
+		t.Fatalf("occupying the metrics port: %v", err)
+	}
+	t.Cleanup(func() { _ = taken.Close() })
+	a, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.deregisterBudget = 5 * time.Second
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	runErr := make(chan error, 1)
+	go func() { runErr <- a.Run(ctx) }()
+
+	select {
+	case err := <-runErr:
+		if err == nil {
+			t.Error("Run returned nil although its metrics listener could not bind")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run kept going with a metrics listener that could not bind")
+	}
+	calls := srv.deregisterCalls()
+	if len(calls) != 1 || calls[0].GetPodUid() != "uid-crashing" {
+		t.Errorf("controller saw Deregister calls %v, want one carrying pod_uid uid-crashing", calls)
+	}
+}
+
+// supersededRegistry refuses the first registrations the way the controller refuses an agent of an
+// older pod while the newer pod's agent holds the node (DaemonSet maxSurge).
+type supersededRegistry struct {
+	pb.UnimplementedAgentRegistryServer
+	calls atomic.Int32
+}
+
+func (s *supersededRegistry) Register(_ context.Context, req *pb.RegisterRequest) (*pb.RegisterResponse, error) {
+	if s.calls.Add(1) <= 2 {
+		return nil, grpcstatus.Error(codes.FailedPrecondition, "superseded by a newer agent pod on this node")
+	}
+	return &pb.RegisterResponse{AgentId: req.GetAgent().GetId()}, nil
+}
+
+// A superseded registration is not a configuration error: the agent keeps retrying until its pod
+// goes, and never exits over it.
+func TestRunRetriesASupersededRegistration(t *testing.T) {
+	var lc net.ListenConfig
+	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listening for the fake controller: %v", err)
+	}
+	reg := &supersededRegistry{}
+	gs := grpc.NewServer()
+	pb.RegisterAgentRegistryServer(gs, reg)
+	go func() { _ = gs.Serve(lis) }()
+	t.Cleanup(gs.Stop)
+
+	a, err := New(testRunConfig(t, lis.Addr().String()))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	runErr := startRun(t, a)
+	waitFor(t, 15*time.Second, "a registration after two superseded refusals", func() bool { return reg.calls.Load() >= 3 })
+	select {
+	case err := <-runErr:
+		t.Fatalf("Run exited (%v) over a superseded registration", err)
+	default:
 	}
 }

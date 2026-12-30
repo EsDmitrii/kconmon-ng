@@ -1,0 +1,20 @@
+# Three nodes with agents and a fourth cordoned without one; one node loses its egress for 15 minutes.
+name: cordoned-agentless-node
+description: >-
+  The checker floor counts the nodes expected to run an in-cluster agent: the cordoned node without
+  one is not among them, so N=3, the floor is 2 checkers, and n3, cut from both peers, is
+  NodeNetworkDown.
+source: alerting design 3.0, section 3.4
+model: "3.0"
+cluster: {nodes: 4, prometheus: n1}
+timeline:
+  - {at: -20m, event: cordon, node: n4}
+  - {at: -19m, event: agent_removed, node: n4}
+  - {at: 0, event: iptables, node: n3, direction: egress, scope: all, for: 15m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [15m, 18m]}

@@ -1,0 +1,54 @@
+# Reviewer probe (p2-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: ZonePartition ends at 15m, want 17m..19m30s [-];
+# base vmalert: ZonePartition ends at 16m, want 17m..19m30s [-]
+name: rv-p2-zone-tail-annotations
+description: 'Review probe (P2 circle 2): what ZonePartition''s summary and zones say while it fires on its tail.'
+source: 'harvested from persist/probes/p2-review/c2/scen/zone-tail-annotations.yaml (was: P2 review circle 2)'
+model: '3.0'
+cluster:
+  nodes: 8
+  zones:
+    zone-a:
+    - n1
+    - n2
+    - n3
+    - n4
+    zone-b:
+    - n5
+    - n6
+    - n7
+    - n8
+  duration: 30m
+timeline:
+- at: 0
+  event: zone_partition
+  zones:
+  - zone-a
+  - zone-b
+  for: 15m
+- at: 0
+  event: iptables
+  node: n3
+  direction: ingress
+  scope: all
+  for: 17m
+expect:
+- alert: ZonePartition
+  labels:
+    scope: zones
+    severity: critical
+  from:
+  - 2m
+  - 5m
+  to:
+  - 17m
+  - 19m30s
+  annotations:
+    summary: 'zone-a ↔ zone-b split: 100% of cross-zone pairs down'
+    zones: zone-a ↔ zone-b
+  # Of 16 directed paths into zone-a, only the four to n3 remain down
+  # after the split heals. The alert outlives the last failed path.
+  summary_steps:
+  - [15m30s, 'zone-a ↔ zone-b split: 25% of cross-zone pairs down']
+  - [17m30s, 'zone-a ↔ zone-b split: 0% of cross-zone pairs down']
+row: P2

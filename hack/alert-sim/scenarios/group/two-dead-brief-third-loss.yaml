@@ -1,0 +1,16 @@
+name: two-dead-brief-third-loss
+description: >-
+  Two nodes hang. A third agent briefly loses contact with the controller.
+  The cluster floor is plausible only briefly. Keep the full upper-alert
+  wait before paging NodesUnreachable once for the two hung nodes.
+source: alerting design 3.0, section 3.5 (NodesUnreachable)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n2]}, duration: 10m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 7m}
+  - {at: 0, event: node_hang, node: n7, for: 7m}
+  - {at: 0, event: controller_cut, nodes: [n5], for: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m30s, 4m30s], to: [7m, 8m30s]}
+expect_records:
+  - {record: "kconmon:nu_plausible:bool", labels: {}, value: 1, max_over: [0s, 2m]}

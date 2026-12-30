@@ -1,0 +1,13 @@
+name: pair-cut-gap5m
+description: >-
+  Card agent-self N2 with a 5m scrape gap of every target at its firing (card section 3, O1). PairNetworkDown
+  {n2, n4} breaks in two around the gap (9m30s..22m, 29m..36m30s), on integ 82a8f26 as on the head: a pair
+  family rule this card does not change. No KconmonAgentNotReporting{n4} on the head (row 61).
+source: card agent-self, line N2 at O1
+model: "3.0"
+cluster: {nodes: 7, prometheus: n2, duration: 50m}
+timeline:
+  - {at: 5m, event: pair_block, a: n2, b: n4, for: 30m}
+  - {at: 20m, event: scrape_gap, targets: all, for: 5m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, scope: pair, severity: warning}, from: [8m, 10m], to: [35m, 37m]}

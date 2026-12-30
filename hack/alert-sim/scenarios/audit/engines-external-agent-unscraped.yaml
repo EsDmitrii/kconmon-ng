@@ -1,0 +1,11 @@
+# External agent edge-1 registered, its metrics port blocked for 20m.
+name: engines-external-agent-unscraped
+description: >-
+  Audit of 2.5.2 (spec section 1, Engines): fires in both engines at 5m with these series (the spec records a vmalert-tool miss on hack/rules-test/tests.yaml; that fixture's cause is not isolated here). 3.0 target: KconmonAgentNotReporting{edge-1} (catalogue 32).
+source: "spec section 1, Engines"
+model: "2.5.2"
+cluster: {external_agents: [edge-1]}
+timeline:
+  - {at: 0, event: external_agent_unscraped, agent: edge-1, for: 20m}
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {agent_id: edge-1-edge-1, external: 'true', instance: 'edge-1:9091', job: kconmon-ng-agent-external, node: edge-1, zone: external}, from: 5m, to: 19m30s}

@@ -1,0 +1,11 @@
+# Anchor a1 is blocked from every agent's first probe on (no egress to it) for two hours.
+name: uplink-anchor-blocked
+description: >-
+  uplink-trace card A19: an anchor no agent ever heard is not used (state never_answered, no counters),
+  so a cluster without egress to it never pages. A guard now: no rule reads the uplink series yet.
+source: uplink-trace card A.1 and A.3 (A19)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], duration: 2h}
+timeline:
+  - {at: -70m, event: anchor_blocked, anchors: [a1]}
+expect_silent: true

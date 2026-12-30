@@ -1,0 +1,20 @@
+# New node n7, pod datapath 4m late.
+name: timing-new-node-cni-4m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: NodeUnreachable critical 1.5m after recovery, TCPChecksFailing x5, Zone* x4. 3.0 target: nothing; NodeNetworkDown not before the agent channel is up and pairs fail 3m (catalogue 4).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_add, node: n7, pull: 60s, cni_delay: 4m}
+expect:
+  - {alert: NodeUnreachable, labels: {destination_node: n7, destination_zone: auto}, from: 6m30s, to: 7m}
+  - {alert: TCPChecksFailing, labels: {destination_node: n7, destination_zone: auto, source_node: n3, source_zone: auto}, from: 6m30s, to: 9m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n7, destination_zone: auto, source_node: [n2, n4, n5, n6], source_zone: auto}, from: 6m30s, to: 9m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z2}, from: 6m30s, to: 9m}
+  - {alert: TCPChecksFailing, labels: {destination_node: n7, destination_zone: auto, source_node: n3, source_zone: auto}, from: 7m, to: 10m, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 7m, to: 8m30s}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z2}, from: 7m, to: 8m, engine: prometheus}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 7m30s, to: 7m30s, engine: prometheus}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z2}, from: 7m30s, to: 9m, engine: vmalert}

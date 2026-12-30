@@ -6,6 +6,7 @@ coverage.txt
 
 # Frontend
 web/node_modules/
+web/tools/openapi/node_modules/
 web/dist/
 
 # VCS / editor / CI-local

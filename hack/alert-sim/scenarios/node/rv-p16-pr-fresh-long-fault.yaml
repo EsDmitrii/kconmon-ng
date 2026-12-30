@@ -1,0 +1,68 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-p16-pr-fresh-long-fault
+description: probe, fresh install, a 30% loss on every node from 10m after the first data, for 20m
+model: '3.0'
+row: [E-engines]
+cluster:
+  nodes: 7
+  warmup: 10m
+  duration: 22m
+timeline:
+- at: 0
+  event: loss
+  node: n1
+  pct: 30
+  seed: 11
+  for: 20m
+- at: 0
+  event: loss
+  node: n2
+  pct: 30
+  seed: 12
+  for: 20m
+- at: 0
+  event: loss
+  node: n3
+  pct: 30
+  seed: 13
+  for: 20m
+- at: 0
+  event: loss
+  node: n4
+  pct: 30
+  seed: 14
+  for: 20m
+- at: 0
+  event: loss
+  node: n5
+  pct: 30
+  seed: 15
+  for: 20m
+- at: 0
+  event: loss
+  node: n6
+  pct: 30
+  seed: 16
+  for: 20m
+- at: 0
+  event: loss
+  node: n7
+  pct: 30
+  seed: 17
+  for: 20m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    # A2: the stay terms hold the wide loss an extra 2m
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 4m30s, to: 22m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 5m, to: 22m, engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-fresh-long-fault.yaml
+# A2: the stay terms hold the wide loss an extra 2m
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 3m, to: 22m}

@@ -1,0 +1,92 @@
+# Read the actual KconmonAgentsMissing condition without rewriting the
+# input fleet history. An unlabelled sample is the fleet count.
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: half-then-one-then-cleared
+    interval: 30s
+    input_series:
+      - &first {series: 'kconmon:agent_missing:bool{node="a"}', values: '1x10'}
+      - &second {series: 'kconmon:agent_missing:bool{node="b"}', values: '1x4 0x4'}
+      - &third {series: 'kconmon:agent_missing:bool{node="c"}', values: '0x9'}
+      - &fourth {series: 'kconmon:agent_missing:bool{node="d"}', values: '0x9'}
+      - {series: 'kconmon:agent_missing_fleet:bool', values: '1x6 0x2'}
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 2m, exp_samples: [{labels: 'test:missing{}', value: 2}]}
+      - {expr: 'test:missing', eval_time: 2m30s, exp_samples: [{labels: 'test:missing{}', value: 1}]}
+      - {expr: 'test:missing', eval_time: 3m30s, exp_samples: &single [{labels: 'test:missing{node="a"}', value: 1}]}
+  - name: absent-fleet-write-is-not-zero
+    interval: 30s
+    input_series: [*first, *second, *third, *fourth]
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 3m30s, exp_samples: [{labels: 'test:missing{}', value: 1}]}
+  - name: two-of-five-never-armed
+    interval: 30s
+    input_series: [*first, *second, *third, *fourth, {series: 'kconmon:agent_missing:bool{node="e"}', values: '0x9'}]
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 2m30s, exp_samples: *single}
+  # An additional rule can write under the same name with other labels.
+  # Count only exact ones, keeping all labels on the remaining node.
+  - name: extra-record-is-not-two-missing-agents
+    interval: 30s
+    input_series:
+      - {series: 'kconmon:agent_missing:bool{node="a",replica="first"}', values: '1x9'}
+      - {series: 'kconmon:agent_missing:bool{node="b",origin="custom"}', values: '2x9'}
+      - *third
+      - *fourth
+    promql_expr_test:
+      - expr: 'test:missing'
+        eval_time: 3m
+        exp_samples: [{labels: 'test:missing{node="a",replica="first"}', value: 1}]
+  - name: one-tick-cannot-arm
+    interval: 30s
+    input_series: [*first, {<<: *second, values: '0x3 1 0x5'}, *third, *fourth]
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 2m30s, exp_samples: *single}
+  # A single departure observed by two replicas still gets grace.
+  # Two departures on one replica end it even if the other saw only one.
+  - name: duplicate-departure
+    interval: 30s
+    input_series:
+      - *first
+      - &registered {series: 'kconmon_ng_node_agent{node="a",external="false",state="registered",instance="old"}', values: '1x3 0x6'}
+      - &left {series: 'kconmon_ng_node_agent{node="a",external="false",state="departed",instance="left"}', values: '0x3 1 0x5'}
+      - &right {series: 'kconmon_ng_node_agent{node="a",external="false",state="departed",instance="right"}', values: '0x3 1 0x5'}
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 5m, exp_samples: []}
+  - name: repeated-departure
+    interval: 30s
+    input_series: [*first, *registered, *left, {<<: *right, values: '0x3 1 1 0x4'}]
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 5m, exp_samples: *single}
+  # A custom series can collide with a controller flag. With values 1 and
+  # 2 on the same node, the maximum fails the exact-one check.
+  - name: registration-collision
+    interval: 30s
+    input_series:
+      - *first
+      - *registered
+      - *left
+      - {series: 'kconmon_ng_node_agent{node="a",external="false",state="registered",instance="extra"}', values: '2x3 0x6'}
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 5m, exp_samples: *single}
+  - name: lost-collision
+    interval: 30s
+    input_series:
+      - *first
+      - *registered
+      - *left
+      - {series: 'kconmon_ng_node_agent{node="a",external="false",state="lost",instance="old"}', values: '0x7 1 0 0'}
+      - {series: 'kconmon_ng_node_agent{node="a",external="false",state="lost",instance="extra"}', values: '0x7 2 0 0'}
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 5m, exp_samples: []}
+  - name: crashloop-collision
+    interval: 30s
+    input_series:
+      - *first
+      - *registered
+      - *left
+      - {series: 'kconmon_ng_node_agent_pod{node="a",state="crashloop",instance="old"}', values: '1 0x9'}
+      - {series: 'kconmon_ng_node_agent_pod{node="a",state="crashloop",instance="extra"}', values: '2 0x9'}
+    promql_expr_test:
+      - {expr: 'test:missing', eval_time: 5m, exp_samples: []}

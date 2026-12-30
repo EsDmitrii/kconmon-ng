@@ -1,0 +1,47 @@
+# A CPU-starved agent (no restart) whose peers' UDP toward it is lost: the node verdict is the agent alert's.
+name: starved-inbound-loss
+description: >-
+  One agent under a CPU quota for 20m, no restart. Its own probes fail, its /metrics scrapes fail in runs (the
+  stand's up series, 15s: gaps up to 7m), and the UDP bursts its peers send it are lost one peer at a time. Every
+  one of those failures is the starved agent's: KconmonAgentStarved only. Before, NodeNetworkDegraded paged
+  the starved node while the page waited out its for.
+source: stand overload-1 (2 of 2 runs, NodeNetworkDegraded on the starved worker before KconmonAgentStarved), task STV
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 33m
+  duration: 35m
+  eval_phase: {kconmon-alerts: 5s, kconmon-verdicts: 19s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n3, pct: 30, protocols: [udp], seed: 1, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n3, pct: 30, protocols: [udp], seed: 2, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n3, pct: 30, protocols: [udp], seed: 3, for: 20m}
+  - {at: 0, event: loss, src: n5, dst: n3, pct: 30, protocols: [udp], seed: 4, for: 20m}
+  - {at: 37s, event: scrape_gap, targets: [n3], for: 120s}
+  - {at: 337s, event: scrape_gap, targets: [n3], for: 180s}
+  - {at: 577s, event: scrape_gap, targets: [n3], for: 420s}
+  - {at: 1057s, event: scrape_gap, targets: [n3], for: 180s}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 15m], to: [20m30s, 23m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+      - {at: 0, event: loss, src: n1, dst: n3, pct: 30, protocols: [udp], seed: 1, for: 20m}
+      - {at: 0, event: loss, src: n2, dst: n3, pct: 30, protocols: [udp], seed: 2, for: 20m}
+      - {at: 0, event: loss, src: n4, dst: n3, pct: 30, protocols: [udp], seed: 3, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 30, protocols: [udp], seed: 4, for: 20m}
+      - {at: 37s, event: scrape_gap, targets: [n3], for: 120s}
+      - {at: 337s, event: scrape_gap, targets: [n3], for: 180s}
+      - {at: 577s, event: scrape_gap, targets: [n3], for: 420s}
+      - {at: 1057s, event: scrape_gap, targets: [n3], for: 180s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 15m], to: [20m30s, 23m30s]}

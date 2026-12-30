@@ -1,0 +1,54 @@
+# Task GNM: group-nu (P10/P11, ingress restart) merged onto integ bf3021b (SF1, node-terms, SF2, P13, P15, MINOR), and
+# the coordinator's 17.12 ruling (option B) on CHM's open MINOR cells: a node that rebooted (NotReady within
+# factWindow, Ready again) is left out of ClusterNetworkDown's and ZonePartition's take (levels transition 1) and of
+# MINOR's coming-back 5 on their firing (transition 7), so one that comes back into a dead pod network inside a split
+# pages NodeNetworkDown once the split heals instead of staying the zone's to the 30m cap.
+# cells: the two reboot cells and the rest of MINOR's file (hangs inside and after the split stay as pinned); the
+#   catalogue 17 and 28 profiles both merged sides added (P13's stand pins, group-nu's nufor floors); P15's C9.
+# readers: kconmon:node_owner:state is read by the five level alerts and itself only (cards/levels.md section 6).
+family: levels
+card: cards/group-nu.md
+# After integ 5a372f3 three vmalert cells are red on the base itself (ClusterNetworkDown in a 60s zone split,
+# ZonePartition late): minority-split-heal@60s-three-node-zone, 28-two-zones@stand-60s and @stand-60s-late. They
+# are integ's, not this task's, so the profiles are listed and those three left out.
+cells:
+- group/minority-split-heal.yaml@
+- group/minority-split-heal.yaml@60s
+- group/minority-split-heal.yaml@60s-first-long
+- group/minority-split-heal.yaml@60s-thrice-15m
+- group/minority-split-heal.yaml@hang-in-split
+- group/minority-split-heal.yaml@60s-hang-in-split
+- group/minority-split-heal.yaml@hang-later
+- group/minority-split-heal.yaml@60s-hang-later
+- group/minority-split-heal.yaml@reboot-podnet
+- group/minority-split-heal.yaml@60s-reboot-podnet
+- catalogue/28-zone-partition-thrice-minority.yaml
+- group/ff-minority-repeated-split.yaml
+- catalogue/17-third-unreachable.yaml
+- catalogue/28-two-zones.yaml@
+- catalogue/28-two-zones.yaml@60s
+- catalogue/28-two-zones.yaml@stand
+- catalogue/28-two-zones.yaml@stand-calico
+- catalogue/28-two-zones.yaml@nufor
+- catalogue/28-two-zones.yaml@nufor-60s
+- group/cnd-arm-leader-elsewhere.yaml
+- group/cluster-hover-partial-node.yaml
+- group/lost-on-ready.yaml
+readers:
+- node
+- group_nu
+- group_cluster
+mutants:
+- id: take-rebooted
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $take = printf "%s unless on (node) %s" $take $rebooted -}}'
+  new: ''
+  cell: group/minority-split-heal.yaml@reboot-podnet
+  term: 'ZonePartition takes a node that rebooted into a dead pod network inside the split and holds it to the cap:
+    no NodeNetworkDown (CHM''s open cells)'
+- id: facts-notready
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: '{{- $facts := printf "(last_over_time(%s_node_agent{state=\"lost\",external=\"false\"}[%s]) == 1)" .Values.config.metricsPrefix $t.factBridge -}}'
+  new: '{{- $facts := printf "(last_over_time(%s_node_agent{state=\"lost\",external=\"false\"}[%s]) == 1 and on (node) %s == 0)" .Values.config.metricsPrefix $t.factBridge (include "kconmon-ng.node.ctrl" (list . "node_ready" "last" "")) -}}'
+  cell: group/lost-on-ready.yaml
+  term: 'lost agents on Ready nodes start the wait even before the pair verdicts change (P13 C5)'

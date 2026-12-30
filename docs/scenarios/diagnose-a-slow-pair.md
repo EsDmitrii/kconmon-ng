@@ -81,11 +81,9 @@ selector in [PromQL](../console/promql.md).
 
 ## Find the hop with MTR
 
-If loss is involved, traces already exist. The trigger is literally "the
-probe failed": a failed TCP, UDP or ICMP check fires an MTR trace for its
-pair, rate-limited by a per-pair cooldown (`config.checkers.mtr.cooldown`,
-60s by default; the hop ceiling is `config.checkers.mtr.maxHops`, 30, legal
-range 1–64). Slowness alone never triggers a trace (there is no
+If loss is involved, check [episode traces](../console/routes-mtr.md#reactive-vs-manual-traces).
+Only selected paths are traced, with a default 15m cooldown per target.
+Slowness alone never triggers a trace (there is no
 latency-threshold trigger), so for a pair that is slow without failing,
 nothing will appear on its own. Fire one yourself from
 [Run checks](../console/run-checks.md) (check type `mtr`), or from a

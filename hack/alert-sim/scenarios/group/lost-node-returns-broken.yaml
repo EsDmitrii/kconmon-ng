@@ -1,0 +1,49 @@
+name: lost-node-returns-broken
+description: G9/G10. One of two hung nodes returns with its network still broken.
+source: cards/group-nu.md
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n5
+  for: 8m
+  restart_after: 0s
+- at: 8m
+  node: n5
+  event: pod_net_down
+  for: 12m
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m30s
+  - 4m30s
+  to:
+  - 20m
+  - 21m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 4m
+      - 9m
+      to:
+      - 20m
+      - 24m

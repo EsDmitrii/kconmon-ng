@@ -1,0 +1,74 @@
+# Replay: thirteen cordoned nodes of a 20-node cluster reboot one after another for 1-20 minutes each.
+name: planned-reboots-13-cordoned
+description: >-
+  Spec 4.2: nothing. Inputs from the real maintenance (disk encryption, two days, compressed to
+  three minutes between nodes): 13 reboots of 1-20 minutes, each node cordoned for its whole
+  window with a new boot time; the agent pods restarted with exit 255 Unknown, killed by the reboot
+  without a Deregister, so 3.0 reads them lost and the cordon makes it maintenance (spec 11). The
+  drains move the controller replicas; Prometheus is on a node outside the set (its own reboot is
+  the out-of-guarantee case of spec 4.2). The 60s profile is the cluster itself (full mesh, 60s,
+  60s dedup); 20 nodes at 15s do not fit the test engines, so the 15s profile runs 10 nodes and
+  reboots four of them twice. Warmup 30m keeps the 60s input under the engines' limit.
+source: alerting design 3.0, section 4.2; inputs from the real planned maintenance (metrics)
+model: "3.0"
+row: [H-promtool-cap]
+tags: [slow]
+cluster: {nodes: 10, prometheus: n10, warmup: 30m, duration: 2h30m}
+timeline:
+  - {at: -1m, event: drain, node: n01, for: 4m}
+  - {at: 0m, event: reboot, node: n01, for: 1m, deregister: false}
+  - {at: 3m, event: drain, node: n02, for: 5m}
+  - {at: 4m, event: reboot, node: n02, for: 2m, deregister: false}
+  - {at: 8m, event: drain, node: n03, for: 6m}
+  - {at: 9m, event: reboot, node: n03, for: 3m, deregister: false}
+  - {at: 14m, event: drain, node: n04, for: 7m}
+  - {at: 15m, event: reboot, node: n04, for: 4m, deregister: false}
+  - {at: 21m, event: drain, node: n05, for: 8m}
+  - {at: 22m, event: reboot, node: n05, for: 5m, deregister: false}
+  - {at: 29m, event: drain, node: n06, for: 9m}
+  - {at: 30m, event: reboot, node: n06, for: 6m, deregister: false}
+  - {at: 38m, event: drain, node: n07, for: 10m}
+  - {at: 39m, event: reboot, node: n07, for: 7m, deregister: false}
+  - {at: 48m, event: drain, node: n08, for: 11m}
+  - {at: 49m, event: reboot, node: n08, for: 8m, deregister: false}
+  - {at: 59m, event: drain, node: n09, for: 12m}
+  - {at: 60m, event: reboot, node: n09, for: 9m, deregister: false}
+  - {at: 71m, event: drain, node: n01, for: 13m}
+  - {at: 72m, event: reboot, node: n01, for: 10m, deregister: false}
+  - {at: 84m, event: drain, node: n02, for: 15m}
+  - {at: 85m, event: reboot, node: n02, for: 12m, deregister: false}
+  - {at: 99m, event: drain, node: n03, for: 18m}
+  - {at: 100m, event: reboot, node: n03, for: 15m, deregister: false}
+  - {at: 117m, event: drain, node: n04, for: 23m}
+  - {at: 118m, event: reboot, node: n04, for: 20m, deregister: false}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {nodes: 20, prometheus: n20, scrape: 60s, dedup: 60s, warmup: 30m, duration: 2h30m}
+    timeline:
+      - {at: -1m, event: drain, node: n01, for: 4m}
+      - {at: 0m, event: reboot, node: n01, for: 1m, deregister: false}
+      - {at: 3m, event: drain, node: n02, for: 5m}
+      - {at: 4m, event: reboot, node: n02, for: 2m, deregister: false}
+      - {at: 8m, event: drain, node: n03, for: 6m}
+      - {at: 9m, event: reboot, node: n03, for: 3m, deregister: false}
+      - {at: 14m, event: drain, node: n04, for: 7m}
+      - {at: 15m, event: reboot, node: n04, for: 4m, deregister: false}
+      - {at: 21m, event: drain, node: n05, for: 8m}
+      - {at: 22m, event: reboot, node: n05, for: 5m, deregister: false}
+      - {at: 29m, event: drain, node: n06, for: 9m}
+      - {at: 30m, event: reboot, node: n06, for: 6m, deregister: false}
+      - {at: 38m, event: drain, node: n07, for: 10m}
+      - {at: 39m, event: reboot, node: n07, for: 7m, deregister: false}
+      - {at: 48m, event: drain, node: n08, for: 11m}
+      - {at: 49m, event: reboot, node: n08, for: 8m, deregister: false}
+      - {at: 59m, event: drain, node: n09, for: 12m}
+      - {at: 60m, event: reboot, node: n09, for: 9m, deregister: false}
+      - {at: 71m, event: drain, node: n10, for: 13m}
+      - {at: 72m, event: reboot, node: n10, for: 10m, deregister: false}
+      - {at: 84m, event: drain, node: n11, for: 15m}
+      - {at: 85m, event: reboot, node: n11, for: 12m, deregister: false}
+      - {at: 99m, event: drain, node: n12, for: 18m}
+      - {at: 100m, event: reboot, node: n12, for: 15m, deregister: false}
+      - {at: 117m, event: drain, node: n13, for: 23m}
+      - {at: 118m, event: reboot, node: n13, for: 20m, deregister: false}

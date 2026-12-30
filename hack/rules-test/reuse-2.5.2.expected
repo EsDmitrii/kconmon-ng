@@ -1,0 +1,18 @@
+# How the rules a --reuse-values upgrade from 2.5.2 renders differ from a fresh 3.0 install, one line
+# per rule and field. Every line is a 2.5.2 default the upgrade keeps:
+# - dnsChecksFailing.for, externalChecksFailing.for 5m (3.0: 3m), the holds of the DNS and external alerts
+#   and of the DNS failing-state record;
+# - kconmonControllerDown.severity critical (3.0: warning);
+# - externalAgentDown.enabled false (3.0: true): the alert and the records only it reads.
+# - topology.mode full (3.0: sparse above 75 nodes): the clean pair count after starvation.
+alert DNSChecksFailing: expr
+alert DNSFailingClusterWide: expr
+alert ExternalChecksFailing: expr
+alert ExternalTargetDown: expr
+alert KconmonControllerDown: labels.severity
+alert KconmonExternalAgentDown: missing
+alert NodeNetworkDegraded: expr
+record kconmon:dns_failing:state: expr
+record kconmon:external_agent_down:bool: missing
+record kconmon:external_agent_down_fleet:bool: missing
+record kconmon:external_agent_lost:bool: missing

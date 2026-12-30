@@ -1,0 +1,74 @@
+# At 8m the last verdicts (1m30s) have aged out. The owner at 2m still holds both nodes.
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: nu-gap-no-verdicts
+    interval: 30s
+    input_series:
+      - &owner1 {series: 'kconmon:node_owner:state{node="n1"}', values: 2x4}
+      - &owner2 {series: 'kconmon:node_owner:state{node="n2"}', values: 2x4}
+      - &down1 {series: 'kconmon:node_down:bool{node="n1"}', values: 1x3}
+      - &down2 {series: 'kconmon:node_down:bool{node="n2"}', values: 1x3}
+    alert_rule_test: &both
+      - alertname: NodesUnreachable
+        eval_time: 8m
+        exp_alerts:
+          - exp_labels: &labels {namespace: default, scope: nodes, severity: critical}
+            exp_annotations: {nodes: 'n1, n2', summary: '2 nodes unreachable: n1, n2'}
+  - name: nu-gap-unrelated-zero
+    interval: 30s
+    input_series:
+      - *owner1
+      - *owner2
+      - *down1
+      - *down2
+      - {series: 'kconmon:node_down:bool{node="n3"}', values: '_x15 0'}
+    alert_rule_test: *both
+  - name: nu-gap-resumed
+    interval: 30s
+    input_series:
+      - *owner1
+      - *owner2
+      - *down1
+      - *down2
+      - {series: 'up{job="kconmon-agent",node="n1"}', values: '0x15 1'}
+      - {series: 'kconmon_ng_node_agent{node="n1",state="lost",external="false"}', values: '1x15 0'}
+    alert_rule_test: &remaining
+      - alertname: NodesUnreachable
+        eval_time: 8m
+        exp_alerts:
+          - exp_labels: *labels
+            exp_annotations: {nodes: n2, summary: '1 nodes unreachable: n2'}
+  - name: nu-gap-explicit-recovery
+    interval: 30s
+    input_series:
+      - *owner1
+      - *owner2
+      - {series: 'kconmon:node_down:bool{node="n1"}', values: '1x3 _x11 0'}
+      - *down2
+    alert_rule_test: *remaining
+  # Observe the actual expression before the alert's pending period. At
+  # 3m the 2m45s window contains six slots, five required by the timer.
+  - name: a previously paged node bridges five group ticks and a final zero
+    interval: 30s
+    input_series:
+      - &solo {series: 'kconmon:node_owner:state{node="a"}', values: '1x6'}
+      - &still_down {series: 'kconmon:node_down:bool{node="a"}', values: '1x6'}
+      - &history {series: 'kconmon:nodes_unreachable:bool', values: '0 1x4 0'}
+    promql_expr_test: &bridge
+      - expr: test:nu_condition
+        eval_time: 3m
+        exp_samples: [{labels: 'test:nu_condition{}', value: 1}]
+  - name: a missing tick cannot count towards five group ticks
+    interval: 30s
+    input_series: [*solo, *still_down, {<<: *history, values: '0 1 1 _ 1 1 0'}]
+    promql_expr_test: &no_bridge
+      - {expr: 'test:nu_condition', eval_time: 3m, exp_samples: []}
+  - name: an interior zero breaks a group run even with five positive ticks
+    interval: 30s
+    input_series: [*solo, *still_down, {<<: *history, values: '0 1 1 0 1 1 1'}]
+    promql_expr_test: *no_bridge
+  - name: a recovered node does not bridge the group handover
+    interval: 30s
+    input_series: [*solo, {<<: *still_down, values: '1x5 0'}, *history]
+    promql_expr_test: *no_bridge

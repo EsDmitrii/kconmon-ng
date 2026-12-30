@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -163,7 +164,7 @@ func TestSetPlanSourceIsHotSwapSafe(t *testing.T) {
 TestControllerTopologyEndpointServesTheSparsePlan is the "plan reaches the operator" claim,
 end-to-end through the production wiring: controller.New in sparse mode, agents registered through
 the real gRPC Register path, and the HTTP endpoint the Console polls — no test-only plan source.
-Ring degree 1 over node order gives node-1→node-2→node-3→node-1.
+Five nodes at probersPerNode 2 plan two targets per node, a strict subset of the mesh.
 */
 func TestControllerTopologyEndpointServesTheSparsePlan(t *testing.T) {
 	cfg := &config.Config{MetricsPrefix: "test"}
@@ -171,27 +172,27 @@ func TestControllerTopologyEndpointServesTheSparsePlan(t *testing.T) {
 	cfg.Controller.LeaderElection = false
 	cfg.Topology = config.TopologyConfig{
 		Mode:   config.TopologyModeSparse,
-		Sparse: config.SparseTopologyConfig{RingDegree: 1, ZoneChords: 0},
+		Sparse: config.SparseTopologyConfig{ProbersPerNode: 2},
 	}
 
 	c := New(cfg)
-	registerAgent(t, c.grpcServer, "agent-a", "node-1", "10.0.0.1")
-	registerAgent(t, c.grpcServer, "agent-b", "node-2", "10.0.0.2")
-	registerAgent(t, c.grpcServer, "agent-c", "node-3", "10.0.0.3")
+	for i, id := range []string{"agent-a", "agent-b", "agent-c", "agent-d", "agent-e"} {
+		registerAgent(t, c.grpcServer, id, fmt.Sprintf("node-%d", i+1), fmt.Sprintf("10.0.0.%d", i+1))
+	}
 
 	var snap model.TopologySnapshot
 	if err := json.Unmarshal(topologyGET(t, c.httpServer.Handler()).Body.Bytes(), &snap); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	want := map[string][]string{
-		"node-1": {"node-2"},
-		"node-2": {"node-3"},
-		"node-3": {"node-1"},
-	}
+	agents := c.registry.GetAll()
+	want := nodeProbePlan(meshplan.Build(agents, cfg.Topology), agents)
 	if len(snap.ProbePlan) != len(want) {
 		t.Fatalf("probePlan = %v, want %v", snap.ProbePlan, want)
 	}
 	for node, peers := range want {
+		if len(peers) != 2 {
+			t.Fatalf("precondition: %s plans %v, want two targets", node, peers)
+		}
 		if !equalIDs(snap.ProbePlan[node], peers) {
 			t.Fatalf("probePlan[%s] = %v, want %v", node, snap.ProbePlan[node], peers)
 		}

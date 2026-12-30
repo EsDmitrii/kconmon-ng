@@ -1,0 +1,17 @@
+# n09 hangs for 30 minutes; n05 stalls 90 seconds at 14m.
+name: other-node-stupor-nodelost
+description: >-
+  The same for NodeLost: n05's stall does not resolve n09's NodeLost.
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+cluster: {nodes: 12, duration: 40m}
+timeline:
+  - {at: 0, event: node_hang, node: n09, for: 30m, restart_after: 60s}
+  - {at: 14m, event: node_hang, node: n05, for: 90s, recover: resume}
+expect:
+  - {alert: NodeLost, labels: {node: n09, scope: node, severity: warning}, from: [2m, 4m], to: [30m, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n09, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 32m]}

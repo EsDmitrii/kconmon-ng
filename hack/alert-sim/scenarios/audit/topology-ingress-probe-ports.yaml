@@ -1,0 +1,24 @@
+# Ingress drop on n003's probe ports only.
+name: topology-ingress-probe-ports
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate: 19 alerts. 3.0 target: NodeNetworkDown{n003} (catalogue 13).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: iptables, node: n003, direction: ingress, scope: probes}
+expect:
+  - {alert: UDPLossHigh, labels: {destination_node: n003, destination_zone: auto, instance: '10.244.1.1:9091', job: kconmon-ng-agent, pod: agent-n001, source_node: n001, source_zone: auto}, from: 5m, to: end}
+  - {alert: TCPChecksFailing, labels: {destination_node: n003, destination_zone: auto, source_node: [n000, n001, n002, n004, n005, n006], source_zone: auto}, from: 5m30s, to: end}
+  - {alert: UDPLossHigh, labels: {destination_node: n003, destination_zone: auto, instance: '10.244.0.1:9091', job: kconmon-ng-agent, pod: agent-n000, source_node: n000, source_zone: auto}, from: 5m30s, to: end}
+  - {alert: UDPLossHigh, labels: {destination_node: n003, destination_zone: auto, instance: '10.244.2.1:9091', job: kconmon-ng-agent, pod: agent-n002, source_node: n002, source_zone: auto}, from: 5m30s, to: end}
+  - {alert: UDPLossHigh, labels: {destination_node: n003, destination_zone: auto, instance: '10.244.4.1:9091', job: kconmon-ng-agent, pod: agent-n004, source_node: n004, source_zone: auto}, from: 5m30s, to: end}
+  - {alert: UDPLossHigh, labels: {destination_node: n003, destination_zone: auto, instance: '10.244.5.1:9091', job: kconmon-ng-agent, pod: agent-n005, source_node: n005, source_zone: auto}, from: 5m30s, to: end}
+  - {alert: UDPLossHigh, labels: {destination_node: n003, destination_zone: auto, instance: '10.244.6.1:9091', job: kconmon-ng-agent, pod: agent-n006, source_node: n006, source_zone: auto}, from: 5m30s, to: end}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: [z1, z2, z3]}, from: 6m, to: end}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: [z1, z2]}, from: 6m30s, to: end}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: z3}, from: 6m30s, to: end, engine: prometheus}
+  - {alert: NodeUnreachable, labels: {destination_node: n003, destination_zone: auto}, from: 7m30s, to: end, engine: prometheus}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: z3}, from: 7m30s, to: end, engine: vmalert}
+  - {alert: NodeUnreachable, labels: {destination_node: n003, destination_zone: auto}, from: 8m30s, to: end, engine: vmalert}

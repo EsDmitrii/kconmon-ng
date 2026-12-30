@@ -1,0 +1,22 @@
+# A source probes an external target every 2 minutes; one probe fails.
+name: external-sparse-one-failure
+description: >-
+  An external target probed less often than the fast window: one failed probe fills every fast window
+  that holds a probe, so the fast share reads 100% for a window. One failed probe is not a failure:
+  neither ExternalChecksFailing nor ExternalTargetDown pages, on one source or on all of them.
+source: alerting design 3.0, sections 2.4 and 3.5
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw], external_interval: 2m}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 2m}
+expect_silent: true
+profiles:
+  "all":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 2m}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, external_targets: [api-gw], external_interval: 2m}
+  "60s-all":
+    cluster: {scrape: 60s, dedup: 60s, external_targets: [api-gw], external_interval: 2m}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 2m}

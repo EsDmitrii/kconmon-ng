@@ -1,0 +1,34 @@
+# CoreDNS answers nothing for 60 seconds.
+name: 30-coredns-blip-60s
+description: >-
+  Spec 4.1 #30, third case, and spec 2.4: a break up to 60 s pages nothing. The node verdict must hold
+  for the fast window + 60s + one resolution, which a 60 s outage never fills, whatever the fors are.
+source: alerting design 3.0, section 4.1, entry 30
+model: "3.0"
+cluster: {nodes: 7, zones: 2}
+timeline:
+  - {at: 0, event: coredns_down, for: 60s}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "shift":
+    timeline:
+      - {at: 15s, event: coredns_down, for: 60s}
+  "60s-shift":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 60s, event: coredns_down, for: 60s}
+  "for0":
+    values: {prometheusRule.dnsChecksFailing.for: 0s, prometheusRule.dnsFailingClusterWide.for: 0s}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.dnsChecksFailing.for: 0s, prometheusRule.dnsFailingClusterWide.for: 0s}
+  # One node's resolver blips for 60 s: the node alert has the same floor.
+  "node":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 60s}
+  "60s-node":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 60s}

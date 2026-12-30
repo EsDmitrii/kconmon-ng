@@ -1,0 +1,58 @@
+name: cluster-mixed-ingress-recovery
+description: >-
+  Two hangs page as a group before an ingress cut reaches the cluster floor.
+  When the third failure arrives early only the cluster pages. In the base all three
+  nodes recover at 20m. Two profiles delay the final ingress recovery
+  until 22m. In every case one page must cover the last failure and end
+  within 90s of recovery. No agent restarts.
+source: P13, levels U8 and group-nu G3
+model: "3.0"
+row: P13
+# Same unrelated target controls as catalogue/17-third-unreachable.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster: {nodes: 10, duration: 30m}
+timeline:
+  - &hang04 {at: 0, event: node_hang, node: n04, for: 20m, recover: resume}
+  - &hang07 {at: 0, event: node_hang, node: n07, for: 20m, recover: resume}
+  - {at: 8m, event: iptables, node: n10, direction: ingress, scope: probes, for: 12m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 4m], to: [10m, 13m], strict_bounds: true}
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [10m30s, 12m], to: [20m, 21m30s], strict_bounds: true}
+handover:
+  - {from: NodesUnreachable, to: ClusterNetworkDown, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 3e}}
+profiles:
+  early:
+    timeline:
+      - *hang04
+      - *hang07
+      - {at: 90s, event: iptables, node: n10, direction: ingress, scope: probes, for: 18m30s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [4m, 5m30s], to: [20m, 21m30s], strict_bounds: true}
+    handover: []
+  multiple:
+    timeline:
+      - *hang04
+      - &ingress07 {at: 0, event: iptables, node: n07, direction: ingress, scope: probes, for: 20m}
+      - {at: 90s, event: iptables, node: n10, direction: ingress, scope: probes, for: 18m30s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [4m, 5m30s], to: [20m, 21m30s], strict_bounds: true}
+    handover: []
+  partial:
+    timeline:
+      - *hang04
+      - *hang07
+      - &late10 {at: 90s, event: iptables, node: n10, direction: ingress, scope: probes, for: 20m30s}
+    expect: &last-ingress
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [4m, 5m30s], to: [22m, 23m30s], strict_bounds: true}
+    handover: []
+  staggered:
+    timeline:
+      - *hang04
+      - *ingress07
+      - *late10
+    expect: *last-ingress
+    handover: []

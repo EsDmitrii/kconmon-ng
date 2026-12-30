@@ -1,0 +1,23 @@
+# Three of seven nodes lose every probe both ways for 15 minutes, with every group alert's and NodeLost's for at 4m.
+name: cluster-down-long-for
+description: >-
+  Longer for values in the order the render takes (an upper alert's for at most the for of each lower
+  one it silences, ClusterNetworkDown and ZonePartition equal: 4m, NodesUnreachable and NodeLost 4m,
+  NodeNetworkDown 5m). NodesUnreachable and the node alerts stay quiet once the strict cluster record
+  has held for D, which is ClusterNetworkDown's own for here: one page. The refused orders are render
+  refusals in hack/chart-render-check.py.
+source: alerting design 3.0, section 2.1 (one page per event); fix round 2 ruling, item 3 (D = min of the two for); levels card U10
+model: "3.0"
+cluster: {nodes: 7, duration: 25m}
+values: {prometheusRule.clusterNetworkDown.for: 4m, prometheusRule.zonePartition.for: 4m, prometheusRule.nodesUnreachable.for: 4m, prometheusRule.nodeLost.for: 4m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: both, scope: probes, for: 15m}
+  - {at: 0, event: iptables, node: n6, direction: both, scope: probes, for: 15m}
+  - {at: 0, event: iptables, node: n7, direction: both, scope: probes, for: 15m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [4m, 6m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [5m, 9m], to: [15m, 19m]}

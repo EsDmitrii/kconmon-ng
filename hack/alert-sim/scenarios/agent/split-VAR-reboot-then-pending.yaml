@@ -1,0 +1,57 @@
+# SPLIT: agent/reboot-then-pending.yaml with kconmon-records in group order VAR (Prometheus, then vmalert where it differs).
+name: split-VAR-reboot-then-pending
+description: 'SPLIT: agent/reboot-then-pending.yaml with kconmon-records evaluated after kconmon-alerts (verdicts, alerts,
+  records): the alerts read the records an evaluation late and the verdicts at once, in both engines (Prometheus eval_phase,
+  vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead, which holds
+  a sample in any group order (spec 3.4).'
+source: SPLIT, hack/alert-sim/scenarios/agent/reboot-then-pending.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+  eval_phase:
+    kconmon-verdicts: 8s
+    kconmon-alerts: 21s
+    kconmon-records: 25s
+  vmalert_phase:
+    kconmon-verdicts: 1s
+    kconmon-alerts: 2s
+    kconmon-records: 3s
+timeline:
+- at: 2m
+  event: reboot
+  node: n6
+  for: 3m
+- at: 5m
+  event: agent_pending
+  node: n6
+  for: 30m
+expect:
+- alert: KconmonAgentsMissing
+  labels:
+    node: n6
+    scope: agent
+    severity: warning
+  from:
+  - 13m
+  - 15m
+  to:
+  - 35m
+  - 37m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: KconmonAgentsMissing
+      labels:
+        node: n6
+        scope: agent
+        severity: warning
+      from:
+      - 13m
+      - 17m
+      to:
+      - 35m
+      - 39m

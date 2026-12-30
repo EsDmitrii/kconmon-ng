@@ -1,0 +1,15 @@
+# One node loses 10% for 30m; every scrape fails 2m at 18m.
+name: c2-gap-one
+description: >-
+  A scrape gap inside spec 2.2's five minutes under a node's own page: the node record keeps the last
+  loss through the gap (recHeld), so NodeNetworkDegraded pages once and does not resolve and page again.
+source: review P16 c2 (degraded card G1)
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 30m}
+  - {at: 18m, event: scrape_gap, targets: all, for: 2m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: [9m30s, 11m], to: [35m, 36m30s], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: 11m30s, to: [35m, 36m30s], engine: vmalert}

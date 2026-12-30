@@ -1,0 +1,36 @@
+# Gate battery of P15S (P15's simulator prerequisites, no template change). The card cells that need the arm are
+# in battery/P15.yaml with `known: P15` in their scenario files and are not run here: step 4 wants PASS, and
+# a known cell reports KNOWN. This file lists what is green today: the guards the arm must leave alone, run
+# through the new controller_cut event, lease_handback and dead_endpoint knobs and the established iptables cut.
+family: group_cluster
+card: cards/group-cluster.md
+cells:
+  - group/leader-hang-dead-endpoint.yaml
+  - catalogue/10-leader-node-hang.yaml
+  - group/controller-unreachable-fleet.yaml
+  - group/crashloop-fleet.yaml
+  - group/three-of-four-hung-one-source.yaml
+  - group/cnd-arm-small-n3.yaml
+  - group/cni-dead-but-prometheus-node.yaml
+  - group/prometheus-node-isolated.yaml
+  - catalogue/15-cni-cluster.yaml
+  # C2's raw-arm cell, here for the one mutant below: the arm must not move what the share arm pages today
+  - catalogue/17-third-unreachable.yaml
+# step 5 wants a base to perturb; the operators run on the N = 3 guard. The tier-2 matrix is the same on both charts.
+base:
+  - spec: group/cnd-arm-small-n3.yaml
+    subject: n2
+operators: [O1, O9, O10]
+readers: []
+# No template changes in P15S, so the gate's one mutant breaks a term that exists today: the share of nodes
+# that makes a cluster (card section 3 O13's raw arms; its default lives in values.yaml), killed by the raw-arm cell above.
+mutants:
+  - id: cnd-nodes-share
+    file: charts/kconmon-ng/values.yaml
+    old: |-
+      minNodes: 3
+          nodesShare: 0.3
+    new: |-
+      minNodes: 3
+          nodesShare: 0.6
+    cell: catalogue/17-third-unreachable.yaml

@@ -1,0 +1,33 @@
+# The agent on one node is overloaded for 20 minutes: connects pass, /readyz times out, pings answer.
+name: 24-agent-overload
+description: >-
+  Spec 4.1 #24. Every checker of n4 gets readiness timeouts while its pings pass: the agent, not the
+  network. KconmonAgentUnresponsive{n4} alone; kubelet's readiness probe on /readyz fails too, so the
+  pod reads not ready, and with the agent still registered that is no missing agent. The pair-level
+  TCPChecksFailing is the kept 2.5.2 rule (T4.4b suppresses it under the agent alert).
+source: alerting design 3.0, section 4.1, entry 24
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_overload, node: n4, for: 20m}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [3m30s, 5m], to: [20m30s, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [4m, 8m], to: [21m, 26m]}
+  "shift15":
+    timeline:
+      - {at: 15s, event: agent_overload, node: n4, for: 20m}
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "for-floor":
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [1m30s, 3m30s], to: [20m30s, 22m]}
+  "60s-for-floor":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [2m, 7m], to: [21m, 26m]}

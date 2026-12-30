@@ -1,0 +1,63 @@
+# n5's uplink hovers around NodeUplinkDegraded's bar for 20 minutes, steady or stepping down.
+name: uplink-hover
+description: >-
+  uplink-trace card A18 (O13; U2h's hover folded in): S7 on a private network with 70m of history, so the
+  bar is youngFloor (6%). The base runs at 2x the bar (12%); @x0.5 and @x0.8 page nothing; @x1.2 and @x4
+  page once. At the bar (@x1), expect one late episode without a re-page (A18). The U2h alternative
+  applies to KconmonAgentUnresponsive. @step goes 24%, 12%, 6%, 3% for 5m each: one episode, no re-page
+  (the 15m median reaches the bar about 17m30s in). The silent profiles are guards now.
+source: uplink-trace card section 2 (U2h) and A.3 (A18)
+model: "3.0"
+row: [UT6b]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 12, pairs: false, for: 20m, seed: 3}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 12m], to: [21m, 23m]}
+profiles:
+  x0.5:
+    pending: false
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 3, pairs: false, for: 20m, seed: 3}
+    expect_silent: true
+  x0.8:
+    pending: false
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 4.8, pairs: false, for: 20m, seed: 3}
+    expect_silent: true
+  x1:
+    pending: false
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 6, pairs: false, for: 20m, seed: 3}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [17m, 18m], to: [21m, 23m]}
+  x1.2:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 7.2, pairs: false, for: 20m, seed: 3}
+    # At 1.2x the bar about a third of the fast windows fall under it, so the 15m median crosses near
+    # 11m, not at 7.5m (UT6b, pinned on 61230f2 + T6b).
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 16m], to: [21m, 23m]}
+  x4:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 24, pairs: false, for: 20m, seed: 3}
+  # A1's TCP-only pairs on seven nodes (UT6b): n5's 12 pairs are under TCPProbesFailingClusterWide's share,
+  # so TCPChecksFailing and KconmonAgentUnresponsive would page on their own; the verdict explains both.
+  tcp:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 12, tcp_only_pairs: 0.6, for: 20m, seed: 3}
+  # One pair of n5 fails TCP (a block n1 -> n5) during its uplink loss (UT6b, mutant tcf-no-term): too few
+  # pairs for KconmonAgentUnresponsive or the node-wide TCP term, so only the uplink term keeps
+  # TCPChecksFailing{n1, n5} quiet.
+  tcp-one:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 12, pairs: false, for: 20m, seed: 3}
+      - {at: 0, event: tcp_block, src: n1, dst: n5, reason: timeout, for: 20m}
+  step:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 24, pairs: false, for: 5m, seed: 3}
+      - {at: 5m, event: uplink_loss, node: n5, pct: 12, pairs: false, for: 5m, seed: 4}
+      - {at: 10m, event: uplink_loss, node: n5, pct: 6, pairs: false, for: 5m, seed: 5}
+      - {at: 15m, event: uplink_loss, node: n5, pct: 3, pairs: false, for: 5m, seed: 6}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [9m, 12m], to: [16m, 22m]}

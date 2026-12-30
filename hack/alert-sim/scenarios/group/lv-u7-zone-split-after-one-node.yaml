@@ -1,0 +1,34 @@
+name: lv-u7-zone-split-after-one-node
+description: 'Levels card line U7 (L4): NodeNetworkDown{n01} fired before a zone split: it fires to its own End; ZonePartition
+  beside it.'
+source: cards/levels.md section 2, line U7
+model: '3.0'
+row: L4
+cluster: {nodes: 12, zones: 3, duration: 36m}
+timeline:
+- {at: 0, event: iptables, node: n01, direction: both, scope: probes, for: 30m}
+- at: 10m
+  event: zone_partition
+  zones: [z2, z3]
+  for: 12m
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n01, scope: node, severity: critical}
+  from: [5m, 7m]
+  to: [30m, 31m30s]
+- alert: ZonePartition
+  labels: {scope: zones, severity: critical}
+  from: [12m, 14m]
+  to: [22m, 23m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n01, scope: node, severity: critical}
+      from: [7m, 10m30s]
+      to: [30m, 34m]
+    - alert: ZonePartition
+      labels: {scope: zones, severity: critical}
+      from: [13m, 17m]
+      to: [22m, 26m]

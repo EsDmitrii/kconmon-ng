@@ -1,0 +1,18 @@
+# Five zones of two nodes split from each other for 20 minutes; Prometheus and the controller in a sixth zone that reaches all.
+name: five-zones-split
+description: >-
+  Ten zone pairs split, every one measured both ways: one ZonePartition whose summary names three pairs
+  and counts the rest, the full list in the zones annotation.
+source: alerting design 3.0, section 3.5 (ZonePartition); the owner's text standard (lists capped)
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster: {nodes: 11, zones: {zone-a: [n01, n02], zone-b: [n03, n04], zone-c: [n05, n06], zone-d: [n07, n08], zone-e: [n09, n10], zone-f: [n11]}, controller: {nodes: [n11]}, prometheus: n11, coredns: [n11], duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b, zone-c, zone-d, zone-e], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "zone-a ↔ zone-b, zone-a ↔ zone-c, zone-a ↔ zone-d +7 more split: 100% of cross-zone pairs down", zones: "zone-a ↔ zone-b, zone-a ↔ zone-c, zone-a ↔ zone-d, zone-a ↔ zone-e, zone-b ↔ zone-c, zone-b ↔ zone-d, zone-b ↔ zone-e, zone-c ↔ zone-d, zone-c ↔ zone-e, zone-d ↔ zone-e"}}

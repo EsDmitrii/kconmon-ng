@@ -8,8 +8,10 @@
 {{- fail (printf "controller.externalGateway.port (%d) must differ from config.httpPort, config.grpcPort and config.metricsPort: the controller refuses the collision at startup, so the chart refuses it at render" $gwPort) }}
 {{- end }}
 {{- end }}
-{{- if and .Values.config.checkers.dns.enabled (not .Values.config.checkers.dns.hosts) }}
-{{- fail "config.checkers.dns.enabled is true but config.checkers.dns.hosts is empty: the checker would resolve nothing" }}
+{{- range $i, $h := .Values.config.checkers.dns.hosts }}
+{{- if not (trim (toString $h)) }}
+{{- fail (printf "config.checkers.dns.hosts[%d] is empty: the agent refuses an empty name at startup; set hosts to null (not {}) for the default kubernetes.default.svc.<clusterDomain>." $i) }}
+{{- end }}
 {{- end }}
 {{- if and .Values.config.checkers.http.enabled (not .Values.config.checkers.http.targets) }}
 {{- fail "config.checkers.http.enabled is true but config.checkers.http.targets is empty: the checker would probe nothing" }}
@@ -19,6 +21,43 @@
 {{- end }}
 {{- if lt (include "kconmon-ng.durationNanos" .Values.config.controllerAgentTtl | float64) 10000000000.0 }}
 {{- fail (printf "config.controllerAgentTtl=%v is below 10s, two agent heartbeats: the controller refuses it at startup, because the sweep would evict the whole fleet between beats" .Values.config.controllerAgentTtl) }}
+{{- end }}
+{{- $tcp := .Values.config.checkers.tcp }}
+{{- if and $tcp.enabled (ge (include "kconmon-ng.durationNanos" $tcp.timeout | float64) (include "kconmon-ng.durationNanos" $tcp.interval | float64)) }}
+{{- fail (printf "config.checkers.tcp.timeout (%s) must be below config.checkers.tcp.interval (%s): a probe of a dead peer would still be running when the next round starts, and the agent refuses it at startup; the timeout defaults to 3s since 3.0.0, so an interval of 3s or less needs an explicit config.checkers.tcp.timeout" (toString $tcp.timeout) (toString $tcp.interval)) }}
+{{- end }}
+{{- $icmp := .Values.config.checkers.icmp }}
+{{- if and $icmp.enabled (ge (include "kconmon-ng.durationNanos" $icmp.timeout | float64) (include "kconmon-ng.durationNanos" $icmp.interval | float64)) }}
+{{- fail (printf "config.checkers.icmp.timeout (%s) must be below config.checkers.icmp.interval (%s): a probe of a silent peer would still be running when the next round starts, and the agent refuses it at startup" (toString $icmp.timeout) (toString $icmp.interval)) }}
+{{- end }}
+{{- /* The agent's checker.PMTUMaxProbeDuration, max(interval/2, 4 x timeout), must stay below the
+       interval; the agent's defaults stand in for keys a 2.4.0 values file lacks. */}}
+{{- $pmtu := .Values.config.checkers.pmtu | default dict }}
+{{- $pmtuInterval := include "kconmon-ng.durationNanos" ($pmtu.interval | default "60s") | float64 }}
+{{- $pmtuTimeout := include "kconmon-ng.durationNanos" ($pmtu.timeout | default "500ms") | float64 }}
+{{- if and (or (not (hasKey $pmtu "enabled")) $pmtu.enabled) (ge (mulf 4.0 $pmtuTimeout) $pmtuInterval) }}
+{{- fail (printf "config.checkers.pmtu.interval (%s) must be above 4 x config.checkers.pmtu.timeout (4 x %s): the base and full-size datagrams are tried twice each before the search looks at its budget, so a probe of a silent peer would still be running when the next round starts, and the agent refuses it at startup" ($pmtu.interval | default "60s" | toString) ($pmtu.timeout | default "500ms" | toString)) }}
+{{- end }}
+{{- /* The agent's own defaults stand in for a block that lacks the burst keys: a --reuse-values
+       upgrade over 2.x values carries none. */}}
+{{- $udp := .Values.config.checkers.udp }}
+{{- $udpProbeTimeout := include "kconmon-ng.durationNanos" ($udp.probeTimeout | default "1s") | float64 }}
+{{- $udpPacketGap := include "kconmon-ng.durationNanos" ($udp.packetGap | default "20ms") | float64 }}
+{{- if and $udp.enabled (ge (addf (mulf (int $udp.packets) $udpPacketGap) $udpProbeTimeout) (include "kconmon-ng.durationNanos" $udp.interval | float64)) }}
+{{- fail (printf "config.checkers.udp.packets x config.checkers.udp.packetGap + config.checkers.udp.probeTimeout (%d x %s + %s) must be below config.checkers.udp.interval (%s): a probe of a silent peer would still be running when the next round starts, and the agent refuses it at startup" (int $udp.packets) ($udp.packetGap | default "20ms" | toString) ($udp.probeTimeout | default "1s" | toString) (toString $udp.interval)) }}
+{{- end }}
+{{- /* The uplink burst has the udp burst's shape. The agent's defaults stand in for every key: a
+       --reuse-values upgrade over 2.x values carries no uplink block at all. */}}
+{{- $uplink := include "kconmon-ng.uplink" . | fromJson }}
+{{- if and $uplink.enabled (ge (addf (mulf (int $uplink.packets) (include "kconmon-ng.durationNanos" $uplink.packetGap | float64)) (include "kconmon-ng.durationNanos" $uplink.probeTimeout | float64)) (include "kconmon-ng.durationNanos" $uplink.interval | float64)) }}
+{{- fail (printf "config.checkers.uplink.packets x config.checkers.uplink.packetGap + config.checkers.uplink.probeTimeout (%d x %s + %s) must be below config.checkers.uplink.interval (%s): a burst toward a silent gateway would still be waiting when the next one starts, and the agent refuses it at startup" (int $uplink.packets) $uplink.packetGap $uplink.probeTimeout $uplink.interval) }}
+{{- end }}
+{{- $anchorNames := dict }}
+{{- range $i, $a := $uplink.anchors }}
+{{- if hasKey $anchorNames $a.name }}
+{{- fail (printf "config.checkers.uplink.anchors[%d] repeats the name %q: the series are labelled by name only, so two anchors with one name would sum into one target" $i $a.name) }}
+{{- end }}
+{{- $_ := set $anchorNames $a.name true }}
 {{- end }}
 {{- if .Values.config.checkers.http.enabled }}
 {{- range $t := .Values.config.checkers.http.targets }}
@@ -42,6 +81,14 @@ data:
     logFormat: {{ .Values.config.logFormat | quote }}
     failureDomainLabel: {{ .Values.config.failureDomainLabel | quote }}
     controllerAddress: {{ include "kconmon-ng.controllerService" . | quote }}
+    {{- /* Written only off its default, as the udp burst keys are: an agent image before 3.0.0 exits
+           on the unknown key. dig keeps a --reuse-values upgrade over values without the key silent. */}}
+    {{- $minBreakRounds := dig "flap" "minBreakRounds" 5 (.Values.agent | default dict) | int }}
+    {{- if ne $minBreakRounds 5 }}
+    agent:
+      flap:
+        minBreakRounds: {{ $minBreakRounds }}
+    {{- end }}
     controller:
       leaderElection: {{ .Values.controller.leaderElection }}
       agentTtl: {{ .Values.config.controllerAgentTtl | quote }}
@@ -77,15 +124,19 @@ data:
       {{- end }}
     {{- /* Emitted only when sparse: full is the compiled default, and a pre-2.3.0 image rejects
            the unknown key. hasKey/ternary rather than `default`, because 0 is a meaningful value
-           for zoneChords and autoThreshold and `default` would silently rewrite it. */}}
+           for autoThreshold and `default` would silently rewrite it. probersPerNode is written only
+           off its default, as the udp burst keys are: an image before 3.0.0 exits on it. The removed
+           ringDegree and zoneChords never reach the file (_migrations.tpl refuses tuned ones). */}}
     {{- with .Values.topology }}
     {{- if eq (.mode | default "full") "sparse" }}
     {{- $sparse := .sparse | default dict }}
+    {{- $probers := ternary $sparse.probersPerNode 6 (hasKey $sparse "probersPerNode") | int }}
     topology:
       mode: "sparse"
       sparse:
-        ringDegree: {{ ternary $sparse.ringDegree 2 (hasKey $sparse "ringDegree") | int }}
-        zoneChords: {{ ternary $sparse.zoneChords 2 (hasKey $sparse "zoneChords") | int }}
+        {{- if ne $probers 6 }}
+        probersPerNode: {{ $probers }}
+        {{- end }}
         autoThreshold: {{ ternary $sparse.autoThreshold 0 (hasKey $sparse "autoThreshold") | int }}
     {{- end }}
     {{- end }}
@@ -95,10 +146,18 @@ data:
         interval: {{ .Values.config.checkers.tcp.interval | quote }}
         timeout: {{ .Values.config.checkers.tcp.timeout | quote }}
       udp:
-        enabled: {{ .Values.config.checkers.udp.enabled }}
-        interval: {{ .Values.config.checkers.udp.interval | quote }}
-        timeout: {{ .Values.config.checkers.udp.timeout | quote }}
-        packets: {{ .Values.config.checkers.udp.packets }}
+        enabled: {{ $udp.enabled }}
+        interval: {{ $udp.interval | quote }}
+        {{- /* The burst keys are written only when they differ from the compiled defaults (1s, 20ms),
+               as pmtu's are: an agent older than 3.0.0 exits on an unknown key, and a 2.x agent the
+               DaemonSet has not replaced yet hot-reloads this file during the upgrade. */}}
+        {{- if ne $udpProbeTimeout 1000000000.0 }}
+        probeTimeout: {{ $udp.probeTimeout | quote }}
+        {{- end }}
+        {{- if ne $udpPacketGap 20000000.0 }}
+        packetGap: {{ $udp.packetGap | quote }}
+        {{- end }}
+        packets: {{ $udp.packets }}
       icmp:
         enabled: {{ .Values.config.checkers.icmp.enabled }}
         interval: {{ .Values.config.checkers.icmp.interval | quote }}
@@ -133,10 +192,15 @@ data:
         enabled: {{ .Values.config.checkers.dns.enabled }}
         interval: {{ .Values.config.checkers.dns.interval | quote }}
         timeout: {{ .Values.config.checkers.dns.timeout | quote }}
+        {{- with .Values.config.checkers.dns.hosts }}
         hosts:
-          {{- range .Values.config.checkers.dns.hosts }}
+          {{- range . }}
           - {{ . | quote }}
           {{- end }}
+        {{- end }}
+        {{- with .Values.config.checkers.dns.clusterDomain }}
+        clusterDomain: {{ . | quote }}
+        {{- end }}
         {{- with .Values.config.checkers.dns.resolvers }}
         resolvers:
           {{- range . }}
@@ -149,9 +213,83 @@ data:
         timeout: {{ .Values.config.checkers.http.timeout | quote }}
         targets:
           {{- toYaml .Values.config.checkers.http.targets | nindent 10 }}
+      {{- /* The trace keys are written only off the compiled defaults, as udp's burst keys are: an agent
+             older than 3.0.0 exits on an unknown key. cooldown is never written: 3.0.0 reads
+             targetCooldown, and _migrations.tpl refuses a tuned one. */}}
+      {{- $mtr := .Values.config.checkers.mtr | default dict }}
+      {{- $trigger := $mtr.trigger | default dict }}
       mtr:
-        cooldown: {{ .Values.config.checkers.mtr.cooldown | quote }}
-        maxHops: {{ .Values.config.checkers.mtr.maxHops }}
+        maxHops: {{ $mtr.maxHops | default 30 }}
+        {{- if and (hasKey $mtr "cycles") (ne (int $mtr.cycles) 200) }}
+        cycles: {{ int $mtr.cycles }}
+        {{- end }}
+        {{- if and $mtr.interval (ne (include "kconmon-ng.durationNanos" $mtr.interval | float64) 1000000000.0) }}
+        interval: {{ $mtr.interval | quote }}
+        {{- end }}
+        {{- if and (hasKey $mtr "size") (ne (int $mtr.size) 1000) }}
+        size: {{ int $mtr.size }}
+        {{- end }}
+        {{- if and $mtr.targetCooldown (ne (include "kconmon-ng.durationNanos" $mtr.targetCooldown | float64) 900000000000.0) }}
+        targetCooldown: {{ $mtr.targetCooldown | quote }}
+        {{- end }}
+        {{- if and (hasKey $mtr "maxConcurrent") (ne (int $mtr.maxConcurrent) 2) }}
+        maxConcurrent: {{ int $mtr.maxConcurrent }}
+        {{- end }}
+        {{- if and (hasKey $mtr "maxPerHour") (ne (int $mtr.maxPerHour) 6) }}
+        maxPerHour: {{ int $mtr.maxPerHour }}
+        {{- end }}
+        {{- $tWindow := and $trigger.window (ne (include "kconmon-ng.durationNanos" $trigger.window | float64) 60000000000.0) }}
+        {{- $tLost := and (hasKey $trigger "lostPackets") (ne (int $trigger.lostPackets) 3) }}
+        {{- $tRatio := and (hasKey $trigger "lossRatio") (ne (float64 $trigger.lossRatio) 0.02) }}
+        {{- if or $tWindow $tLost $tRatio }}
+        trigger:
+          {{- if $tWindow }}
+          window: {{ $trigger.window | quote }}
+          {{- end }}
+          {{- if $tLost }}
+          lostPackets: {{ int $trigger.lostPackets }}
+          {{- end }}
+          {{- if $tRatio }}
+          lossRatio: {{ float64 $trigger.lossRatio }}
+          {{- end }}
+        {{- end }}
+      {{- /* Off its defaults only, the same reason; the anchors' NetworkPolicy rules are in
+             templates/agent/networkpolicy.yaml. */}}
+      {{- $uOff := not $uplink.enabled }}
+      {{- $uInterval := ne (include "kconmon-ng.durationNanos" $uplink.interval | float64) 5000000000.0 }}
+      {{- $uPackets := ne (int $uplink.packets) 10 }}
+      {{- $uGap := ne (include "kconmon-ng.durationNanos" $uplink.packetGap | float64) 20000000.0 }}
+      {{- $uTimeout := ne (include "kconmon-ng.durationNanos" $uplink.probeTimeout | float64) 1000000000.0 }}
+      {{- $uDiscovery := ne $uplink.discovery "auto" }}
+      {{- if or $uOff $uInterval $uPackets $uGap $uTimeout $uDiscovery $uplink.anchors }}
+      uplink:
+        {{- if $uOff }}
+        enabled: false
+        {{- end }}
+        {{- if $uInterval }}
+        interval: {{ $uplink.interval | quote }}
+        {{- end }}
+        {{- if $uPackets }}
+        packets: {{ int $uplink.packets }}
+        {{- end }}
+        {{- if $uGap }}
+        packetGap: {{ $uplink.packetGap | quote }}
+        {{- end }}
+        {{- if $uTimeout }}
+        probeTimeout: {{ $uplink.probeTimeout | quote }}
+        {{- end }}
+        {{- if $uDiscovery }}
+        gateway:
+          discovery: {{ $uplink.discovery | quote }}
+        {{- end }}
+        {{- with $uplink.anchors }}
+        anchors:
+          {{- range . }}
+          - name: {{ .name | quote }}
+            address: {{ .address | quote }}
+          {{- end }}
+        {{- end }}
+      {{- end }}
       {{- /* Emitted only when ON: a pre-M4 agent image would crashloop on an unknown key. */}}
       {{- if .Values.config.checkers.external.enabled }}
       external:

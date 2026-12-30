@@ -16,6 +16,7 @@ on:
       # release.yaml/e2e.yaml must not reach main untested (Renovate automerges
       # on a green CI, and a filtered-out PR produces no checks at all).
       - ".github/workflows/**"
+      - ".github/actions/**"
       - "web/**"
       # The tracked placeholder index.html the Frontend job guards; no other filter matches it.
       - "internal/console/ui/dist/**"
@@ -27,12 +28,18 @@ on:
       - "Dockerfile*"
       - ".dockerignore"
       - ".goreleaser.yaml"
+      - "RELEASE_NOTES.md"
       # The pmtu-netns job's scenarios live in a shell script the "**.go" filter does not see.
       - "hack/pmtu-netns/**"
-      # Inputs of the Helm Lint job's gates: promtool rule tests, the hack/*.py checks, the
-      # dashboards the chart copy is diffed against, and the e2e values values-keys-lint reads.
+      # Inputs of the Helm Lint job's gates: rule tests and lint, the alert simulator, the backtest's
+      # tests, the hack/*.py checks, the pinned PyYAML, the dashboards the chart copy is diffed
+      # against, and the e2e values values-keys-lint reads.
       - "hack/rules-test/**"
+      - "hack/rules-perf/**"
+      - "hack/alert-sim/**"
+      - "hack/alerts-backtest/**"
       - "hack/*.py"
+      - ".github/requirements-ci.txt"
       # internal/config strict-loads the chart rendered with it, as `make local-up` installs it.
       - "hack/values-local.yaml"
       - "dashboards/**"
@@ -48,6 +55,8 @@ on:
       - "Makefile"
       # internal/config/packaging_test.go strict-loads the deb/rpm agent conffile as shipped.
       - "packaging/**"
+      # The Lint job shellchecks every tracked script.
+      - "**.sh"
   # Pushes to main run it too: releases are cut from main, and a commit pushed there directly
   # would otherwise meet these jobs for the first time inside the tag's release run. Same paths
   # as pull_request above; keep the two lists in sync.
@@ -61,15 +70,21 @@ on:
       - "charts/**"
       - "krew/**"
       - ".github/workflows/**"
+      - ".github/actions/**"
       - "web/**"
       - "internal/console/ui/dist/**"
       - "docs/console-api.yaml"
       - "Dockerfile*"
       - ".dockerignore"
       - ".goreleaser.yaml"
+      - "RELEASE_NOTES.md"
       - "hack/pmtu-netns/**"
       - "hack/rules-test/**"
+      - "hack/rules-perf/**"
+      - "hack/alert-sim/**"
+      - "hack/alerts-backtest/**"
       - "hack/*.py"
+      - ".github/requirements-ci.txt"
       - "hack/values-local.yaml"
       - "dashboards/**"
       - "e2e/**"
@@ -80,6 +95,7 @@ on:
       - "**.sql"
       - "Makefile"
       - "packaging/**"
+      - "**.sh"
   workflow_dispatch:
 
 # No job here needs a writable token: nothing pushes an image (docker/build-push-action runs with push: false).
@@ -95,7 +111,44 @@ jobs:
     name: Krew manifest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Check release and dry-run inputs
+        run: |
+          set -euo pipefail
+          check="$PWD/hack/release-inputs.sh"
+          chart=charts/kconmon-ng/Chart.yaml
+          version=$(awk '$1 == "version:" {print $2; exit}' "$chart")
+          bash "$check" "$version" > /dev/null
+
+          cd "$(mktemp -d)"
+          mkdir -p charts/kconmon-ng
+          printf 'version: 9.9.9\nappVersion: "9.9.9"\n' > "$chart"
+          printf '## kconmon-ng v9.9.9\nRelease body\n' > expected
+          printf '## kconmon-ng v10.0.0\nNext\n' > RELEASE_NOTES.md
+          cat expected >> RELEASE_NOTES.md
+          printf '## kconmon-ng v9.9.8\nPrevious\n' >> RELEASE_NOTES.md
+          for v in 9.9.9 9.9.9-rc.1; do
+            bash "$check" "$v" > actual
+            diff -u expected actual
+          done
+          reject() {
+            if bash "$check" 9.9.9-rc.1 > /dev/null; then
+              echo "::error::Release check accepted $1"
+              exit 1
+            fi
+          }
+          sed -i 's/^appVersion:.*/appVersion: "9.9.8"/' "$chart"
+          reject "a stale appVersion"
+          printf 'version: 9.9.8\nappVersion: "9.9.9"\n' > "$chart"
+          reject "a stale chart version"
+          sed -i 's/^version:.*/version: 9.9.9/' "$chart"
+          cat expected >> RELEASE_NOTES.md
+          reject "duplicate release notes"
+          printf '## kconmon-ng v9.9.9\n\n## kconmon-ng v9.9.8\nPrevious\n' > RELEASE_NOTES.md
+          reject "empty release notes"
+          printf '## kconmon-ng v9.9.8\nPrevious\n' > RELEASE_NOTES.md
+          reject "missing release notes"
 
       # Render the krew manifest with a stand-in version + dummy archives and assert it is well-formed.
       - name: Render and validate manifest
@@ -136,10 +189,10 @@ jobs:
     name: Vulnerability scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -149,26 +202,47 @@ jobs:
         run: |
           # Pinned, not @latest: reproducible runs, and Renovate owns the bump
           # (custom regex manager in renovate.json).
-          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+          # Keep module-off stdlib discovery on the toolchain selected by go.mod.
+          goroot=$(go env GOROOT)
+          export PATH="$goroot/bin:$PATH"
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./...
 
   lint:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
 
+      # The release's goreleaser runs `go mod tidy` before it builds, so an untidy go.mod would ship
+      # other module files than the ones this CI tested.
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      # Every tracked script, the deb/rpm maintainer scripts and the e2e helpers among them. Pinned
+      # like buf, not the runner image's own; the sha256 is GitHub's digest of the release asset, and
+      # a version bump updates both.
+      - name: Shell scripts pass shellcheck
+        run: |
+          base=https://github.com/koalaman/shellcheck/releases/download
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" "$base/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz"
+          echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $RUNNER_TEMP/shellcheck.tar.xz" \
+            | sha256sum -c -
+          tar xJf "$RUNNER_TEMP/shellcheck.tar.xz" --strip-components=1 -C "$RUNNER_TEMP" --wildcards '*/shellcheck'
+          "$RUNNER_TEMP/shellcheck" --version
+          git ls-files -z '*.sh' | xargs -0 "$RUNNER_TEMP/shellcheck"
+
       # Build tags live in .golangci.yml, so e2e and integration files are linted with the rest; a
       # compile error in a suite that otherwise runs only inside a release fails the PR.
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a  # v9
         with:
           version: v2.15.0
           install-mode: goinstall
@@ -179,10 +253,10 @@ jobs:
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -191,7 +265,7 @@ jobs:
       # internal/config strict-decodes the chart as helm renders it: the helm every other job pins,
       # never the runner image's own.
       - name: Set up Helm
-        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
         with:
           version: v4.3.2
 
@@ -200,7 +274,7 @@ jobs:
 
       - name: Upload coverage
         if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: coverage
           path: coverage.txt
@@ -237,10 +311,10 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -254,7 +328,10 @@ jobs:
         # nothing"; the guard fails the job on any SKIP, whichever variable a suite waits for.
         run: |
           set -euo pipefail
-          go test -race -count=1 -tags=integration -v ./internal/console/... \
+          # Frontend runs the Vite bridge and helm-lint runs both rule engines.
+          # Keep the no-skip guard strict for every database and cache test.
+          go test -race -count=1 -tags=integration -v \
+            -skip '^(FuzzInvestigationSources|TestTemplateBehaviourInRuleEngines)$' ./internal/console/... \
             | tee "$RUNNER_TEMP/integration-tests.log"
           e2e/leg-log-check.sh "$RUNNER_TEMP/integration-tests.log" "integration suite"
 
@@ -263,10 +340,10 @@ jobs:
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -282,10 +359,10 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
@@ -336,7 +413,7 @@ jobs:
     name: Frontend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       # `go build` from a clean checkout embeds the tracked index.html. A committed Vite build names
       # hashed /assets/ chunks that the dist .gitignore keeps out of git, so that console 404s on
@@ -352,15 +429,34 @@ jobs:
           fi
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            web/tools/openapi/package-lock.json
 
-      - name: Install deps
+      - name: Install web dependencies
         working-directory: web
         run: npm ci
+
+      - name: Set up Go for the investigation filter contract
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Check investigation filters against Go episode specs
+        run: |
+          set -euo pipefail
+          go test -race -count=1 -v -run '^FuzzInvestigationSources$' ./internal/console/checks/ \
+            | tee "$RUNNER_TEMP/investigation.log"
+          e2e/leg-log-check.sh "$RUNNER_TEMP/investigation.log" "investigation filters" FuzzInvestigationSources
+
+      - name: Install OpenAPI generator dependencies
+        working-directory: web
+        run: npm ci --prefix tools/openapi
 
       # api-types.ts is generated from docs/console-api.yaml and committed.
       - name: Check generated API types are current
@@ -398,15 +494,15 @@ jobs:
     name: Console image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
 
       # Both platforms, like the release, and without QEMU like the release's draft job: a RUN that
       # needs emulation fails here rather than on the tag.
       - name: Build console image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
           file: Dockerfile.console
@@ -426,32 +522,37 @@ jobs:
     name: Agent and controller images
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: go.sum
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
 
       # Every binary, archive, deb/rpm and the four thin-Dockerfile images, as the release builds them.
       # Publishing, signing and SBOMs stay release-only. The thin Dockerfiles have no RUN, so the
       # arm64 images need no QEMU.
       - name: GoReleaser snapshot
-        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
-          version: v2.18.2
+          version: v2.19.0
           args: release --snapshot --clean --skip=publish,sign,sbom
 
+      # The check the release runs on its pushed images, run here on the snapshot ones so a change to
+      # it or to .goreleaser.yaml meets it on the PR and not first on a tag.
+      - name: Every image binary is a static ELF for its platform
+        run: python3 hack/image-elf-check.py --goreleaser-artifacts dist/artifacts.json
+
       - name: Build the root Dockerfile (agent)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
           target: agent
@@ -460,7 +561,7 @@ jobs:
           tags: kconmon-ng-agent:ci
 
       - name: Build the root Dockerfile (controller)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
           target: controller
@@ -468,17 +569,13 @@ jobs:
           load: false
           tags: kconmon-ng-controller:ci
 
-  helm-lint:
-    name: Helm Lint
-    needs: build
+  chart-checks:
+    name: Chart checks
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Set up Helm
-        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
-        with:
-          version: v4.3.2
+      - uses: ./.github/actions/rule-tools
 
       - name: values.schema.json has no duplicate keys
         run: python3 hack/schema-lint.py charts/kconmon-ng/values.schema.json
@@ -487,22 +584,47 @@ jobs:
       - name: Every value CI sets is a value the chart defines
         run: python3 hack/values-keys-lint.py
 
-      # Rules must evaluate, not merely render: promtool test rules runs every rule against synthetic
-      # series and proves each alert fires on staged bad data (hack/rules-test/).
-      # The sha256 is the release's own sha256sums.txt entry; a version bump updates both.
-      - name: Install promtool
+      - name: Rule lint tests
         run: |
-          base=https://github.com/prometheus/prometheus/releases/download
-          curl -fsSL -o "$RUNNER_TEMP/prometheus.tar.gz" "$base/v3.14.0/prometheus-3.14.0.linux-amd64.tar.gz"
-          echo "f665c6da19eb7ba399c915d30c7d9793c9b417bf8a749b504bc470678631478d  $RUNNER_TEMP/prometheus.tar.gz" \
-            | sha256sum -c -
-          tar xzf "$RUNNER_TEMP/prometheus.tar.gz" --strip-components=1 -C /usr/local/bin --wildcards '*/promtool'
-          promtool --version
-      - name: Alert rules evaluate and fire (promtool test rules)
+          python3 hack/rules-test/test_lint.py
+          python3 hack/rules-test/test_budget_limits.py
+          python3 hack/rules-perf/test_overlap.py
+          python3 hack/rules-test/test_text_lint.py
+      # tests-30/ is written once for promtool; vmflavour.py derives what vmalert-tool runs.
+      - name: Rule test flavour tests (promtool and vmalert-tool)
+        run: python3 hack/rules-test/test_vmflavour.py
+      - name: Alerts backtest tests (recorded history, gap mask in promtool and vmalert-tool)
+        run: python3 hack/alerts-backtest/test_backtest.py
+      - name: Alert rules evaluate and fire (promtool and vmalert-tool)
         run: ./hack/rules-test/render-and-test.sh
+
+      # The console's alert templates in both engines. The test job has neither tool and skips it, so it
+      # runs here, where both are installed, and fails rather than skips without them.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Console alert templates in promtool and vmalert-tool
+        env:
+          KCONMON_RULE_ENGINES_REQUIRED: "1"
+        run: |
+          set -euo pipefail
+          go test -race -count=1 -v -run '^TestTemplateBehaviourInRuleEngines$' ./internal/console/alerting/ \
+            | tee "$RUNNER_TEMP/rule-engines.log"
+          e2e/leg-log-check.sh "$RUNNER_TEMP/rule-engines.log" "console rule engines" TestTemplateBehaviourInRuleEngines
+
+      # The alert-scenarios matrix runs the scenarios against both engines.
+      - name: Require backlog references for engine-specific assertions
+        run: python3 hack/alert-sim/gen.py rows
+      - name: Alert simulator and scenario generator tests
+        run: python3 -m unittest discover -s hack/alert-sim -p 'test_*.py'
 
       - name: Dashboards in sync with the chart copy
         run: diff -r dashboards charts/kconmon-ng/dashboards
+      - name: Dashboard panels list every chart alert and query in both engines
+        run: python3 hack/rules-test/test_dashboards.py
 
       - name: Fetch chart dependencies
         run: helm dependency build charts/kconmon-ng
@@ -579,7 +701,7 @@ jobs:
           if changed[0] == base[0]:
               sys.exit("::error::a config change left checksum/config untouched; the pods would keep the old file")
 
-          unrelated = checksums("--set", "controller.replicaCount=2")
+          unrelated = checksums("--set", "controller.replicaCount=3")
           if unrelated[0] != base[0]:
               sys.exit("::error::checksum/config moved for a change the ConfigMap does not carry; "
                        "that is a needless restart")
@@ -659,7 +781,8 @@ jobs:
           done
           # The agent's grpcPort is a UDP echo listener and the scheduler keys hostPort clashes on the
           # protocol: declared TCP, it reserved a port nothing uses and left UDP 9090 unguarded.
-          grep -A1 'hostPort: 9090' <<<"$out" | grep -qF 'protocol: UDP' \
+          host_ports=$(grep -FA1 'hostPort: 9090' <<<"$out")
+          grep -qF 'protocol: UDP' <<<"$host_ports" \
             || { echo "::error::hostPort 9090 is not declared UDP; the scheduler guards the wrong protocol"; exit 1; }
           # ipBlock and its cidr are consecutive lines; the profile sets nodeCidrs to 10.0.0.0/8.
           blocks=$(grep -A1 'ipBlock:' <<<"$out")
@@ -745,3 +868,59 @@ jobs:
 
       - name: Values the binaries refuse fail at install, and console config reaches config.yaml
         run: python3 hack/chart-render-check.py charts/kconmon-ng
+
+  alert-scenarios:
+    name: Alert scenarios (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - uses: ./.github/actions/rule-tools
+
+      # Only shards that reproduce the stock test engine's sample cap build
+      # the alternate driver. Its Go toolchain and output SHA are pinned.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Alert scenarios in promtool and vmalert-tool
+        env:
+          GOMAXPROCS: "2"
+          ALERT_SIM_SERVER_TEST: ${{ runner.temp }}/alert-server
+          INDEX: ${{ strategy.job-index }}
+          TOTAL: ${{ strategy.job-total }}
+        run: |
+          shard="$((INDEX + 1))/$TOTAL"
+          mkdir -p "$ALERT_SIM_SERVER_TEST/evidence"
+          results="$ALERT_SIM_SERVER_TEST/evidence/episodes-$((INDEX + 1)).jsonl"
+          failed=0
+          hack/alert-sim/run.sh --slow --oracle episodes --shard "$shard" --json "$results" || failed=1
+          python3 hack/alert-sim/check_p1.py --shard "$shard" "$results" || failed=1
+          python3 hack/alert-sim/check_matrix.py --shard "$shard" "$results" || failed=1
+          exit "$failed"
+
+      - name: Preserve episodes, stock errors and Prometheus evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: alert-server-${{ matrix.shard }}
+          path: ${{ runner.temp }}/alert-server/evidence
+          if-no-files-found: error
+          retention-days: 7
+
+  # Preserve the required check even when a prerequisite fails or is skipped.
+  helm-lint:
+    name: Helm Lint
+    needs: [chart-checks, alert-scenarios]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require chart checks and every scenario shard
+        run: |
+          test "${{ needs.chart-checks.result }}" = success
+          test "${{ needs.alert-scenarios.result }}" = success

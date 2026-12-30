@@ -1,0 +1,194 @@
+# Battery of the agent-self card (F6 record-path deadman, P23 agent edges, P31 the external agent through a
+# controller outage). Cells are the card's behaviour table, each tagged with its step; the operators perturb
+# one base per step; the mutants are the card's section 8. Readers (section 6): node, tier 1. The degraded
+# family has neither a battery nor scenarios in its directory, so the gate has nothing to run for it; the
+# cells assert NodeNetworkDegraded and KconmonAgentUnresponsive silent, as every alert they do not name.
+family: self
+card: cards/agent-self.md
+cells:
+  # F6. D1 (with O4, O6, O9, O14 external label as profiles)
+  - {cell: self/records-missing-verdicts.yaml, step: F6}
+  # D3 (a kconmon-verdicts hole of 20m: see the file), D4 (2m and 5m holes, healthy and at the cut's firing)
+  - {cell: self/records-missing-hole.yaml, step: F6}
+  # D5 (agent targets unscraped 5m and 20m, Prometheus down 5m), D6 (young data)
+  - {cell: self/records-missing-quiet.yaml, step: F6}
+  - {cell: agent/fleet-recovery-not-scraped.yaml, step: F6}
+  # D7
+  - {cell: catalogue/15-cni-cluster.yaml, step: F6}
+  - {cell: catalogue/09-node-hang-1h.yaml, step: F6}
+  # D8 (zone-only, rule-off)
+  - {cell: self/records-missing-render.yaml, step: F6}
+  # review B1 (every agent starved: KconmonAgentStarved alone), B2 (ClusterNetworkDown off, vmalert order, 60s)
+  - {cell: self/records-missing-starved-fleet.yaml, step: F6}
+  - {cell: self/records-missing-cnd-off.yaml, step: F6}
+  # P23. M1 (with O1, O2, O3, O9, O10, O12 as profiles)
+  - {cell: agent/reboot-then-pending.yaml, step: P23}
+  # M2
+  - {cell: agent/notready-blink-pending.yaml, step: P23}
+  # M3, M4, O13's sweep
+  - {cell: agent/reboot-slow-pull.yaml, step: P23}
+  # M5
+  - {cell: catalogue/23-agent-pending.yaml, step: P23}
+  - {cell: agent/four-agents-pending.yaml, step: P23}
+  - {cell: agent/pending-then-restart.yaml, step: P23}
+  - {cell: catalogue/01-agent-rollout.yaml, step: P23}
+  - {cell: catalogue/23-agent-crashloop.yaml, step: P23}
+  # M6, M7
+  - {cell: agent/notready-pod-running.yaml, step: P23}
+  # N1
+  - {cell: agent/pmtu-pair-unreachable-kanr.yaml, step: P23}
+  # N2, N3, N4 (with O1, O7 as profiles)
+  - {cell: agent/pair-cut-not-reporting.yaml, step: P23}
+  # review B3 (pair blips under PairNetworkDown's for quiet nothing)
+  - {cell: agent/pair-blip-not-reporting.yaml, step: P23}
+  # N5
+  - {cell: agent/not-scraped-one-agent.yaml, step: P23}
+  - {cell: agent/three-agents-not-scraped.yaml, step: P23}
+  - {cell: agent/fleet-then-single-not-scraped.yaml, step: P23}
+  - {cell: agent/ingress-cut-not-scraped.yaml, step: P23}
+  # P31. E1-E4, E6, E7 (with O2, O1, O3 as profiles)
+  - {cell: self/external-agent-down-controller-90m.yaml, step: P31}
+  # E5
+  - {cell: self/external-agent-down.yaml, step: P31}
+  - {cell: self/external-gateway-down.yaml, step: P31}
+  # E8
+  - {cell: self/external-gateway-down-controller.yaml, step: P31}
+base:
+  - spec: self/records-missing-verdicts.yaml
+    anchors: {firing: 10m}
+  - spec: agent/reboot-then-pending.yaml
+    subject: n6
+    # As in AS2, 9m of the 15m window is still Pending after 6m healthy.
+    pending_repeat_for: 1m
+    anchors: {firing: 20m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+# The card's axes put the operators at the firing anchor (section 3: "M1 and N2 at firing", "E1 with a 5m
+# hole at firing"); the other anchors of its lines are profiles of the cells.
+override:
+  records-missing-verdicts.O10-young6m: {permanent: self/records-missing-verdicts.yaml@young-6m}
+  records-missing-verdicts.60s.O10-young6m: {permanent: self/records-missing-verdicts.yaml@60s-young-6m}
+  records-missing-verdicts.O1-gap5m.firing: {permanent: self/records-missing-verdicts.yaml@gap-5m}
+  records-missing-verdicts.60s.O1-gap5m.firing: {permanent: self/records-missing-verdicts.yaml@60s-gap-5m}
+  records-missing-verdicts.O1-gap1m30s.firing: {permanent: self/records-missing-verdicts.yaml@gap-90s}
+  records-missing-verdicts.60s.O1-gap1m30s.firing: {permanent: self/records-missing-verdicts.yaml@60s-gap-90s}
+  records-missing-verdicts.O2-promdown5m.firing: {permanent: self/records-missing-verdicts.yaml@evaluator-outage}
+  records-missing-verdicts.60s.O2-promdown5m.firing: {permanent: self/records-missing-verdicts.yaml@60s-evaluator-outage}
+readers: [node]
+mutants:
+  # F6. agents read now, not over W
+  - id: F6-agents-now
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'min_over_time((sum((%s) unless on (node) %s) or vector(0))[%s:%s])>1" (include "kconmon-ng.agent.up" .) $starved $w $t.evaluationInterval'
+    new: 'sum((%s) unless on (node) %s)>1" (include "kconmon-ng.agent.up" .) $starved'
+    cell: self/records-missing-quiet.yaml@gap-before-verdicts
+  # F6. the deadman renders without pair verdicts
+  - id: F6-render
+    engine_errors:
+      prometheus: "the rules read kconmon:cluster_down:bool, kconmon:pair_down:bool, which the 3.0 model never emits"
+      vmalert: "the rules read kconmon:cluster_down:bool, kconmon:pair_down:bool, which the 3.0 model never emits"
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: "{{- if include \"kconmon-ng.node.pairVerdicts\" . }}\n{{- with include \"kconmon-ng.prometheusRule.kconmonRecordsMissing\""
+    new: "{{- if true }}\n{{- with include \"kconmon-ng.prometheusRule.kconmonRecordsMissing\""
+    cell: self/records-missing-render.yaml
+  # F6. no kconmon-alerts witness
+  - id: F6-no-node-down
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: '{{- $wit = append $wit (first .) }}{{ $reads = append $reads . -}}'
+    new: '{{- $wit = $wit -}}'
+    cell: self/records-missing-verdicts.yaml@alerts-muted
+  # F6. kconmon-alerts' witness is node_down alone (no zero for a healthy fleet on vmalert, alerts before verdicts, 60s)
+  # The quiet cell stays green without cluster_down now (node_down's zero writer); the records the alert names
+  # still list cluster_down, which the verdicts cell reads at the same group phases
+  - id: F6-node-down-only
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: '{{- $alertRecs = append $alertRecs "kconmon:cluster_down:bool" -}}'
+    new: '{{- $alertRecs = $alertRecs -}}'
+    cell: self/records-missing-verdicts.yaml@evalphase8-21
+  # P23. pod arm: Ready the whole window (the base form)
+  - id: P23-ready-window
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '{{- $readyNow := printf "min by (node) (last_over_time(%s_node_ready[%s])) == 1" $prefix $t.gapBridge -}}'
+    new: '{{- $readyNow := printf "min by (node) (min_over_time(%s_node_ready[%s])) == 1" $prefix $b.podWindow -}}'
+    cell: agent/reboot-then-pending.yaml
+  # P23. pod arm: a share of the Ready evaluations instead of half a window
+  - id: P23-share
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '(sum_over_time(((%s or %s) and on (node) %s)[%s:%s]) > %v and on (node) %s or sum_over_time((%s and on (node) %s)[%s:%s]) > %v)'
+    new: '(avg_over_time(((%s or %s) and on (node) %s)[%s:%s]) > 0.5 + 0 * %v and on (node) %s or avg_over_time((%s and on (node) %s)[%s:%s]) > 0.5 + 0 * %v)'
+    cell: agent/reboot-slow-pull.yaml@reboot20m-pull6m
+  # P23. pod arm: out counted while NotReady
+  - id: P23-notready
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '(sum_over_time(((%s or %s) and on (node) %s)[%s:%s]) > %v and on (node) %s or sum_over_time((%s and on (node) %s)[%s:%s]) > %v)'
+    new: '(sum_over_time(((%s or %s) or 0 * %s)[%s:%s]) > %v and on (node) %s or sum_over_time((%s or 0 * %s)[%s:%s]) > %v)'
+    cell: agent/reboot-slow-pull.yaml@reboot20m-pull2m
+  # P23. pod arm without known
+  - id: P23-known
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '$crash $loop $readyNow (printf $known $b.podWindow) -}}'
+    new: '$crash $loop $readyNow (printf $known "1s") -}}'
+    cell: agent/reboot-slow-pull.yaml@join-pull9m
+  # P23. NotReporting quiet for every end of a down pair
+  - id: P23-ends-all
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '(list (printf "max_over_time((%s)[%s:%s]) == 1" $held $w $t.evaluationInterval) $why $why)'
+    new: '(list (printf "max_over_time((%s)[%s:%s]) == 1" $held $w $t.evaluationInterval) "" "")'
+    cell: agent/pair-cut-not-reporting.yaml@egress-and-unscraped
+  # P23. NotReporting reads the pair now, not over w
+  - id: P23-cut-now
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '(printf "max_over_time((%s)[%s:%s]) == 1" $held $w $t.evaluationInterval)'
+    new: '(printf "(%s)" $held)'
+    cell: agent/pair-cut-not-reporting.yaml@unscraped-after
+  # P31. the keep ends on a leader scraped, degraded or not
+  - id: P31-degraded
+    step: P31
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'max(%s_controller_leader{%s}) == 1 unless on () max(%s_controller_degraded{%s}) == 1'
+    new: 'max(%s_controller_leader{%s}) == 1 unless on () max(%s_controller_degraded{%s}) == 2'
+    cell: self/external-agent-down-controller-90m.yaml@leader-degraded
+  # P31. a kept word outlives the controller's own
+  - id: P31-outlives
+    step: P31
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: '[%s]) unless on (node) %s unless on () %s"'
+    new: '[%s]) unless on (node) (%s * 0 > 1) unless on () %s"'
+    cell: self/external-agent-down-controller-90m.yaml@recovers-unseen
+  # P31. no zero kept
+  - id: P31-no-zero
+    step: P31
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'or 0 * group by (node) (%s or %s)" $self.externalLost $keep $self.externalKnown $keep'
+    new: 'or 0 * group by (node) (%s or (%s) > 1)" $self.externalLost $keep $self.externalKnown $keep'
+    cell: self/external-gateway-down-controller.yaml@two-of-six
+  # P31. any kept word reads lost
+  - id: P31-keep-any
+    step: P31
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'group by (node) (%s or (%s) == 1)'
+    new: 'group by (node) (%s or (%s) >= 0)'
+    cell: self/external-agent-down-controller-90m.yaml@agent-healthy
+  # P31. self-read over one evaluation
+  - id: P31-self-read
+    step: P31
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: '(include "kconmon-ng.rules.duration" (add (int64 $t.gapBridgeMs) (int64 $t.evaluationIntervalMs))) $self.externalSaid'
+    new: '$t.evaluationInterval $self.externalSaid'
+    cell: self/external-agent-down-controller-90m.yaml@promdown5m
+  # P23 and P31 under a 5m rule hole: the per-node read without the record's last sample over gapBridge + E
+  - id: P23-hole-fill
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '{{- printf "(%s or on () ((%s or %s) == 1))" $fleet (include "kconmon-ng.rec" (list (index . 0) (index . 1))) $last -}}'
+    new: '{{- printf "(%s or on () (%s == 1))" $fleet (include "kconmon-ng.rec" (list (index . 0) (index . 1))) -}}'
+    cell: agent/reboot-then-pending.yaml@hole5m

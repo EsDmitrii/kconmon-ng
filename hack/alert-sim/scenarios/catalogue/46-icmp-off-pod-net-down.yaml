@@ -1,0 +1,19 @@
+# ICMP probes off; a node's pod network dies for 20 minutes while kubelet stays up.
+name: 46-icmp-off-pod-net-down
+description: >-
+  Spec 4.1 #46. Without ICMP a dead pod network cannot be told from a hung agent on a Ready node:
+  both leave the agent lost and its peers timing out. NodeNetworkDown's dead-pod-network branch is
+  not rendered then, and neither node alert fires; the agent alerts own the case (NOTES says so):
+  the agent is lost on a Ready node, KconmonAgentsMissing{n5} once lostFor has passed.
+source: alerting design 3.0, section 4.1, entry 46
+model: "3.0"
+cluster: {nodes: 7, checkers: {icmp: false}}
+timeline:
+  - {at: 0, event: pod_net_down, node: n5, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 13m], to: [20m, 21m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 15m], to: [20m, 23m]}

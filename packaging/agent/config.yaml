@@ -1,3 +1,4 @@
+---
 # kconmon-ng external agent — example configuration.
 # The agent reads /etc/kconmon-ng/config.yaml (override with the KCONMON_NG_CONFIG env var).
 # Fill in controllerAddress and the TLS/token material, then: systemctl enable --now kconmon-ng-agent
@@ -54,7 +55,7 @@ checkers:
   #   interval: 60s
   #   timeout: 500ms
   #   size: 0
-  # Off here because its built-in probe host, kubernetes.default.svc.cluster.local, resolves only
+  # Off here because its built-in probe host, kubernetes.default.svc.cluster.local., resolves only
   # inside a cluster, so on a bare host it would fail from the first start. To use it, set enabled
   # to true and add a hosts list of names this host must resolve.
   dns:

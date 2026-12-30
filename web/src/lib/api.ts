@@ -409,6 +409,7 @@ export function getRuns(q: RunQuery = {}): Promise<RunPage> {
   const qs = new URLSearchParams();
   if (q.type) qs.set("type", q.type);
   if (q.status) qs.set("status", q.status);
+  if (q.initiatorKind) qs.set("initiatorKind", q.initiatorKind);
   if (q.cursor) qs.set("cursor", q.cursor);
   if (q.limit !== undefined) qs.set("limit", String(q.limit));
   const suffix = qs.toString();

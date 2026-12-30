@@ -1,0 +1,22 @@
+# The controller is down; a node's probe ports drop inbound traffic for 20 minutes.
+name: controller-down-ingress-cut
+description: >-
+  Spec 3.4: without controller data the network verdicts still fire. The filter covers the probe
+  ports only, so Prometheus still scrapes n5: its agent channel is alive by the scrape alone, and
+  most of its inbound pairs fail, so NodeNetworkDown. NodeLost stays silent: its branch without the
+  controller needs the agent unscraped.
+source: alerting design 3.0, sections 3.4 and 3.5 (NodeNetworkDown, NodeLost)
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: -1m, event: controller_down, for: 25m}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m], annotations: {direction: "ingress: its peers cannot reach it"}}
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [4m30s, 5m30s], to: [24m, 25m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m], annotations: {direction: "ingress: its peers cannot reach it"}}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [6m, 8m], to: [24m, 26m30s]}

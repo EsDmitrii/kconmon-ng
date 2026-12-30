@@ -1,0 +1,36 @@
+# Task PRS (follow-up of D2): promtool's 50M sample cap. At 7d7fd03 D2's plain `or` fallback inside the nested latch
+# subqueries of UDPLossHigh and PairNetworkDown took cluster-down-zone-blip@60s over the cap in Prometheus. D2F's gated
+# fallback (ac240f3) already keeps it under: no template change, this battery pins the cell and the pair family's
+# UDPLossHigh and PairNetworkDown latch cells at 60s.
+# cells: the cap cells, the pair family's UDPLossHigh cells (the loss ladder, the hover latch, the band beside it) and
+# PairNetworkDown's latch cells, at 60s where the fallback is rendered.
+family: pair
+cells:
+  - group/cluster-down-zone-blip.yaml@60s
+  - group/cluster-down-zone-blip-hold.yaml@60s
+  - group/zone-hold-other-pair.yaml@60s
+  - group/cluster-down-during-scale-up.yaml@60s
+  - pair/udp-loss.yaml@60s
+  - pair/udp-loss.yaml@hover-60pct
+  - pair/udp-loss.yaml@hover-55pct
+  - pair/udp-loss.yaml@35pct
+  - pair/udp-loss.yaml@uneven
+  - pair/udp-loss.yaml@full-both
+  - pair/tcf-beside-band.yaml@udp
+  - pair/tcf-beside-band-probe.yaml@udp-no-band-60s
+  - pair/pair-oneway.yaml@60s
+  - pair/pair-oneway.yaml@promdown-60s
+base:
+  - spec: group/cluster-down-zone-blip.yaml
+    anchors: {firing: 12m}
+  - spec: pair/udp-loss.yaml
+operators: [O9]
+readers: [D2]
+mutants:
+  # D2F's gate off: the fallback is the plain `or` again, promtool's cap in the pair latches (the 7d7fd03 state)
+  - id: fallback-always-open
+    stock_limit: {time: 12m30s, rules: [PairNetworkDown, UDPLossHigh]}
+    file: charts/kconmon-ng/templates/_rules_core.tpl
+    old: ' unless on () count_over_time({{ $probe }}[{{ include "kconmon-ng.rules.duration" (add $t.resolutionMs (mul 2 $t.evaluationIntervalMs)) }}]) > 1)'
+    new: ')'
+    cell: group/cluster-down-zone-blip.yaml@60s

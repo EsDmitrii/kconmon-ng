@@ -21,6 +21,8 @@ import { validationDict } from "@/lib/i18n/dict/validation";
 import { scopeNodeOptions } from "@/lib/investigation-sources";
 import {
   formatCadenceProse,
+  MAX_MTR_CYCLES,
+  mtrCyclesTimeoutNs,
   perPairBudgetNs,
   planCadenceFor,
   type PlannedCadence,
@@ -379,6 +381,8 @@ export function buildRunRequest(input: {
   destinationAddress: string;
   durationNs?: number;
   sampleIntervalNs?: number;
+  /** mtr only; 0 or absent posts nothing and the agent runs its default. */
+  cycles?: number;
 }): RunCreateRequest {
   const req: RunCreateRequest = {
     type: input.type,
@@ -399,6 +403,13 @@ export function buildRunRequest(input: {
     if (input.sampleIntervalNs && input.sampleIntervalNs > 0) {
       req.sampleIntervalNs = input.sampleIntervalNs;
     }
+  }
+  if (input.type === "mtr" && input.cycles && input.cycles > 0) {
+    req.cycles = input.cycles;
+    /* The console's mtr floor (90s) already holds a short trace; only a longer one posts the
+       timeout it needs, or the server refuses it as outliving the per-pair timeout. */
+    const timeoutNs = mtrCyclesTimeoutNs(input.cycles);
+    if (timeoutNs > perPairBudgetNs("mtr")) req.timeoutNs = timeoutNs;
   }
   if (input.destinationKind === "target") {
     req.destinationKind = "target";
@@ -453,6 +464,18 @@ export function cadenceCaption<K extends string>(
   return `${t(`${prefix}.adjusted.${plan.adjusted}` as K, vars)} ${base}`;
 }
 
+/**
+ * parseCycles reads the mtr cycles field: blank is the agent's default (0, nothing posted), a whole
+ * number in 1..MAX_MTR_CYCLES is itself, and anything else is null, a run the server would refuse.
+ */
+export function parseCycles(raw: string): number | null {
+  const v = raw.trim();
+  if (v === "") return 0;
+  if (!/^\d+$/.test(v)) return null;
+  const n = Number(v);
+  return n >= 1 && n <= MAX_MTR_CYCLES ? n : null;
+}
+
 export function FieldLabel({ label, children }: { label: string; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
@@ -491,6 +514,7 @@ function RunForm({
   /* "auto" is today's behaviour exactly: nothing is posted, and the console
      derives the cadence as it always did. */
   const [sampleInterval, setSampleInterval] = useState("auto");
+  const [cyclesText, setCyclesText] = useState("");
   /* The in-flight guard, not just a disabled look:
      begin() is a REF write, so three clicks in one task produce one request.
      hooks/use-submit-guard.ts says why a useState flag cannot do this. */
@@ -591,6 +615,9 @@ function RunForm({
   const intervalOptions = sampleIntervalOptionsFor(durationNs);
   const intervalValue = intervalOptions.some((o) => o.value === sampleInterval) ? sampleInterval : "auto";
   const requestedIntervalNs = sampleIntervalNsFor(intervalValue);
+  // Only an mtr run reads the field; a value left behind under another type is not judged.
+  const cycles = type === "mtr" ? parseCycles(cyclesText) : 0;
+  const cyclesInvalid = cycles === null;
   const runRequest = buildRunRequest({
     type,
     sources: sourcesAll ? [] : sources,
@@ -600,10 +627,11 @@ function RunForm({
     destinationAddress: destinationAddress.trim(),
     durationNs,
     sampleIntervalNs: requestedIntervalNs,
+    cycles: cycles ?? 0,
   });
   /* ONE mirror of the server's planner for the whole caption: what the run will
      keep, and whether that is what was asked for. */
-  const plan = planCadenceFor(durationNs, type, pairCount, resolvedSources.length, requestedIntervalNs);
+  const plan = planCadenceFor(durationNs, type, pairCount, resolvedSources.length, requestedIntervalNs, runRequest.timeoutNs);
 
   /* ONE clearing point for the whole form. A 422
      from a rejected submit stayed on screen while the operator edited the very
@@ -617,7 +645,7 @@ function RunForm({
      clearing an already-clear error is a no-op. */
   useEffect(() => {
     setSubmitError(undefined);
-  }, [type, sourcesAll, destinationsAll, sources, destinations, destinationKind, destinationTargetId, destinationAddress, duration, sampleInterval]);
+  }, [type, sourcesAll, destinationsAll, sources, destinations, destinationKind, destinationTargetId, destinationAddress, duration, sampleInterval, cyclesText]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -703,6 +731,27 @@ function RunForm({
               onChange={setSampleInterval}
               className="flex-wrap"
             />
+          </div>
+        ) : null}
+
+        {type === "mtr" ? (
+          <div className="flex flex-col gap-1" data-testid="mtr-cycles">
+            <FieldLabel label={t("form.cycles")}>
+              {(id) => (
+                <input
+                  id={id}
+                  inputMode="numeric"
+                  value={cyclesText}
+                  placeholder="10"
+                  aria-invalid={cyclesInvalid || undefined}
+                  onChange={(e) => setCyclesText(e.target.value)}
+                  className={cn(CONTROL_CLASS, "w-32")}
+                />
+              )}
+            </FieldLabel>
+            <p className={cn("text-xs", cyclesInvalid ? "text-health-bad" : "text-muted-foreground")} role={cyclesInvalid ? "alert" : undefined}>
+              {t(cyclesInvalid ? "cycles.invalid" : "cycles.hint", { max: MAX_MTR_CYCLES })}
+            </p>
           </div>
         ) : null}
 
@@ -875,7 +924,7 @@ function RunForm({
           loading={submitting}
           /* adhocIssue joins the list for the same reason incompleteDestination is on it: the
              refusal is already certain, so sending the body only collects it later. */
-          {...guard} disabled={overLimit || noPairs || incompleteDestination || adhocIssue !== null || writesDisabled}
+          {...guard} disabled={overLimit || noPairs || incompleteDestination || adhocIssue !== null || cyclesInvalid || writesDisabled}
           className="self-start"
         >
           {t("form.submit")}
@@ -1165,7 +1214,6 @@ export function DiagnosticsPage() {
   const { locale } = useLocale();
   const { can } = useAuth();
   const topo = useTopology();
-  const { available: dbConfigured, resolved: dbResolved, error: dbConfigError } = useDatabaseAvailable();
   const { at } = useTimeContext();
 
   const canCreate = can("runs:create");
@@ -1178,6 +1226,43 @@ export function DiagnosticsPage() {
      page whose entire purpose is starting a run. */
   const nodeNames = useMemo(() => scopeNodeOptions(topo.data), [topo.data]);
 
+  return (
+    <PageShell
+      timeMachine
+      title={t("title")}
+      help={{ body: t("help.body"), slug: "run-checks" }}
+      /* {at} lands INSIDE a translated sentence, so it takes that sentence's
+         language and the house clock — lib/i18n's stampFull. Computed here,
+         never formatted by the dictionary. */
+      description={at ? t("description.at", { at: stampFull(at, locale) }) : t("description")}
+    >
+      {canCreate ? (
+        <RunForm nodeNames={nodeNames} canReadTargets={can("targets:read")} canWriteChecks={can("checks:write")} />
+      ) : (
+        <Card role="status" className="p-6">
+          <p className="text-sm font-medium">{t("gate.title")}</p>
+          <p className="mt-1 max-w-prose text-xs leading-relaxed text-muted-foreground">{t("gate.body")}</p>
+        </Card>
+      )}
+
+      {can("runs:read") ? (
+        <RunHistory />
+      ) : (
+        <Card asChild className="p-6">
+          <section>
+            <h2 className="type-section">{t("history.title")}</h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("history.denied")}</p>
+          </section>
+        </Card>
+      )}
+    </PageShell>
+  );
+}
+
+function RunHistory() {
+  const t = useT(diagnosticsDict);
+  const { available: dbConfigured, resolved: dbResolved, error: dbConfigError } = useDatabaseAvailable();
+  const { at } = useTimeContext();
   /* Run history (GET /api/v1/runs) is paginated behind the same opaque
      keyset cursor as event scrollback, and is loaded the same way --
      loadHistory in pages/live.tsx is the convention this mirrors.
@@ -1239,127 +1324,108 @@ export function DiagnosticsPage() {
   const visibleRuns = useMemo(() => runsAtOrBefore(runs, at), [runs, at]);
 
   return (
-    <PageShell
-      timeMachine
-      title={t("title")}
-      help={{ body: t("help.body"), slug: "run-checks" }}
-      /* {at} lands INSIDE a translated sentence, so it takes that sentence's
-         language and the house clock — lib/i18n's stampFull. Computed here,
-         never formatted by the dictionary. */
-      description={at ? t("description.at", { at: stampFull(at, locale) }) : t("description")}
-    >
-      {canCreate ? (
-        <RunForm nodeNames={nodeNames} canReadTargets={can("targets:read")} canWriteChecks={can("checks:write")} />
-      ) : (
-        <Card role="status" className="p-6">
-          <p className="text-sm font-medium">{t("gate.title")}</p>
-          <p className="mt-1 max-w-prose text-xs leading-relaxed text-muted-foreground">{t("gate.body")}</p>
-        </Card>
-      )}
-
-      <Card asChild className="p-6">
-        <section>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="type-section">{t("history.title")}</h2>
-            {/* Wired to the SERVER's own ?type=&status= (runs.go's
-                handleRunsList), not to a client-side pass over the loaded
-                pages: filtering in the browser would silently mean "of the
-                hundred runs already fetched", which is the trap the Time
-                Machine note beside it exists to admit to. A filter change
-                re-fetches page one — loadRuns's identity depends on both,
-                and the cursor-less call replaces rather than appends.
-                Selects, not Segmented: seven options a side. */}
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label={t("history.filter.type.aria")}
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value)}
-                className={FILTER_CLASS}
-              >
-                <option value="">{t("history.filter.type.all")}</option>
-                {CHECK_TYPES.map((ct) => (
-                  <option key={ct} value={ct}>
-                    {ct}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={t("history.filter.status.aria")}
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className={FILTER_CLASS}
-              >
-                <option value="">{t("history.filter.status.all")}</option>
-                {RUN_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {t(RUN_STATUS_KEYS[s])}
-                  </option>
-                ))}
-              </select>
-            </div>
+    <Card asChild className="p-6">
+      <section>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="type-section">{t("history.title")}</h2>
+          {/* Wired to the SERVER's own ?type=&status= (runs.go's
+              handleRunsList), not to a client-side pass over the loaded
+              pages: filtering in the browser would silently mean "of the
+              hundred runs already fetched", which is the trap the Time
+              Machine note beside it exists to admit to. A filter change
+              re-fetches page one — loadRuns's identity depends on both,
+              and the cursor-less call replaces rather than appends.
+              Selects, not Segmented: seven options a side. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={t("history.filter.type.aria")}
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className={FILTER_CLASS}
+            >
+              <option value="">{t("history.filter.type.all")}</option>
+              {CHECK_TYPES.map((ct) => (
+                <option key={ct} value={ct}>
+                  {ct}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={t("history.filter.status.aria")}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className={FILTER_CLASS}
+            >
+              <option value="">{t("history.filter.status.all")}</option>
+              {RUN_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {t(RUN_STATUS_KEYS[s])}
+                </option>
+              ))}
+            </select>
           </div>
-          {dbConfigError !== null ? (
-            <p role="status" className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {t("config.failed", { error: queryErrorMessage(dbConfigError, t("config.failed.generic")) })}
-            </p>
-          ) : dbResolved && !dbConfigured ? (
-            <p role="status" className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {t("history.notPersisted")}
-            </p>
-          ) : null}
-          {at ? (
-            <p className="mt-1 max-w-prose text-xs leading-relaxed text-muted-foreground">{t("history.atNote")}</p>
-          ) : null}
+        </div>
+        {dbConfigError !== null ? (
+          <p role="status" className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {t("config.failed", { error: queryErrorMessage(dbConfigError, t("config.failed.generic")) })}
+          </p>
+        ) : dbResolved && !dbConfigured ? (
+          <p role="status" className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {t("history.notPersisted")}
+          </p>
+        ) : null}
+        {at ? (
+          <p className="mt-1 max-w-prose text-xs leading-relaxed text-muted-foreground">{t("history.atNote")}</p>
+        ) : null}
 
-          {history.error ? (
-            <p role="alert" className="mt-3 text-sm text-health-bad">
-              {/* problem+json is the server's own sentence — verbatim. */}
-              {queryErrorMessage(history.error, t("history.unavailable"))}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="ml-3 h-7 px-2 align-middle"
-                disabled={history.loading}
-                onClick={() => void loadRuns(history.nextCursor || undefined)}
-              >
-                {t("history.retry")}
-              </Button>
-            </p>
-          ) : null}
+        {history.error ? (
+          <p role="alert" className="mt-3 text-sm text-health-bad">
+            {/* problem+json is the server's own sentence — verbatim. */}
+            {queryErrorMessage(history.error, t("history.unavailable"))}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="ml-3 h-7 px-2 align-middle"
+              disabled={history.loading}
+              onClick={() => void loadRuns(history.nextCursor || undefined)}
+            >
+              {t("history.retry")}
+            </Button>
+          </p>
+        ) : null}
 
-          {/* Page one failed: there is no list to describe, and an empty slate would claim one. */}
-          {history.error && runs.length === 0 ? null : (
-            <HistoryList
-              runs={visibleRuns}
-              engaged={at !== null}
-              filtered={typeFilter !== "" || statusFilter !== ""}
-              onClearFilters={() => {
-                setTypeFilter("");
-                setStatusFilter("");
-              }}
-              scope={`${typeFilter}|${statusFilter}|${at?.toISOString() ?? ""}`}
-            />
-          )}
+        {/* Page one failed: there is no list to describe, and an empty slate would claim one. */}
+        {history.error && runs.length === 0 ? null : (
+          <HistoryList
+            runs={visibleRuns}
+            engaged={at !== null}
+            filtered={typeFilter !== "" || statusFilter !== ""}
+            onClearFilters={() => {
+              setTypeFilter("");
+              setStatusFilter("");
+            }}
+            scope={`${typeFilter}|${statusFilter}|${at?.toISOString() ?? ""}`}
+          />
+        )}
 
-          {/* Only while there is an older page: once the server answers with no cursor the list is
-              complete, and a disabled button that cannot say why is a dead end. */}
-          {runs.length > 0 && history.nextCursor !== "" ? (
-            <div className="mt-4 flex justify-center">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={history.loading}
-                onClick={() => loadRuns(history.nextCursor)}
-              >
-                {history.loading ? t("history.loadingOlder") : t("history.loadOlder")}
-              </Button>
-            </div>
-          ) : runs.length > 0 && !history.loading && !history.error ? (
-            <p className="mt-4 text-center text-xs text-muted-foreground">{t("history.exhausted")}</p>
-          ) : null}
-        </section>
-      </Card>
-    </PageShell>
+        {/* Only while there is an older page: once the server answers with no cursor the list is
+            complete, and a disabled button that cannot say why is a dead end. */}
+        {runs.length > 0 && history.nextCursor !== "" ? (
+          <div className="mt-4 flex justify-center">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={history.loading}
+              onClick={() => loadRuns(history.nextCursor)}
+            >
+              {history.loading ? t("history.loadingOlder") : t("history.loadOlder")}
+            </Button>
+          </div>
+        ) : runs.length > 0 && !history.loading && !history.error ? (
+          <p className="mt-4 text-center text-xs text-muted-foreground">{t("history.exhausted")}</p>
+        ) : null}
+      </section>
+    </Card>
   );
 }

@@ -1,0 +1,31 @@
+# n3 hangs for 30 minutes (@pod-net: its pod network dies; @iptables: it is cut both ways) with uplink data.
+name: uplink-node-trouble
+description: >-
+  uplink-trace card A11 and U9: node troubles that silence or cut the agent take the node's own uplink
+  data with them (the hung or isolated agent is not scraped; a dead pod datapath loses the pairs too, so
+  pairsCarry explains it). The base pages, recorded with gen.py observe on integ 5181e49; NodeUplinkDegraded
+  at no evaluation, and no locus on NodeLost (n1's and n2's codes untouched by n3's silence). A guard now.
+source: uplink-trace card section 2 (U9) and A.3 (A11)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: node_hang, node: n3, for: 30m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n3}, from: [2m30s, 3m30s], to: [29m30s, 30m30s]}
+# U9: n3's silence leaves its segment peers' codes alone once the controller calls n3 lost (a lost peer is in
+# neither bucket); until then, about 3m with the code's two-window read, n1 and n2 count the echoes n3 does not
+# return and read code 4.
+expect_records:
+  - {record: "kconmon:uplink_locus:code", labels: {node: [n1, n2]}, from: 3m30s, to: end, value: absent, else: any}
+profiles:
+  pod-net:
+    timeline:
+      - {at: 0, event: pod_net_down, node: n3, for: 30m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3}, from: [6m, 7m], to: [30m30s, 31m30s]}
+  # The card writes NodeLost for the iptables cut; the base pages NodeNetworkDown (scope all, both ways).
+  iptables:
+    timeline:
+      - {at: 0, event: iptables, node: n3, direction: both, for: 30m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3}, from: [6m, 7m], to: [30m30s, 31m30s]}

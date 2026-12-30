@@ -1,0 +1,116 @@
+# SPLIT: target/tcp-policy-lifted-slowly.yaml with kconmon-records in group order ARV-RVA (Prometheus, then vmalert where it differs).
+name: split-ARV-RVA-tcp-policy-lifted-slowly
+description: 'SPLIT: target/tcp-policy-lifted-slowly.yaml with in Prometheus kconmon-alerts first, then kconmon-records, then
+  kconmon-verdicts (the records read the verdicts an evaluation late and the alerts read the records one more), in vmalert
+  kconmon-records first, then kconmon-verdicts, then kconmon-alerts (the records an evaluation behind the verdicts the alerts
+  read at once; vmalert''s alerts-before-verdicts order is D2''s and the same as before the split), in both engines (Prometheus
+  eval_phase, vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead,
+  which holds a sample in any group order (spec 3.4). 30s takes the span of the source''s 15s and 60s windows (D2).'
+source: SPLIT, hack/alert-sim/scenarios/target/alerts-first-tcp-policy-lifted-slowly.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+  eval_phase:
+    kconmon-alerts: 5s
+    kconmon-records: 13s
+    kconmon-verdicts: 24s
+  vmalert_phase:
+    kconmon-records: 1s
+    kconmon-verdicts: 2s
+    kconmon-alerts: 3s
+timeline:
+- at: 0
+  event: tcp_block
+  dst: n1
+  for: 15m
+- at: 0
+  event: tcp_block
+  dst: n2
+  for: 18m
+- at: 0
+  event: tcp_block
+  dst: n3
+  for: 21m
+- at: 0
+  event: tcp_block
+  dst: n4
+  for: 24m
+- at: 0
+  event: tcp_block
+  dst: n5
+  for: 27m
+- at: 0
+  event: tcp_block
+  dst: n6
+  for: 30m
+- at: 0
+  event: tcp_block
+  dst: n7
+  for: 33m
+expect:
+- alert: TCPProbesFailingClusterWide
+  labels:
+    scope: target
+    severity: warning
+  from:
+  - 2m
+  - 6m
+  to:
+  - 33m
+  - 35m
+profiles:
+  30s:
+    cluster:
+      scrape: 30s
+      dedup: 30s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 2m
+      - 8m
+      to:
+      - 33m
+      - 38m
+  60s:
+    row: [SPLIT-trail]
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    # The policy must clear the individual verdict before its 3m hold
+    # expires, even when the alert itself would hide a late evaluation.
+    expect_records:
+    - &pending {record: "kconmon:agent_unresponsive:bool", labels: {node: n1}, engine: prometheus, max_over: [3m, 3m30s], value: 1}
+    - {<<: *pending, max_over: [4m, 6m], value: 0}
+    - {<<: *pending, engine: vmalert, max_over: [4m, 4m30s]}
+    - {<<: *pending, engine: vmalert, max_over: [5m, 6m], value: 0}
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 3m
+      - 8m
+      to:
+      - 33m
+      - 38m
+  # n1 starts 90s later and recovers at 16m30s, ahead of n2 at 18m.
+  # Their TCP-only verdicts clear before the combined failure ratios.
+  60s-delayed:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 90s, event: tcp_block, dst: n1, for: 15m}
+    - {at: 0, event: tcp_block, dst: n2, for: 18m}
+    - {at: 0, event: tcp_block, dst: n3, for: 21m}
+    - {at: 0, event: tcp_block, dst: n4, for: 24m}
+    - {at: 0, event: tcp_block, dst: n5, for: 27m}
+    - {at: 0, event: tcp_block, dst: n6, for: 30m}
+    - {at: 0, event: tcp_block, dst: n7, for: 33m}
+    expect:
+    - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [33m, 38m]}
+    expect_records:
+    - {record: "kconmon:cluster_degraded:bool", max_over: [18m, 22m], value: 0}

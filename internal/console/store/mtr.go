@@ -110,7 +110,7 @@ type PathSnapshotInput struct {
 	PathHash string
 	Hops     []PathHop
 	// SeenAt is the trace's own time. It becomes first_seen AND last_seen on
-	// a new row, and bumps last_seen on a repeat.
+	// a new row, and extends either end of the window on a repeat.
 	SeenAt time.Time
 	// RunID is optional: "" writes SQL NULL.
 	RunID string
@@ -243,6 +243,33 @@ func snapshotFromRow(s *gen.MtrPathSnapshot) PathSnapshot {
 }
 
 func (db *DB) UpsertPathSnapshot(ctx context.Context, in PathSnapshotInput) (PathSnapshot, bool, error) { //nolint:gocritic // hugeParam: PathSnapshotInput mirrors the other write-payload structs in this package
+	return db.upsertPathSnapshot(ctx, gen.New(db.pool), &in)
+}
+
+// ProjectEpisodePath claims an outstanding projection and counts it in the
+// same transaction. A failure leaves the run durable and retryable on replay.
+func (db *DB) ProjectEpisodePath(ctx context.Context, in *PathSnapshotInput) error {
+	id, err := parseUUID(in.RunID)
+	if err != nil {
+		return err
+	}
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := gen.New(tx)
+	n, err := q.ClaimEpisodeProjection(ctx, id)
+	if err != nil || n == 0 {
+		return err
+	}
+	if _, _, err = db.upsertPathSnapshot(ctx, q, in); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (db *DB) upsertPathSnapshot(ctx context.Context, q *gen.Queries, in *PathSnapshotInput) (PathSnapshot, bool, error) {
 	if err := in.Validate(); err != nil {
 		return PathSnapshot{}, false, err
 	}
@@ -263,7 +290,7 @@ func (db *DB) UpsertPathSnapshot(ctx context.Context, in PathSnapshotInput) (Pat
 	}
 
 	start := time.Now()
-	row, err := gen.New(db.pool).UpsertPathSnapshot(ctx, gen.UpsertPathSnapshotParams{
+	row, err := q.UpsertPathSnapshot(ctx, gen.UpsertPathSnapshotParams{
 		ID:          sid,
 		SourceNode:  in.SourceNode,
 		Destination: in.Destination,

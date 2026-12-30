@@ -1,0 +1,22 @@
+# Four of seven agent pods stay Pending; they come back one every 2 minutes from 14m.
+name: fleet-recovery-staggered
+description: >-
+  One trouble recovering node by node (a fixed image or a registry coming back reaches the nodes one
+  at a time) is one KconmonAgentsMissing for the cluster until the last node is back: once the fleet
+  series has held for its for, it holds while any node is still missing, and the per-node series stay
+  out. Without the hold the stragglers paged one by one after the share fell under half.
+source: alerting design 3.0, sections 2.1, 2.4 and 3.5 (KconmonAgentsMissing); T4.4a1 review B1
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_pending, node: n6, for: 14m}
+  - {at: 0, event: agent_pending, node: n5, for: 16m}
+  - {at: 0, event: agent_pending, node: n4, for: 18m}
+  - {at: 0, event: agent_pending, node: n3, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [8m, 9m30s], to: [20m, 21m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [8m, 11m], to: [20m, 23m]}

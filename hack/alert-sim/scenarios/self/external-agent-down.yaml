@@ -1,0 +1,75 @@
+# The external agent ext1 dies for 20 minutes: no heartbeats, no scrape.
+name: external-agent-down
+description: >-
+  Spec 4.1 #32, first half: the controller evicts the silent external agent and holds it lost, which is
+  KconmonExternalAgentDown{node="ext1"}, once, eviction (TTL, up to a sweep) + for after the death,
+  resolving at the first controller sample after it registers again. HTTP service discovery drops the
+  host with its registration, so the 2.5.2 rule on up == 0 never saw this.
+source: alerting design 3.0, section 4.1, entry 32
+model: "3.0"
+cluster: {nodes: 4, external_agents: [ext1], duration: 35m}
+timeline:
+  - {at: 0, event: external_agent_down, agent: ext1, for: 20m}
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [6m, 8m], to: [20m, 22m30s]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: external_agent_down, agent: ext1, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m45s, 6m45s], to: [20m15s, 21m15s]}
+  # The floor: a restart under a minute pages nothing, a lasting death pages about a minute after
+  # the eviction.
+  "for-floor":
+    values: {prometheusRule.externalAgentDown.for: 1m}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 55s}
+      - {at: 10m, event: external_agent_down, agent: ext1, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [11m30s, 12m30s], to: [20m, 21m]}
+  "60s-for-floor":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.externalAgentDown.for: 1m}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 55s}
+      - {at: 10m, event: external_agent_down, agent: ext1, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [11m30s, 14m], to: [20m, 22m30s]}
+  # A controller failover and a 5-minute controller scrape gap while it fires: the last word holds
+  # through the gap, the new leader keeps it lost, one page.
+  "controller-gap":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 20m}
+      - {at: 8m, event: controller_crash, replica: leader, restart_after: 30s}
+      - {at: 11m, event: scrape_gap, targets: controller, for: 5m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m]}
+  "60s-controller-gap":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 20m}
+      - {at: 8m, event: controller_crash, replica: leader, restart_after: 30s}
+      - {at: 11m, event: scrape_gap, targets: controller, for: 5m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [6m, 8m], to: [20m, 22m30s]}
+  # A controller outage longer than gapBridge while it fires: no leader in sight means no new word,
+  # so the agent stays lost through it, one page and no false resolve.
+  "controller-down":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 10m, event: controller_down, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 6m30s], to: [30m, 31m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [20m, 21m]}
+  "60s-controller-down":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 10m, event: controller_down, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [6m, 8m], to: [30m, 32m30s]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 17m30s], to: [20m, 22m]}

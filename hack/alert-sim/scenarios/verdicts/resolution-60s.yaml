@@ -1,0 +1,25 @@
+# The 60s profile: scrape 60s, VictoriaMetrics dedup 60s, so a 4m fast window and an 8m slow one.
+name: verdict-resolution-60s
+description: >-
+  At 60s resolution the windows grow (spec 3.4: fast max(1m, 4 x 60s) = 4m, slow 8m, episode
+  2m). A 10m pair cut reads down from half a fast window in, about 2-4m, and slow from 4-8m; a
+  40s blip is under half of every window, so nothing records it (NOTES says breaks shorter than
+  about 2m are invisible at this resolution). Both engines read ratios alike: Prometheus
+  extrapolates both counters of a ratio the same way and MetricsQL extrapolates neither.
+source: alerting design 3.0, sections 3.4 and 4 (resolution profiles)
+model: "3.0"
+cluster: {nodes: 7, scrape: 60s, dedup: 60s, warmup: 20m, duration: 20m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n5, for: 10m}
+  - {at: 0, event: pair_block, a: n4, b: n7, for: 40s}
+  - {at: 0, event: loss, src: n6, dst: n1, pct: 20, protocols: [udp], for: 18m}
+expect:
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n3, destination_node: n5}, from: 6m, to: 14m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n5], destination_node: [n3, n5]}, value: 1, from: [1m30s, 4m30s], to: [11m, 13m]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n3, n5], destination_node: [n3, n5]}, value: 1, from: [3m30s, 8m30s], to: [13m, 17m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n4, n7], destination_node: [n4, n7]}, value: 0}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n4, n7], destination_node: [n4, n7]}, value: 0}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n6, destination_node: n1}, value: [0.06, 0.34], from: [4m, 5m], to: [18m, 18m30s], else: any}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: n6, destination_node: n1}, value: [0.14, 0.26], from: [15m, 16m], to: [18m, 18m30s], else: any}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

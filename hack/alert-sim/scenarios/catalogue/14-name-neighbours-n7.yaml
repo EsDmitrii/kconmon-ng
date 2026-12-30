@@ -1,0 +1,26 @@
+# Three nodes adjacent by name cut off together at N=7.
+name: 14-name-neighbours-n7
+description: >-
+  Spec 4.1 #14, the N=7 variant: three of seven nodes is 43% of the cluster, past the
+  ClusterNetworkDown floor max(3, 30%·N), so the event is one ClusterNetworkDown series and neither
+  NodesUnreachable nor a node alert pages. The neighbours by name stay quiet.
+source: alerting design 3.0, section 4.1, entry 14
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n3, n4, n5], for: 31m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [31m, 33m], annotations: {nodes: "n3, n4, n5"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [31m, 35m]}
+  # The controller's lost state 15 s sooner (config.controllerAgentTtl moves it the same way): its
+  # NodesUnreachable count leads the pair picture by a resolution more.
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [31m, 35m]}

@@ -1,0 +1,17 @@
+name: records-missing-render
+description: >-
+  Card agent-self D8 (F6), the render variants under a kconmon-verdicts group that never writes: with
+  agent.metrics.detail=zone-only there are no pair verdicts and the deadman does not render (nothing
+  fires). The card's third variant (every node alert off, one witness) is a render check: the run's
+  render cache names a file after every value it sets, and thirteen values overflow the file name.
+source: card agent-self, line D8; triage F6
+model: "3.0"
+cluster: {nodes: 7, detail: zone-only}
+values: {serviceMonitor.enabled: true}
+timeline:
+  - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+expect_silent: true
+profiles:
+  "rule-off":
+    cluster: {detail: full}
+    values: {prometheusRule.kconmonRecordsMissing.enabled: false}

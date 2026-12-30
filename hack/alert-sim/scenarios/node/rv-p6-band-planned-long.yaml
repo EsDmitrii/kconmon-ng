@@ -1,0 +1,70 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 30m30s..32m
+# [node=n5]; PairNetworkDown unexpected [source_node=n5,destination_node=n1] 30m..31m; PairNetworkDown
+# unexpected [source_node=n5,destination_node=n2] 21m..31m; PairNetworkDown unexpected
+# [source_node=n5,destination_node=n3] 21m..31m; PairNetworkDown unexpected
+# [source_node=n1,destination_node=n5] 30m..31m; PairNetworkDown unexpected
+# [source_node=n2,destination_node=n5] 21m..31m; PairNetworkDown unexpected
+# [source_node=n3,destination_node=n5] 21m..31m; base vmalert: NodeNetworkDown ends at 13m, want
+# 30m30s..32m [node=n5]; PairNetworkDown unexpected [source_node=n5,destination_node=n1] 30m30s..
+name: rv-p6-band-planned-long
+description: 'Spec 2.2: a reboot with graceful Deregister is planned and has no time cap. NodeNetworkDown holds n5''s half
+  cut through its band while n1, one of the cut peers, is cordoned and rebooted for 10m; no PairNetworkDown.'
+source: 'harvested from persist/probes/p6-review/c2/tree/hack/alert-sim/scenarios/zp6c2/band-planned-long.yaml (was: P6 review
+  circle 2)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 30m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+- {at: 12m, event: cordon, node: n1, for: 16m}
+- {at: 13m, event: reboot, node: n1, for: 10m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 6m30s]
+  to: [30m30s, 32m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [31m, 34m]
+  7m:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 12m, event: cordon, node: n1, for: 16m}
+    - {at: 13m, event: reboot, node: n1, for: 7m}
+  8m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 12m, event: cordon, node: n1, for: 16m}
+    - {at: 13m, event: reboot, node: n1, for: 8m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [31m, 34m]

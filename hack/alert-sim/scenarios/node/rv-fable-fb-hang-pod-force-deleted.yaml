@@ -1,0 +1,46 @@
+name: rv-fable-fb-hang-pod-force-deleted
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 40m
+- at: 10m
+  event: agent_pending
+  node: n5
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-hang-pod-force-deleted.yaml
+expect:
+- alert: NodeLost
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 2m
+  - 4m
+  to:
+  - 40m
+  - 42m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeLost
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 2m
+      - 4m
+      to:
+      - 40m
+      - 42m

@@ -1,0 +1,164 @@
+# The external gateway is down for 20 minutes: all three external agents lose the controller at once.
+name: external-gateway-down
+description: >-
+  Spec 2.1: one cause behind half the external agents is one trouble. The controller evicts all three
+  and holds them lost, which is one KconmonExternalAgentDown for the cluster with the three agents
+  listed, not three pages. One of three is its own series. A controller outage while it fires neither
+  resolves it nor splits it into one series per agent.
+source: alerting design 3.0, sections 2.1 and 3.5 (KconmonExternalAgentDown); triage row 57
+model: "3.0"
+cluster: {nodes: 4, external_agents: [ext1, ext2, ext3], duration: 35m}
+timeline:
+  - {at: 0, event: external_agent_down, agent: ext1, for: 20m}
+  - {at: 0, event: external_agent_down, agent: ext2, for: 20m}
+  - {at: 0, event: external_agent_down, agent: ext3, for: 20m}
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m], annotations: {summary: "3 external agents lost, no heartbeat: ext1, ext2, ext3", nodes: "ext1, ext2, ext3"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [6m, 8m], to: [20m, 22m30s], annotations: {summary: "3 external agents lost, no heartbeat: ext1, ext2, ext3", nodes: "ext1, ext2, ext3"}}
+  "shifted":
+    timeline:
+      - {at: 15s, event: external_agent_down, agent: ext1, for: 20m}
+      - {at: 15s, event: external_agent_down, agent: ext2, for: 20m}
+      - {at: 15s, event: external_agent_down, agent: ext3, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m45s, 6m45s], to: [20m15s, 21m15s]}
+  # One of three is under half: its own series.
+  "one":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m], annotations: {summary: "ext1: external agent lost, no heartbeat"}}
+  "60s-one":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [6m, 8m], to: [20m, 22m30s]}
+  # The controller is down 10m..20m while the cluster series fires: its last word holds the agents
+  # and their count, so the series neither resolves nor turns into one per agent.
+  "controller-down":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext3, for: 30m}
+      - {at: 10m, event: controller_down, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [30m, 31m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [20m, 21m]}
+  "60s-controller-down":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext3, for: 30m}
+      - {at: 10m, event: controller_down, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [6m, 8m], to: [30m, 32m30s]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 17m30s], to: [20m, 22m]}
+  # The gateway comes back for one agent at 14m, one at 16m and the last at 20m: one series until the
+  # last agent registers again.
+  "staggered":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 14m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 16m}
+      - {at: 0, event: external_agent_down, agent: ext3, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m]}
+  "60s-staggered":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 14m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 16m}
+      - {at: 0, event: external_agent_down, agent: ext3, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [6m, 8m], to: [20m, 22m30s]}
+  # Two of five is under half: two series, also through a controller outage, which takes the
+  # controller's word on the other three away and must not shrink the count to the two lost.
+  "two-of-five":
+    cluster: {external_agents: [ext1, ext2, ext3, ext4, ext5]}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 10m, event: controller_down, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [5m30s, 6m30s], to: [30m, 31m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 16m30s], to: [20m, 21m]}
+  "60s-two-of-five":
+    cluster: {scrape: 60s, dedup: 60s, external_agents: [ext1, ext2, ext3, ext4, ext5]}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 10m, event: controller_down, for: 10m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [6m, 8m], to: [30m, 32m30s]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [15m30s, 17m30s], to: [20m, 22m]}
+  # Two of five lost 30m while a third drops 3m of every 5m, so the count hovers at the bar (2.5): the
+  # third is never lost for, the two page on their own at for, and the third does not restart them.
+  "hover":
+    cluster: {external_agents: [ext1, ext2, ext3, ext4, ext5]}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 1m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 6m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 11m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 16m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 21m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 26m, event: external_agent_down, agent: ext3, for: 3m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [5m30s, 6m30s], to: [30m, 31m]}
+  "60s-hover":
+    cluster: {scrape: 60s, dedup: 60s, external_agents: [ext1, ext2, ext3, ext4, ext5]}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 1m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 6m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 11m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 16m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 21m, event: external_agent_down, agent: ext3, for: 3m}
+      - {at: 26m, event: external_agent_down, agent: ext3, for: 3m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [6m, 8m], to: [30m, 32m30s]}
+  # The third of five is lost at 4m: ext1 and ext2 page at for, and the cluster series takes over once
+  # the third has been lost for too.
+  "spread":
+    cluster: {external_agents: [ext1, ext2, ext3, ext4, ext5]}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 4m, event: external_agent_down, agent: ext3, for: 26m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [5m30s, 6m30s], to: [8m30s, 9m30s]}
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [10m, 11m], to: [30m, 31m]}
+  "60s-spread":
+    cluster: {scrape: 60s, dedup: 60s, external_agents: [ext1, ext2, ext3, ext4, ext5]}
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 30m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 30m}
+      - {at: 4m, event: external_agent_down, agent: ext3, for: 26m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [6m, 7m30s], to: [8m30s, 10m]}
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [10m, 11m30s], to: [29m30s, 32m]}
+  # ext3 stays lost 9 minutes past the share: the cluster series holds until it registers again, as
+  # long as its own series would have waited.
+  "straggle":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 10m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 11m}
+      - {at: 0, event: external_agent_down, agent: ext3, for: 20m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m]}
+  # Two of three return after the cluster series has held a few minutes: one minute of the share arms
+  # the hold, so ext3, lost until 18m, stays in the cluster series.
+  "short-share":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 8m}
+      - {at: 0, event: external_agent_down, agent: ext2, for: 9m}
+      - {at: 0, event: external_agent_down, agent: ext3, for: 18m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [18m, 19m]}

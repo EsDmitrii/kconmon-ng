@@ -1,0 +1,12 @@
+# Planned maintenance 25m without cordon.
+name: timing-maintenance-25m-nocordon
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: N-1 PairWentSilent from 15m. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: reboot, node: n5, for: 25m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 10m, to: 25m}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 15m, to: 25m30s}

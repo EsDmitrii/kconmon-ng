@@ -1,0 +1,65 @@
+family: degraded
+card: cards/degraded.md
+cells:
+  - stand/overload-inbound.yaml
+  - degraded/inbound-loss-agent-bursts-60s.yaml
+  - stand/hang-beside-a-stall.yaml
+  - degraded/early-loss-scrape-gap.yaml
+  - degraded/startup-inbound-guard.yaml
+  - stand/bursty-loss.yaml@first-hour
+  - stand/pair.yaml
+  - stand/overload-starved.yaml
+  - node/hang-beside-a-stall.yaml
+  - catalogue/21-pair-blocked-10m.yaml@
+  - catalogue/21-pair-blocked-10m.yaml@60s
+  - degraded/starved-inbound-loss.yaml
+  - degraded/inbound-loss-agent-fine.yaml
+  - degraded/cluster-moderate-loss.yaml@lone-over-wide-60s
+  - degraded/c2-n5-two-chronic.yaml@
+  - node/degraded-busy-node.yaml
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  - degraded/down-then-stray.yaml
+  - degraded/cluster-chronic-tail.yaml@hole-5m
+  - group/cluster-degraded-over-baseline.yaml@
+  - node/degraded-hover.yaml@h2
+  - node/degraded-hover.yaml@h2-60s
+base:
+  - spec: stand/overload-inbound.yaml
+    subject: n3
+  - spec: stand/hang-beside-a-stall.yaml
+    subject: n2
+operators: [O3, O9]
+readers: [pair, target]
+mutants:
+  - id: wait-for-starved-count
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'min_over_time(kconmon:agent_starving:bool['
+    new: 'min_over_time(kconmon:agent_starved:bool['
+    cell: stand/overload-inbound.yaml@loss-first
+  - id: ignore-stall
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'min by (node) (min_over_time(%s[%s])) == 0'
+    new: 'min by (node) (min_over_time(%s[%s])) < 0'
+    cell: degraded/early-loss-scrape-gap.yaml@inbound-60s
+  - id: learn-first-burst
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |2-
+          ), "adjustment", "1", "source_zone", ".*"
+        )
+      ) >= 2
+    new: |2-
+          ), "adjustment", "1", "source_zone", ".*"
+        )
+      ) >= 1
+    cell: stand/bursty-loss.yaml@first-hour
+  - id: wait-full-bridge
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '$early := add 300000 $t.evaluationIntervalMs'
+    new: '$early := int64 $t.gapBridgeMs'
+    cell: stand/overload-inbound.yaml@60s-loss-first
+  - id: trust-short-window
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '(printf $starving $t.gapBridge)'
+    new: '(printf $starving "5m30s")'
+    cell: degraded/inbound-loss-agent-bursts-60s.yaml

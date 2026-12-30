@@ -7,7 +7,10 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -413,4 +416,85 @@ func TestQueryResolverRetriesATruncatedAnswerOverTCP(t *testing.T) {
 	if dnsErr, ok := errors.AsType[*net.DNSError](err); !ok || !dnsErr.IsNotFound {
 		t.Errorf("an NXDOMAIN name gave %v, want a not-found DNS error", err)
 	}
+}
+
+/*
+Queries one system-path lookup sends through the Go resolver (the static binary's) under this machine's
+/etc/resolv.conf. The default host is rooted: an A and an AAAA whatever ndots and the search list say.
+A configured name goes out as written and keeps its search expansion; under the kubelet's ndots:5 and
+three suffixes that is eight queries, six of them NXDOMAIN (a container started with three
+--dns-search and --dns-option ndots:5 has that resolv.conf).
+*/
+func TestDNSSystemPathQueriesPerLookup(t *testing.T) {
+	const name = "kubernetes.default.svc.cluster.local"
+	for _, tc := range []struct {
+		desc string
+		host string
+		want int
+	}{
+		{"default host", DefaultDNSHost(DefaultClusterDomain), 2},
+		{"configured name without a trailing dot", name, searchQueries(t, name)},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			addr, questions := startRecordingDNS(t, name)
+			c := NewDNSChecker([]string{tc.host}, nil, 2*time.Second)
+			c.system = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, "udp", addr)
+			}}
+
+			res := c.Check(context.Background(), Target{})
+			if !res.Success {
+				t.Fatalf("lookup failed: %s", res.Error)
+			}
+			if d, ok := res.Details.([]model.DNSDetails); !ok || len(d) != 1 || d[0].Host != tc.host {
+				t.Errorf("details = %+v, want the host %q as written", res.Details, tc.host)
+			}
+			q := questions()
+			if tc.want > 0 && len(q) != tc.want {
+				t.Errorf("%d queries %q, want %d", len(q), q, tc.want)
+			}
+			for _, n := range q {
+				if n != name+"." && !strings.HasPrefix(n, name+".") {
+					t.Errorf("asked %q, which is neither %q nor a search expansion of it", n, name+".")
+				}
+			}
+			t.Logf("%s: %d queries %q", tc.host, len(q), q)
+		})
+	}
+}
+
+// searchQueries is what the Go resolver sends for name when only the bare name resolves: an A and an
+// AAAA for each search suffix it tries first (fewer dots than ndots), then for the name. 0 when
+// /etc/resolv.conf has no search line, as Go then searches the hostname's domain.
+func searchQueries(t *testing.T, name string) int {
+	t.Helper()
+	data, err := os.ReadFile("/etc/resolv.conf")
+	if err != nil {
+		return 0
+	}
+	ndots, search := 1, []string(nil)
+	for line := range strings.Lines(string(data)) {
+		f := strings.Fields(line)
+		switch {
+		case len(f) == 0:
+		case f[0] == "search" || f[0] == "domain":
+			search = f[1:]
+		case f[0] == "options":
+			for _, o := range f[1:] {
+				if v, ok := strings.CutPrefix(o, "ndots:"); ok {
+					if n, err := strconv.Atoi(v); err == nil {
+						ndots = min(n, 15)
+					}
+				}
+			}
+		}
+	}
+	if strings.Count(name, ".") >= ndots {
+		return 2
+	}
+	if search == nil {
+		return 0
+	}
+	return 2 * (len(search) + 1)
 }

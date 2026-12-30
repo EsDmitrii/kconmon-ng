@@ -1,0 +1,31 @@
+# Reviewer probe (t44a1-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-t44a1-crashloop-run120s
+description: probe - a crashloop with longer runs, default for.
+source: 'harvested from persist/probes/t44a1-review/sc/crashloop-run120s.yaml (was: review T4.4a1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+timeline:
+- at: 0
+  event: agent_crashloop
+  node: n3
+  for: 30m
+  run: 120s
+expect:
+- alert: KconmonAgentsMissing
+  labels:
+    namespace: default
+    node: n3
+    scope: agent
+    severity: warning
+  from:
+  - 10m30s
+  - 11m30s
+  to:
+  - 41m30s
+  - 42m30s
+row: R-t44a1

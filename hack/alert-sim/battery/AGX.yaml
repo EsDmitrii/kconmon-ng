@@ -1,0 +1,30 @@
+family: agent
+card: cards/agent-self.md
+cells:
+  - agent/fleet-relapse.yaml@60s
+  - agent/rv-p22-external-hover.yaml@
+  - agent/rv-p22-external-hover.yaml@60s
+  - agent/rv-p22-external-spread.yaml@
+  - agent/rv-p22-external-spread.yaml@60s
+  - agent/rv-p22-starved-hover-60s.yaml
+  - agent/rv-p22-starved-spread.yaml@
+  - agent/rv-p22-starved-spread.yaml@60s
+  - agent/rv-t411-probe-crashloop-60s-run240s.yaml
+# Check the handover under different evaluation and scrape phases.
+base:
+  - spec: agent/rv-p22-starved-spread.yaml
+    subject: n3
+    anchors: {firing: 13m}
+operators: [O9]
+readers: []
+mutants:
+  - id: external-misses-majority
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'agent.fleet" (list $ "kconmon:external_agent_down:bool" .clusterShare'
+    new: 'agent.fleet" (list $ "kconmon:external_agent_down:bool" 1.0'
+    cell: agent/rv-p22-external-spread.yaml@60s
+  - id: starvation-misses-majority
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: 'agent.fleet" (list $ "kconmon:agent_starved:bool" .clusterShare'
+    new: 'agent.fleet" (list $ "kconmon:agent_starved:bool" 1.0'
+    cell: agent/rv-p22-starved-spread.yaml@60s

@@ -234,7 +234,8 @@ func formatMTR(w io.Writer, res *model.CheckResult) error {
 		return err
 	}
 	silent := 0
-	for _, hop := range details.Hops {
+	for i := range details.Hops {
+		hop := &details.Hops[i]
 		// A hop that never answered the TTL-expired probe measured nothing:
 		// showing the probe timeout as RTT would read as a (terrible) latency.
 		if hop.IP == "" || hop.IP == "*" {
@@ -320,8 +321,16 @@ func detailLines(res *model.CheckResult) []string {
 	case model.CheckTCP:
 		var d model.TCPDetails
 		if json.Unmarshal(raw, &d) == nil {
-			return []string{fmt.Sprintf("%s rtt=%s connect=%s",
-				attempt(), humanizeDuration(d.TotalTime), humanizeDuration(d.ConnectTime))}
+			// A failed connect measured nothing; zeros here would read as an instant round trip.
+			if d.Reason != "" && d.ConnectTime == 0 && d.TotalTime == 0 {
+				return []string{attempt() + " reason=" + d.Reason}
+			}
+			line := fmt.Sprintf("%s rtt=%s connect=%s",
+				attempt(), humanizeDuration(d.TotalTime), humanizeDuration(d.ConnectTime))
+			if d.Reason != "" {
+				line += " reason=" + d.Reason
+			}
+			return []string{line}
 		}
 	case model.CheckDNS:
 		// One detail per host and resolver since the checker probes them all; a single object is an
@@ -380,7 +389,7 @@ func detailLines(res *model.CheckResult) []string {
 		if d, ok := decodeMTRDetails(res.Details); ok && d != nil {
 			return []string{fmt.Sprintf("target=%s hops=%d", orDash(d.Target), len(d.Hops))}
 		}
-	case model.CheckExternal:
+	case model.CheckExternal, model.CheckUplink:
 		// Named here only to keep the switch exhaustive over model.CheckType.
 		return nil
 	default:

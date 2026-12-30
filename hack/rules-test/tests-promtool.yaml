@@ -1,0 +1,283 @@
+---
+# Cases of tests.yaml whose expected annotations print $value: vmalert-tool evaluates rate and
+# increase without extrapolation, so those numbers differ between the engines (ZonePathMTUBlackHole
+# below reads 31.03% in promtool and 33.33% in vmalert-tool). render-and-test.sh runs this file in
+# promtool only; a case without $value in its expectations belongs in tests.yaml.
+rule_files:
+  - RULES_FILE
+
+evaluation_interval: 30s
+
+tests:
+  # ── MTU black hole n1 -> n2: full-size probes fail, 1400 bytes cross, TCP is fine ──
+  - interval: 30s
+    input_series:
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pair_order{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1x90'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: '0+1x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1400x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0+10x40'
+      # The zone family fails as well; with per-pair series present the pair rule names the nodes
+      # and the zone rule stays quiet.
+      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ZonePathMTUBlackHole
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PathMTUBlackHole
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: pair
+              source_node: n1
+              destination_node: n2
+              source_zone: a
+              destination_zone: b
+              namespace: default
+            exp_annotations:
+              description: >-
+                Full-size packets on this path vanish without ICMP frag-needed. Compare interface MTUs
+                with the CNI overhead.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+              summary: 'n1 → n2: path MTU black hole, 100% of probes'
+      - eval_time: 15m
+        alertname: TCPChecksFailing
+        exp_alerts: []
+
+  # ── zone-only scrape: no per-pair series, full-size probes a -> b fail, TCP and UDP stay green ──
+  - interval: 30s
+    input_series:
+      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: '0+2x40'
+      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0x40'
+      - series: kconmon_ng_zone_pmtu_results_total{source_zone="b",destination_zone="a",result="success",pod="p2"}
+        values: '0+2x40'
+      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0+10x40'
+      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0+10x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ZonePathMTUBlackHole
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: zones
+              source_zone: a
+              destination_zone: b
+              namespace: default
+            exp_annotations:
+              description: >-
+                Full-size packets between the zones vanish without ICMP frag-needed. Check the
+                inter-zone links' MTU.
+              investigateUrl: /investigate?kind=zone-pair&scope=a->b
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonepathmtublackhole
+              summary: 'a ↔ b: path MTU black hole, 100%'
+      - eval_time: 15m
+        alertname: PathMTUBlackHole
+        exp_alerts: []
+
+  # ── reduced n1 -> n2 (1400, every probe succeeds) next to a black hole n1 -> n3: one alert, n3 ──
+  - interval: 30s
+    input_series:
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pair_order{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1x90'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pair_order{source_node="n1",destination_node="n3",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1x90'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: '0x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0+1x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1400x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n3",source_zone="a",destination_zone="c",result="fail",pod="p1"}
+        values: '0+1x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n3",source_zone="a",destination_zone="c",result="success",pod="p1"}
+        values: '0x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n3",source_zone="a",destination_zone="c",pod="p1"}
+        values: '1400x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: PathMTUBlackHole
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: pair
+              source_node: n1
+              destination_node: n3
+              source_zone: a
+              destination_zone: c
+              namespace: default
+            exp_annotations:
+              description: >-
+                Full-size packets on this path vanish without ICMP frag-needed. Compare interface MTUs
+                with the CNI overhead.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+              summary: 'n1 → n3: path MTU black hole, 100% of probes'
+
+  # ── ECMP split, 3 paths: one probe in three hashes onto the black-holed next hop (1 probe/min) ──
+  # ── the fail ratio sits at 1/3 and the gauge flips back to 1500 whenever the last probe crossed ──
+  - interval: 1m
+    input_series:
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pair_order{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1x90'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: >-
+          0x2 1x2 2x2 3x2 4x2 5x2 6x2 7x2 8x2 9x2 10x2 11x2 12x2 13x2 14x2 15x2 16x2 17x2 18x2 19x2 20
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: >-
+          0 1 2x1 3 4x1 5 6x1 7 8x1 9 10x1 11 12x1 13 14x1 15 16x1 17 18x1 19 20x1 21 22x1 23 24x1 25 26x1
+          27 28x1 29 30x1 31 32x1 33 34x1 35 36x1 37 38x1 39 40x1
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: >-
+          1500x2 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400
+          1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400
+          1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400
+    alert_rule_test:
+      # The last probe (minute 32) crossed at full size, as the gauge says: the alert reads only the
+      # result counters, so it holds and names the failed share over 30m.
+      - eval_time: 32m
+        alertname: PathMTUBlackHole
+        exp_alerts:
+          - exp_labels: &ecmp_labels
+              severity: warning
+              scope: pair
+              source_node: n1
+              destination_node: n2
+              source_zone: a
+              destination_zone: b
+              namespace: default
+            exp_annotations:
+              description: >-
+                Full-size packets on this path vanish without ICMP frag-needed. Compare interface MTUs
+                with the CNI overhead.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+              summary: 'n1 → n2: path MTU black hole, 34.1% of probes'
+      - eval_time: 58m
+        alertname: PathMTUBlackHole
+        exp_alerts:
+          - exp_labels: *ecmp_labels
+            exp_annotations:
+              description: >-
+                Full-size packets on this path vanish without ICMP frag-needed. Compare interface MTUs
+                with the CNI overhead.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+              summary: 'n1 → n2: path MTU black hole, 34.48% of probes'
+
+  # ── ECMP split, 2 paths: every other probe is lost, the ratio hovers at exactly 0.5 ──
+  - interval: 1m
+    input_series:
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pair_order{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1x90'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: >-
+          0x1 1x1 2x1 3x1 4x1 5x1 6x1 7x1 8x1 9x1 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 18x1 19x1 20x1
+          21x1 22x1 23x1 24x1 25x1 26x1 27x1 28x1 29x1 30
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: '0 1x1 2x1 3x1 4x1 5x1 6x1 7x1 8x1 9x1 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 18x1 19x1 20x1 21x1
+          22x1 23x1 24x1 25x1 26x1 27x1 28x1 29x1 30x1'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
+        values: '1500x1 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500
+          1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400
+          1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500
+          1400 1500 1400'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PathMTUBlackHole
+        exp_alerts:
+          - exp_labels: *ecmp_labels
+            exp_annotations:
+              description: >-
+                Full-size packets on this path vanish without ICMP frag-needed. Compare interface MTUs
+                with the CNI overhead.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+              summary: 'n1 → n2: path MTU black hole, 55.56% of probes'
+      - eval_time: 45m
+        alertname: PathMTUBlackHole
+        exp_alerts:
+          - exp_labels: *ecmp_labels
+            exp_annotations:
+              description: >-
+                Full-size packets on this path vanish without ICMP frag-needed. Compare interface MTUs
+                with the CNI overhead.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+              summary: 'n1 → n2: path MTU black hole, 55.56% of probes'
+
+  # ── zone-only scrape, ECMP split between the zones: one probe in three loses the full size ──
+  - interval: 1m
+    input_series:
+      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
+        values: >-
+          0x2 1x2 2x2 3x2 4x2 5x2 6x2 7x2 8x2 9x2 10x2 11x2 12x2 13x2 14x2 15x2 16x2 17x2 18x2 19x2 20
+      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
+        values: >-
+          0 1 2x1 3 4x1 5 6x1 7 8x1 9 10x1 11 12x1 13 14x1 15 16x1 17 18x1 19 20x1 21 22x1 23 24x1 25 26x1
+          27 28x1 29 30x1 31 32x1 33 34x1 35 36x1 37 38x1 39 40x1
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: ZonePathMTUBlackHole
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: zones
+              source_zone: a
+              destination_zone: b
+              namespace: default
+            exp_annotations:
+              description: >-
+                Full-size packets between the zones vanish without ICMP frag-needed. Check the
+                inter-zone links' MTU.
+              investigateUrl: /investigate?kind=zone-pair&scope=a->b
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonepathmtublackhole
+              summary: 'a ↔ b: path MTU black hole, 31.03%'
+
+  # ── n1 -> n2 loses 80% of UDP and fails 10% of TCP ──
+  - interval: 30s
+    input_series:
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_udp_packet_loss_ratio{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b"}
+        values: '0.8x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail"}
+        values: '0+1x40'
+      # yamllint disable-line rule:line-length
+      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success"}
+        values: '0+9x40'
+    alert_rule_test:
+      # 3.0 reads the packet counters and the pair verdicts (hack/alert-sim scenarios), not the 2.5.2
+      # loss gauge or a 10% TCP failure rate.
+      - eval_time: 15m
+        alertname: UDPLossHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: TCPChecksFailing
+        exp_alerts: []

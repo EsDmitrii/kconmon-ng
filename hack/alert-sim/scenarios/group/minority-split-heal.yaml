@@ -1,0 +1,182 @@
+# Task MINOR: a small zone split off for five minutes, twice. At 60s ZonePartition fires as the second split heals,
+# when the small zone's agents are scraped again and NodesUnreachable's count has already let them go; their inbound
+# verdicts age out minutes after the zone records. Before MINOR the owner record never took them, and vmalert paged
+# NodeNetworkDown on both for an evaluation once the zone records had ended (catalogue/28-zone-partition-thrice-minority
+# @60s at 29m and 49m; FIX-FULL row Minority, its reduced file ff-minority-repeated-split).
+name: minority-split-heal
+description: >-
+  A six-node zone and a two-node zone split at 0 and at 20m for 5m each. The split is ZonePartition's (its own timing
+  is 28-two-zones'), and nothing else pages through the heal and the ageing of the small zone's verdicts. The first
+  split leaves the pair history that makes the second one last long enough for ZonePartition and for
+  NodeNetworkDown's for. Profiles: the same at 60s, a longer first split, a three-node zone, three splits 15m apart;
+  and real faults of n7 beside the splits, which page as on the base (integ 5348cb8): a hang inside the second split
+  is ZonePartition's (it takes the counted node and holds it to its return), a hang after the event pages NodeLost in
+  its own window, a reboot with a dead pod network inside the split pages NodeNetworkDown once the split has healed
+  (task GNM: the zone does not take a node that rebooted, so it pages its own for after the zone condition ends;
+  measured windows, the split hides the node until then).
+source: task MINOR (FIX-FULL report, rule defect 1 "Minority"; progress.md item 28-thrice-minority@60s); cards/levels.md
+  section 4, value 5 (coming back); spec 2.1
+model: "3.0"
+row: L1
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4, n5, n6], zone-b: [n7, n8]}, duration: 40m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+  - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+# At 60s the cold five-minute split reaches the zone record on both engines.
+# Only Prometheus pages that early. The warm repeat must page on both.
+expect:
+  - {alert: ZonePartition, labels: &zone {namespace: default, scope: zones, severity: critical}, from: [2m, 4m], to: [5m, 6m30s]}
+  - {alert: ZonePartition, labels: *zone, from: [22m, 24m], to: [25m, 26m30s]}
+expect_records:
+  - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 5m]}
+  - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+  - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 25m]}
+  - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [23m, 25m], to: [25m, 29m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [25m, 27m], to: [27m, 29m], engine: vmalert}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+  60s-first-long:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 10m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 7m], to: [10m, 14m]}
+      - {alert: ZonePartition, labels: *zone, from: [23m, 25m], to: [25m, 29m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [25m, 27m], to: [27m, 29m], engine: vmalert}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [14m, 15m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+  60s-three-node-zone:
+    cluster: {nodes: 9, zones: {zone-a: [n1, n2, n3, n4, n5, n6], zone-b: [n7, n8, n9]}, scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [23m, 25m], to: [25m, 29m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [25m, 27m], to: [27m, 29m], engine: vmalert}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+  60s-thrice-15m:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 15m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 30m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [18m, 20m], to: [20m, 24m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [20m, 22m], to: [22m, 24m], engine: vmalert}
+      - {alert: ZonePartition, labels: *zone, from: [33m, 35m], to: [35m, 39m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [35m, 37m], to: [37m, 39m], engine: vmalert}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [15m, 22m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [24m, 25m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [30m, 37m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [39m, 40m]}
+  hang-in-split:
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 22m, event: node_hang, node: n7, for: 15m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [2m, 4m], to: [5m, 6m30s]}
+      - {alert: ZonePartition, labels: *zone, from: [22m, 24m], to: [37m, 38m30s]}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 5m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 25m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [41m, 42m]}
+  60s-hang-in-split:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 22m, event: node_hang, node: n7, for: 15m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [23m, 27m], to: [37m, 41m]}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [41m, 42m]}
+  hang-later:
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 33m, event: node_hang, node: n7, for: 10m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [2m, 4m], to: [5m, 6m30s]}
+      - {alert: ZonePartition, labels: *zone, from: [22m, 24m], to: [25m, 26m30s]}
+      - {alert: NodeLost, labels: {node: n7, scope: node, severity: warning}, from: [36m, 37m], to: [43m, 44m30s]}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 5m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 25m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+  60s-hang-later:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 33m, event: node_hang, node: n7, for: 10m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [23m, 25m], to: [25m, 29m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [25m, 27m], to: [27m, 29m], engine: vmalert}
+      - {alert: NodeLost, labels: {node: n7, scope: node, severity: warning}, from: [36m30s, 38m30s], to: [43m, 47m]}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+  reboot-podnet:
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 22m, event: reboot, node: n7, for: 1m, deregister: false}
+      - {at: 22m, event: pod_net_down, node: n7, for: 15m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [2m, 4m], to: [5m, 6m30s]}
+      - {alert: ZonePartition, labels: *zone, from: [22m, 24m], to: [25m, 26m30s]}
+      - {alert: NodeNetworkDown, labels: {node: n7, scope: node, severity: critical}, from: [30m, 31m], to: [37m, 38m30s]}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 5m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 25m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}
+  60s-reboot-podnet:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+      - {at: 22m, event: reboot, node: n7, for: 1m, deregister: false}
+      - {at: 22m, event: pod_net_down, node: n7, for: 15m}
+    expect:
+      - {alert: ZonePartition, labels: *zone, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [23m, 25m], to: [25m, 29m], engine: prometheus}
+      - {alert: ZonePartition, labels: *zone, from: [25m, 27m], to: [27m, 29m], engine: vmalert}
+      - {alert: NodeNetworkDown, labels: {node: n7, scope: node, severity: critical}, from: [30m, 32m], to: [37m, 41m]}
+    expect_records:
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+      - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+      - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}

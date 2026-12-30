@@ -29,6 +29,12 @@ type AlertRule struct {
 	UpdatedAt    time.Time
 }
 
+type AlertWatcherState struct {
+	ID        int16
+	State     json.RawMessage
+	UpdatedAt time.Time
+}
+
 type Annotation struct {
 	ID        pgtype.UUID
 	StartAt   time.Time
@@ -91,20 +97,21 @@ type CheckResult struct {
 }
 
 type CheckRun struct {
-	ID            pgtype.UUID
-	CreatedAt     time.Time
-	StartedAt     pgtype.Timestamptz
-	FinishedAt    pgtype.Timestamptz
-	Status        string
-	CheckType     string
-	Plane         string
-	Spec          json.RawMessage
-	InitiatorKind string
-	InitiatorID   string
-	PairTotal     int32
-	PairOk        int32
-	PairFailed    int32
-	DeadlineAt    pgtype.Timestamptz
+	ID             pgtype.UUID
+	CreatedAt      time.Time
+	StartedAt      pgtype.Timestamptz
+	FinishedAt     pgtype.Timestamptz
+	Status         string
+	CheckType      string
+	Plane          string
+	Spec           json.RawMessage
+	InitiatorKind  string
+	InitiatorID    string
+	PairTotal      int32
+	PairOk         int32
+	PairFailed     int32
+	DeadlineAt     pgtype.Timestamptz
+	EpisodePending bool
 }
 
 type CheckSchedule struct {
@@ -242,4 +249,6 @@ type Webhook struct {
 	LastAttempt pgtype.Timestamptz
 	Failures    int32
 	CreatedAt   time.Time
+	Format      string
+	ChatID      string
 }

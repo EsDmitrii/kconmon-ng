@@ -1,0 +1,8 @@
+# 2.5 layout (no kconmon-verdicts group): changes() in an alert
+groups:
+  - name: kconmon-ng
+    rules:
+      - alert: KconmonAgentRestarts
+        expr: 'changes(process_start_time_seconds[15m]) > 2'
+        for: 5m
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonagentrestarts"}

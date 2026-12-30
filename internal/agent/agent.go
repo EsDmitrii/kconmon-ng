@@ -5,9 +5,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -51,6 +54,8 @@ type Agent struct {
 	// WatchExternalChecks. It is nil unless checkers.external.enabled, which is
 	// also the switch that decides whether the agent subscribes at all.
 	externalChecker *checker.ExternalChecker
+	// traces is the episode trace trigger and its ring (uplink card 4.3, 4.4).
+	traces *episodeTracer
 
 	// peerMu guards the peer list, a.info.Zone and departed: the peer watch and the heartbeat loop
 	// both re-register, and their steps must not interleave.
@@ -76,6 +81,16 @@ type Agent struct {
 	externalWatch func(on bool)
 	// readvertise asks Run to register again, carrying capabilities a reload changed.
 	readvertise chan struct{}
+
+	starvationEvery time.Duration // test seam; zero means starvationInterval
+
+	// deregisterBudget is how long the shutdown keeps asking for the Deregister ACK; see
+	// gracefulDeregister.
+	deregisterBudget    time.Duration
+	deregisterCallLimit time.Duration // test seam; zero means deregisterCallTimeout
+	// reregMu keeps re-registration to one retry loop at a time, and the shutdown takes it so that
+	// a Register in flight returns before the Deregister goes out. Taken before rejoinMu.
+	reregMu sync.Mutex
 }
 
 func New(cfg *config.Config) (*Agent, error) {
@@ -93,6 +108,10 @@ func New(cfg *config.Config) (*Agent, error) {
 	}
 	info.Capabilities = agentCapabilities(cfg)
 	advertiseListenerPorts(&info, cfg)
+	grace, err := terminationGracePeriod()
+	if err != nil {
+		return nil, err
+	}
 
 	// The external-destination gate is built here, not lazily at first probe.
 	probes, err := buildProbes(cfg, nil, nil)
@@ -124,19 +143,25 @@ func New(cfg *config.Config) (*Agent, error) {
 
 		externalChecker: probes.externalChecker,
 		readvertise:     make(chan struct{}, 1),
+
+		deregisterBudget: deregisterBudget(grace),
 	}
 
 	// The filter reads the external checker in force, which a reload may rebuild or remove.
 	sched := NewScheduler(source, assignedExternalOnly(a.currentExternalChecker, NewResultHandler(m, source)))
-	for _, e := range probes.schedule {
-		sched.AddChecker(e.Checker, e.Config)
-	}
-	sched.SetMTRChecker(probes.mtr)
+	sched.SetCheckers(probes.schedule)
+	a.traces = newEpisodeTraces(cfg, &info, m)
+	sched.SetEpisodeTracer(a.traces)
+	sched.SetUplinkChecker(uplinkOf(probes.checkers))
+	sched.wireUplinkTraces(a.traces)
 
 	// Self-observation (M9-2): the scheduler records its own cadence, the age
 	// gauge reads the peer-list stamp at scrape time, and the series that alert
 	// expressions consume exist from the first scrape rather than first event.
 	sched.SetSelfMetrics(m)
+	breaks := newBreakTracker(m, info.NodeName, cfg.Agent.Flap.MinBreakRounds)
+	breaks.onBroken = a.traces.observeBreak
+	sched.SetBreakTracker(breaks)
 	m.EnablePeerListAge(sched.PeerListUpdatedAt)
 	preinitSelfMetrics(m, probes.checkers, probes.externalChecker != nil)
 	a.scheduler = sched
@@ -163,14 +188,19 @@ func preinitSelfMetrics(m *metrics.PrometheusMetrics, enabled map[model.CheckTyp
 	m.AgentMTRReactiveInflight.WithLabelValues()
 	m.AgentMTRReactiveCoalesced.WithLabelValues("cooldown").Add(0)
 	m.AgentMTRReactiveCoalesced.WithLabelValues("saturated").Add(0)
+	m.AgentMTRReactiveCoalesced.WithLabelValues("hourly").Add(0)
 }
+
+// pmtuSupported is a seam: tests stand in for an OS without the pmtu probe's socket code.
+var pmtuSupported = checker.PMTUSupported
 
 // agentCapabilities returns the opt-in feature flags this agent advertises at registration; it
 // mirrors the controller's capabilitiesFor: feature detection, never version sniffing.
 //
 // The plane:* entries name the probe planes this agent runs, one per enabled checker; plane:mtr is
-// unconditional because New always builds the MTR checker. Fail-open rule, stated once: an agent
-// advertising no plane:* at all (every agent older than 2.4.0) means "unknown, assume all planes".
+// unconditional because New always builds the MTR checker, and plane:pmtu also needs an OS the probe
+// supports. Fail-open rule, stated once: an agent advertising no plane:* at all (every agent older
+// than 2.4.0) means "unknown, assume all planes".
 // Consumers must never read absence as "unsupported", or a rolling upgrade would turn every grey
 // cell into a calming "not probed" frame.
 func agentCapabilities(cfg *config.Config) []string {
@@ -185,10 +215,11 @@ func agentCapabilities(cfg *config.Config) []string {
 		{string(model.CheckTCP), cfg.Checkers.TCP.Enabled},
 		{string(model.CheckUDP), cfg.Checkers.UDP.Enabled},
 		{string(model.CheckICMP), cfg.Checkers.ICMP.Enabled},
-		{string(model.CheckPMTU), cfg.Checkers.PMTU.Enabled},
+		{string(model.CheckPMTU), cfg.Checkers.PMTU.Enabled && pmtuSupported()},
 		{string(model.CheckDNS), cfg.Checkers.DNS.Enabled},
 		{string(model.CheckHTTP), cfg.Checkers.HTTP.Enabled},
 		{string(model.CheckMTR), true},
+		{string(model.CheckUplink), cfg.Checkers.Uplink.Enabled},
 	}
 	for _, p := range planes {
 		if p.enabled {
@@ -213,6 +244,19 @@ func (a *Agent) ownPorts() checker.PeerPorts {
 }
 
 func (a *Agent) Run(ctx context.Context) error {
+	// Cancelled on every exit, so a failure that ends Run stops what a SIGTERM would.
+	ctx, endRun := context.WithCancel(ctx)
+	defer endRun()
+	if a.traces != nil {
+		a.traces.root = ctx
+		// Serialize cancellation with admission before waiting for the last worker.
+		defer func() {
+			a.traces.mu.Lock()
+			endRun()
+			a.traces.mu.Unlock()
+			a.traces.workers.Wait()
+		}()
+	}
 	slog.Info("starting agent",
 		"node", a.info.NodeName,
 		"pod", a.info.PodName,
@@ -264,17 +308,24 @@ func (a *Agent) Run(ctx context.Context) error {
 		errCh <- metricsSrv.ListenAndServe()
 	}()
 
-	shutdownHTTP := func() error {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// Before registration: how starved the agent is does not depend on its controller.
+	starvationTicker := time.NewTicker(cmp.Or(a.starvationEvery, starvationInterval))
+	defer starvationTicker.Stop()
+	go newStarvationSampler(a.info.NodeName, a.metrics).run(ctx, starvationTicker.C)
+
+	shutdownHTTPWithin := func(timeout time.Duration) error {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		return httpSrv.Shutdown(shutdownCtx)
 	}
+	shutdownHTTP := func() error { return shutdownHTTPWithin(5 * time.Second) }
 
 	// The zone is adopted before the scheduler starts, so every series carries the right source_zone
 	// from the first check.
-	backoff := 1 * time.Second
+	var backoff time.Duration
 	maxBackoff := 15 * time.Second
 	for {
+		start := time.Now()
 		err = a.register(ctx, grpcClient)
 		if err == nil {
 			break
@@ -286,7 +337,12 @@ func (a *Agent) Run(ctx context.Context) error {
 			_ = shutdownHTTP()
 			return fmt.Errorf("registration rejected: %w", err)
 		}
-		slog.Warn("controller not ready, retrying", "error", err, "backoff", backoff)
+		backoff = nextRegisterWait(err, time.Since(start), max(backoff*2, time.Second), maxBackoff)
+		if isPermissionDenied(err) {
+			slog.Error(registerRefusedMsg, "error", err, "backoff", backoff)
+		} else {
+			slog.Warn("controller not ready, retrying", "error", err, "backoff", backoff)
+		}
 		select {
 		case <-ctx.Done():
 			_ = shutdownHTTP()
@@ -295,16 +351,17 @@ func (a *Agent) Run(ctx context.Context) error {
 			return serveErr
 		case <-time.After(backoff):
 		}
-		// Redial only when this connection refused us, so the next attempt is load-balanced again: a
-		// standby rejects registration, and retrying on the same connection would keep landing on it.
-		grpcClient.redialIfRefused(err)
-		backoff = nextRegisterWait(err, backoff*2, maxBackoff)
+		// Redial only when this connection cannot serve us, so the next attempt is load-balanced
+		// again: a standby rejects registration, and retrying on the same connection would keep
+		// landing on it.
+		grpcClient.redialAfterRegister(err)
 	}
 	a.scheduler.Pause()
 
 	peerWatchReady := make(chan struct{}, 1)
 	reregisterCh := make(chan struct{}, 1)
 
+	grpcClient.SetUplinkGateway(a.scheduler.UplinkGateway)
 	grpcClient.OnPeersUpdate(func(targets []checker.Target) {
 		a.applyControllerPeers(targets)
 		a.scheduler.Resume()
@@ -329,41 +386,47 @@ func (a *Agent) Run(ctx context.Context) error {
 	})
 
 	go grpcClient.StartHeartbeat(ctx, 5*time.Second)
+	if a.traces != nil {
+		go a.traces.ring.run(ctx, grpcClient)
+	}
 
 	// Deliberately NO scheduler.Pause() here: probing keeps running on the last known
 	// peer list, because pausing blinded the whole fleet for the duration of every
 	// controller restart, upgrade, or failover — exactly when measurements matter most.
-	var reregMu sync.Mutex
 	// reregister registers again until it succeeds or ctx ends, and reports which. wait is the pause
 	// before the first attempt; every failure doubles it, jittered, within reregisterMin/MaxWait.
 	reregister := func(wait time.Duration) bool {
 		// The peer watch, the heartbeat loop and a reload all land here; one retry loop at a time.
-		reregMu.Lock()
-		defer reregMu.Unlock()
+		a.reregMu.Lock()
+		defer a.reregMu.Unlock()
 		for {
 			if wait > 0 {
 				select {
 				case <-ctx.Done():
 					return false
-				case <-time.After(wait + randomDelay(wait/4)):
+				case <-time.After(wait + randomDelay(wait/reregisterJitterDivisor)):
 				}
 			}
+			start := time.Now()
 			regErr := a.register(ctx, grpcClient)
 			if regErr == nil {
 				return true
 			}
-			wait = nextRegisterWait(regErr, max(wait*2, reregisterMinWait), reregisterMaxWait)
+			wait = nextRegisterWait(regErr, time.Since(start), max(wait*2, reregisterMinWait), reregisterMaxWait)
 			// A rejection here is a config error, but unlike the first registration we keep
 			// retrying: probes continue on the last known peer list, and a mid-life
 			// InvalidArgument may just be a controller upgrade tightening validation.
-			if isConfigRejection(regErr) {
+			switch {
+			case isConfigRejection(regErr):
 				slog.Error("controller rejected the re-registration payload, check agent configuration and controller/agent version skew", "error", regErr, "backoff", wait)
-			} else {
+			case isPermissionDenied(regErr):
+				slog.Error(registerRefusedMsg, "error", regErr, "backoff", wait)
+			default:
 				slog.Warn("re-registration failed, retrying", "error", regErr, "backoff", wait)
 			}
 			// Same reason as the first registration: only a fresh connection can reach the leader
 			// after a failover moved it to another pod.
-			grpcClient.redialIfRefused(regErr)
+			grpcClient.redialAfterRegister(regErr)
 		}
 	}
 	reconnect := func() {
@@ -376,6 +439,10 @@ func (a *Agent) Run(ctx context.Context) error {
 		if reregister(reregisterMinWait) {
 			a.endRejoinAfter(gen, rejoinPeerGrace)
 			slog.Info("re-registered with controller after reconnect")
+			// The leader may be another replica now: it gets the whole ring again.
+			if a.traces != nil {
+				a.traces.ring.resendAll()
+			}
 		}
 	}
 
@@ -457,6 +524,22 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	go a.scheduler.Run(ctx)
 
+	/* Once registered, every exit leaves through here, a SIGTERM or a listener that failed: without
+	   the Deregister ACK the controller takes the agent for lost, and a crashlooping one would flap
+	   between registered and lost. The deadline counts from the first line, as the kubelet's does.
+	   Readiness and probing stop before the departure is recorded, and a re-registration in flight
+	   returns before it (its context is cancelled by then), or it could commit after the ACK. */
+	leave := func() error {
+		deadline := time.Now().Add(a.deregisterBudget)
+		endRun()
+		slog.Info("shutting down agent")
+		a.httpServer.SetReady(false)
+		a.scheduler.Pause()
+		a.awaitReregistration()
+		a.gracefulDeregister(grpcClient, deadline)
+		return shutdownHTTPWithin(httpShutdownAfterDeregister)
+	}
+
 	select {
 	case <-peerWatchReady:
 		slog.Info("peer watch confirmed, agent fully ready")
@@ -464,23 +547,16 @@ func (a *Agent) Run(ctx context.Context) error {
 		slog.Warn("peer watch not confirmed within 30s, marking ready anyway")
 		a.scheduler.Resume()
 	case <-ctx.Done():
-		_ = shutdownHTTP()
+		_ = leave()
 		return ctx.Err()
 	}
 	a.httpServer.SetReady(true)
 
 	select {
 	case <-ctx.Done():
-		slog.Info("shutting down agent")
-		a.httpServer.SetReady(false)
-
-		// Stop probing, then tell the controller to drop us immediately so peers stop probing this pod IP
-		// right away instead of after TTL eviction.
-		a.scheduler.Pause()
-		a.gracefulDeregister(grpcClient)
-
-		return shutdownHTTP()
+		return leave()
 	case err := <-errCh:
+		_ = leave()
 		return err
 	}
 }
@@ -617,20 +693,97 @@ func retireDepartedExternalTargets(m *metrics.PrometheusMetrics, c *checker.Exte
 	}
 }
 
-// deregisterer is the narrow slice of the gRPC client used at shutdown, kept as
-// an interface so the deregistration path can be tested without a live server.
-type deregisterer interface {
-	Deregister(ctx context.Context) error
+// awaitReregistration returns once no re-registration holds reregMu; with the run context cancelled
+// that is as soon as its RPC returns.
+func (a *Agent) awaitReregistration() {
+	a.reregMu.Lock()
+	a.reregMu.Unlock() //nolint:gocritic,staticcheck // badLock, SA2001: nothing is guarded, taking the lock is the wait
 }
 
-// gracefulDeregister makes a best-effort Deregister call with a short timeout.
-// The parent context is already cancelled at this point, so it uses a fresh
-// background context. Failures are logged and never block shutdown.
-func (a *Agent) gracefulDeregister(d deregisterer) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+// deregisterer is the slice of the gRPC client the shutdown uses: the call, and the redial that
+// moves the next attempt to a fresh connection (see redialsCall).
+type deregisterer interface {
+	Deregister(ctx context.Context) error
+	Reconnect() error
+}
+
+const (
+	// terminationGracePeriodEnv carries the pod's terminationGracePeriodSeconds, which the Downward
+	// API cannot expose; without it (an external agent, an older chart) the Kubernetes default holds.
+	terminationGracePeriodEnv     = "KCONMON_NG_TERMINATION_GRACE_PERIOD_SECONDS"
+	defaultTerminationGracePeriod = 30 * time.Second
+	// deregisterHeadroom is the part of the grace period left to the rest of the shutdown, and the
+	// least the deregister loop gets.
+	deregisterHeadroom = 2 * time.Second
+	// httpShutdownAfterDeregister is what the HTTP shutdown gets after the loop: what it left.
+	httpShutdownAfterDeregister = deregisterHeadroom
+	deregisterCallTimeout       = 2 * time.Second
+	deregisterFirstWait         = 250 * time.Millisecond
+	deregisterMaxWait           = 2 * time.Second
+)
+
+// terminationGracePeriod reads the pod's grace period from the environment. A value it cannot use
+// is an error, not a guess: too short a guess gives up on the ACK early, too long a one gets the
+// agent killed mid-retry, and either way a planned departure reads as a lost node.
+func terminationGracePeriod() (time.Duration, error) {
+	v := os.Getenv(terminationGracePeriodEnv)
+	if v == "" {
+		return defaultTerminationGracePeriod, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 1 || n > int64(math.MaxInt64/time.Second) {
+		return 0, fmt.Errorf("%s %q is not a whole number of seconds of at least 1", terminationGracePeriodEnv, v)
+	}
+	return time.Duration(n) * time.Second, nil
+}
+
+// deregisterBudget is how long the shutdown may spend getting the Deregister ACK.
+func deregisterBudget(grace time.Duration) time.Duration {
+	return max(grace-deregisterHeadroom, deregisterHeadroom)
+}
+
+/*
+gracefulDeregister calls Deregister until the controller acknowledges it or deadline passes.
+
+The ACK is what the controller turns into the persisted "departed" record; an agent that leaves
+without one is lost, and the network alerts then cannot tell a planned reboot from a dead node. So a
+failure is retried, NotFound included: the leader records the departure by pod UID even for an agent
+ID it does not know, as after a failover. Only InvalidArgument and PermissionDenied (the call does not
+come from the address the controller knows for the pod, which a redial does not change) say the same
+request will never do better. The parent context is already cancelled at this point, hence the
+fresh one.
+*/
+func (a *Agent) gracefulDeregister(d deregisterer, deadline time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	if err := d.Deregister(ctx); err != nil {
-		slog.Warn("graceful deregister failed, controller will evict on TTL", "error", err)
+	callTimeout := cmp.Or(a.deregisterCallLimit, deregisterCallTimeout)
+	wait := deregisterFirstWait
+	for attempt := 1; ; attempt++ {
+		callCtx, callCancel := context.WithTimeout(ctx, callTimeout)
+		err := d.Deregister(callCtx)
+		callCancel()
+		if err == nil {
+			slog.Info("deregistered from the controller", "attempts", attempt)
+			return
+		}
+		if isConfigRejection(err) || isPermissionDenied(err) {
+			slog.Warn("controller refused the deregistration, it will treat this agent as lost", "error", err)
+			return
+		}
+		if redialsCall(err) {
+			if rerr := d.Reconnect(); rerr != nil {
+				slog.Debug("redialling the controller failed", "error", rerr)
+			}
+		}
+		slog.Debug("deregistration failed, retrying", "attempt", attempt, "error", err, "backoff", wait)
+		select {
+		case <-ctx.Done():
+			slog.Warn("deregistration not acknowledged within the shutdown budget, controller will treat this agent as lost",
+				"attempts", attempt, "error", err)
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, deregisterMaxWait)
 	}
 }
 
@@ -803,19 +956,37 @@ func (a *Agent) sweepDepartedPeersLocked() {
 }
 
 // reregisterMinWait and reregisterMaxWait bound the wait between registration attempts once the
-// agent runs; after a lost controller the first attempt also waits reregisterMinWait.
+// agent runs; after a lost controller the first attempt also waits reregisterMinWait. The longest
+// wait, jitter included, stays inside model.PresenceGrace: a controller back from an outage counts
+// an agent that has not registered by then as lost. After a failover the attempts that land on the
+// old leader's pod wait nothing (nextRegisterWait), so the agent gets as many fresh connections as
+// the grace allows.
 const (
 	reregisterMinWait = 2 * time.Second
-	reregisterMaxWait = 30 * time.Second
+	reregisterMaxWait = 20 * time.Second
+	// reregisterJitterDivisor: each wait gets up to wait/reregisterJitterDivisor of jitter.
+	reregisterJitterDivisor = 4
 	// standbyRetryWait replaces the backoff while a standby refuses: during a failover the redial
 	// has an even chance of landing on it again, and a growing backoff left pairs unprobed ~100 s.
 	standbyRetryWait = time.Second
 )
 
-// nextRegisterWait is the wait before the next registration attempt after err: standbyRetryWait for
-// a standby's refusal, otherwise grown, capped at ceiling.
-func nextRegisterWait(err error, grown, ceiling time.Duration) time.Duration {
-	if isStandbyRefusal(err) {
+/*
+nextRegisterWait is the wait before the next registration attempt after err, which took took: none
+after an attempt that took standbyRetryWait or more, standbyRetryWait for a standby's refusal,
+otherwise grown, capped at ceiling.
+
+An attempt that slow met a replica that does not answer, as the old leader's pod on a hung node while
+the Service still lists it, and the next fresh connection has the same chance of reaching the new
+leader as this one had. The attempt was its own backoff, so the pace stays one attempt a second at
+most. The bar is not the connect timeout: a Register often joins a connection attempt the heartbeat
+or a stream resubscription started earlier, and fails with it sooner.
+*/
+func nextRegisterWait(err error, took, grown, ceiling time.Duration) time.Duration {
+	switch {
+	case took >= standbyRetryWait:
+		return 0
+	case isStandbyRefusal(err):
 		return standbyRetryWait
 	}
 	return min(grown, ceiling)
@@ -953,6 +1124,31 @@ func (a *Agent) syncPeerMetrics() {
 	preinitPeerResults(a.metrics, source, peers, checkers)
 	preinitZoneResults(a.metrics, source, peers, checkers)
 	markProbeIntended(a.metrics, source, peers)
+	markPairOrder(a.metrics, source, peers)
+}
+
+// markPairOrder exports, beside each pair's series, whether this agent's node name sorts before the
+// peer's, and the same for the zones. A departed peer's pair order goes with its other gauges
+// (ForgetPeer); the zone pair order stays, like the rest of the zone family.
+func markPairOrder(
+	m *metrics.PrometheusMetrics,
+	source checker.Target, //nolint:gocritic // hugeParam: Target is passed by value throughout this package
+	peers []checker.Target,
+) {
+	for i := range peers {
+		m.PairOrder.WithLabelValues(source.NodeName, peers[i].NodeName, source.Zone, peers[i].Zone).
+			Set(sortsFirst(source.NodeName, peers[i].NodeName))
+		m.ZonePairOrder.WithLabelValues(source.Zone, peers[i].Zone).Set(sortsFirst(source.Zone, peers[i].Zone))
+	}
+}
+
+// sortsFirst is 1 when own sorts before peer in byte order, the order Prometheus sorts label values
+// in, and 0 otherwise, equal names included.
+func sortsFirst(own, peer string) float64 {
+	if own < peer {
+		return 1
+	}
+	return 0
 }
 
 // markProbeIntended publishes the topology plan as kconmon_ng_probe_intended: 1 per peer this
@@ -975,7 +1171,9 @@ var resultOutcomes = [...]string{"success", "fail"}
 
 // preinitPeerResults creates both outcome series for every peer of every enabled peer-probing
 // checker. Without it a pair that has never failed has no result="fail" series at all, and the
-// console matrix renders null where it should render 0.
+// console matrix renders null where it should render 0. The pair packet counters start at 0 for the
+// same reason and one more: rate() needs a sample before the first burst, or that burst is never
+// counted.
 func preinitPeerResults(
 	m *metrics.PrometheusMetrics,
 	source checker.Target, //nolint:gocritic // hugeParam: Target is passed by value throughout this package
@@ -987,6 +1185,7 @@ func preinitPeerResults(
 		if counter == nil {
 			continue
 		}
+		sent, received := m.PeerPacketCounters(string(checkType))
 		for _, peer := range peers {
 			for _, outcome := range resultOutcomes {
 				// Add(0) creates the series without recording an observation, and repeating it on
@@ -994,6 +1193,10 @@ func preinitPeerResults(
 				counter.WithLabelValues(
 					source.NodeName, peer.NodeName, source.Zone, peer.Zone, outcome,
 				).Add(0)
+			}
+			if sent != nil {
+				sent.WithLabelValues(source.NodeName, peer.NodeName, source.Zone, peer.Zone).Add(0)
+				received.WithLabelValues(source.NodeName, peer.NodeName, source.Zone, peer.Zone).Add(0)
 			}
 		}
 	}
@@ -1045,14 +1248,24 @@ func NewResultHandler(m *metrics.PrometheusMetrics, source checker.Target) Resul
 
 		switch result.Type {
 		case model.CheckTCP:
-			if d, ok := result.Details.(*TCPDetails); ok {
+			d, ok := result.Details.(*TCPDetails)
+			// A failed connect carries no ConnectTime: there is no measurement to observe.
+			if ok && d.ConnectTime > 0 {
 				m.TCPConnectDuration.WithLabelValues(labels...).Observe(d.ConnectTime.Seconds())
 				m.ZoneTCPConnect.WithLabelValues(zoneLabels...).Observe(d.ConnectTime.Seconds())
-				// A failed /readyz after a good connect measured how long it took to give up, not a round trip.
-				if result.Success {
-					m.TCPTotalDuration.WithLabelValues(labels...).Observe(d.TotalTime.Seconds())
-					m.ZoneTCPTotal.WithLabelValues(zoneLabels...).Observe(d.TotalTime.Seconds())
+			}
+			// A failed /readyz after a good connect measured how long it took to give up, not a round trip.
+			if ok && result.Success {
+				m.TCPTotalDuration.WithLabelValues(labels...).Observe(d.TotalTime.Seconds())
+				m.ZoneTCPTotal.WithLabelValues(zoneLabels...).Observe(d.TotalTime.Seconds())
+			}
+			if !result.Success {
+				// The reason is a label value: anything outside the closed set counts as other.
+				reason := model.TCPReasonOther
+				if ok && slices.Contains(model.TCPFailureReasons[:], d.Reason) {
+					reason = d.Reason
 				}
+				m.TCPFailures.WithLabelValues(append(labels, reason)...).Inc()
 			}
 			m.TCPResults.WithLabelValues(resultLabels...).Inc()
 			m.ZoneTCPResults.WithLabelValues(zoneResultLabels...).Inc()
@@ -1068,6 +1281,8 @@ func NewResultHandler(m *metrics.PrometheusMetrics, source checker.Target) Resul
 					m.ZoneUDPRtt.WithLabelValues(zoneLabels...).Observe(d.MeanRTT.Seconds())
 				}
 				m.UDPLossRatio.WithLabelValues(labels...).Set(d.LossRatio)
+				m.UDPPacketsSent.WithLabelValues(labels...).Add(float64(d.PacketsSent))
+				m.UDPPacketsReceived.WithLabelValues(labels...).Add(float64(d.PacketsRecv))
 				// Zone loss is counters, never an averaged ratio: the real on-the-wire packet
 				// counts keep sum(rate(received))/sum(rate(sent)) weighted by traffic.
 				m.ZoneUDPPacketsSent.WithLabelValues(zoneLabels...).Add(float64(d.PacketsSent))
@@ -1106,9 +1321,12 @@ func NewResultHandler(m *metrics.PrometheusMetrics, source checker.Target) Resul
 		case model.CheckPMTU:
 			/* unreachable is no verdict: the small datagram did not come back either, the udp plane
 			   owns that failure, and a fail here would page PathMTUBlackHole for a peer that is
-			   simply down. A probe that never sent (no details) writes nothing for the same reason. */
+			   simply down. A probe that never sent (no details) counts nothing for the same reason.
+			   Neither leaves the last size behind: a gauge keeps serving it, and a pair whose echo
+			   port was closed would read "full size" exactly while it is broken. */
 			d, ok := result.Details.(*PMTUDetails)
 			if !ok || d.Verdict == model.PMTUVerdictUnreachable {
+				m.PMTUBytes.DeleteLabelValues(labels...)
 				break
 			}
 			m.PMTUBytes.WithLabelValues(labels...).Set(float64(d.PathMTU))
@@ -1169,6 +1387,11 @@ func NewResultHandler(m *metrics.PrometheusMetrics, source checker.Target) Resul
 				}
 			}
 
+		case model.CheckUplink:
+			if d, ok := result.Details.(*model.UplinkDetails); ok {
+				m.Uplink.Record(result.Source, result.SourceZone, d)
+			}
+
 		case model.CheckExternal:
 			if details, ok := result.Details.([]ExternalDetails); ok {
 				for i := range details {
@@ -1197,7 +1420,8 @@ func NewResultHandler(m *metrics.PrometheusMetrics, source checker.Target) Resul
 				   change left both the old path and the new one live and current — see
 				   ForgetPeerTrace. */
 				m.ForgetPeerTrace(result.Source, result.Destination)
-				for _, hop := range details.Hops {
+				for i := range details.Hops {
+					hop := &details.Hops[i]
 					/* A hop that did not answer has no round trip to publish. It used to be exported
 					   with the tracer's read deadline as its value, under hop_ip="*", so the series
 					   said every silent router replies in exactly one second. Absence is absence. */

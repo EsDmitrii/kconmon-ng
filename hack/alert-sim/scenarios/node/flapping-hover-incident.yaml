@@ -1,0 +1,21 @@
+# A node stalls three times, then loses three of six pairs for 30 minutes and a fourth that comes and goes.
+name: flapping-hover-incident
+description: >-
+  On a flapping node an episode pages once it has lasted forWhenFlapping, and an episode that dips
+  below the majority for 90 seconds now and then is still one episode: the hold counts it as going on
+  while it had a fast episode within the last 5 minutes. So the hovering cut pages about 15 minutes
+  in and stays one alert to its end.
+source: alerting design 3.0, sections 2.4 and 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 1h25m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 15m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 30m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 45m, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+  - {at: 45m, event: pair_block, a: n5, b: n4, for: 8m}
+  - {at: 54m30s, event: pair_block, a: n5, b: n4, for: 8m}
+  - {at: 64m, event: pair_block, a: n5, b: n4, for: 8m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [59m, 62m], to: [75m, 77m]}
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: 33m}

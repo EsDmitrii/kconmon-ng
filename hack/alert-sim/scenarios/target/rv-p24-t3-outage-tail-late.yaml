@@ -1,0 +1,52 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H9.
+# An outage whose tail's first failed lookup comes late.
+name: rv-p24-t3-outage-tail-late
+description: probe
+source: 'harvested from persist/probes/p24-review/c3/sc/t3-outage-tail-late.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: dns_fail, node: n4, for: 8m}
+- {at: 8m, event: dns_fail, node: n4, ratio: 0.1, for: 17m}
+expect:
+- alert: DNSChecksFailing
+  labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 5m]
+  to: [25m, 31m30s]
+profiles:
+  n2:
+    timeline:
+    - {at: 0, event: dns_fail, node: n2, for: 4m}
+    - {at: 4m, event: dns_fail, node: n2, ratio: 0.1, for: 21m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n2, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n3:
+    timeline:
+    - {at: 0, event: dns_fail, node: n3, for: 4m15s}
+    - {at: 4m15s, event: dns_fail, node: n3, ratio: 0.1, for: 21m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m15s, 31m45s]
+  n6:
+    timeline:
+    - {at: 0, event: dns_fail, node: n6, for: 7m15s}
+    - {at: 7m15s, event: dns_fail, node: n6, ratio: 0.1, for: 18m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m15s, 31m45s]
+  n1:
+    timeline:
+    - {at: 0, event: dns_fail, node: n1, for: 6m45s}
+    - {at: 6m45s, event: dns_fail, node: n1, ratio: 0.1, for: 18m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n1, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [24m45s, 31m15s]

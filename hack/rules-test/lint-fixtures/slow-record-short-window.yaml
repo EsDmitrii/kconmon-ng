@@ -1,0 +1,19 @@
+# 3.0 layout: the helper with a window under twice the slow interval
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:node_episode:bool
+        expr: max by (node) (max_over_time(kconmon_ng_tcp_up[1m:30s]) == bool 0)
+  - name: kconmon-alerts
+    interval: 30s
+    rules:
+      - alert: NodeNetworkFlapping
+        expr: 'last_over_time(kconmon:node_episodes:count7d[5m]) >= 3'
+        labels: {severity: warning, scope: node}
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodenetworkflapping"}
+  - name: kconmon-slow
+    interval: 5m
+    rules:
+      - record: kconmon:node_episodes:count7d
+        expr: sum by (node) (sum_over_time(kconmon:node_episode:bool[7d]))

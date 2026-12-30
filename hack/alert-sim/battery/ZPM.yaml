@@ -1,0 +1,23 @@
+family: pmtu
+card: cards/pmtu.md
+cells:
+  - pair/pmtu-zone-order.yaml
+  - pair/pmtu-recover.yaml@zone-only
+  - catalogue/29-pmtu-zones.yaml@one-way
+base:
+  - spec: pair/pmtu-zone-order.yaml
+    subject: n4
+    anchors: {firing: 12m}
+operators: [O9]
+readers: []
+mutants:
+  - id: forget-zone-order
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: 'list $ $z "zone" "30m"'
+    new: 'list $ $z "zone"'
+    cell: pair/pmtu-zone-order.yaml@
+  - id: missing-zone-record
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: 'if include "kconmon-ng.pmtu.pairs" $ }}{{ include "kconmon-ng.pair.direction"'
+    new: 'if true }}{{ include "kconmon-ng.pair.direction"'
+    cell: pair/pmtu-zone-order.yaml@reverse

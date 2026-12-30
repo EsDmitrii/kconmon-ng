@@ -1,0 +1,13 @@
+# One 30s stall of a node: processes and kernel frozen, then resume.
+name: 18-stupor-30s-once
+description: >-
+  Spec 4.1 #18. A break of 30s pages nothing; it only counts as an episode for flapping. One stall
+  is one episode, below any flapping threshold.
+source: alerting design 3.0, section 4.1, entry 18
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_hang, node: n4, for: 30s, recover: resume}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

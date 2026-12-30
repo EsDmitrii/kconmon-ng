@@ -1,0 +1,66 @@
+# The agent on n3 crashloops for 80 minutes and works 210s (240s) between crashes.
+name: crashloop-long-runs
+description: >-
+  An agent that works minutes before it dies (an OOM after warm-up) crashloops with the kubelet's
+  back-off at its 5m cap, and is out of service only about half of each cycle. A CrashLoopBackOff
+  seen within 6m counts as out of service, in the window's majority too, so it is one
+  KconmonAgentsMissing{n3} from about 8 minutes after the first CrashLoopBackOff a scrape sees (at
+  60s the back-offs under a minute go unseen; the crashloop counts once a scrape has seen it for
+  max(1m, 3 x resolution) within 15m, at 60s with 240s runs only at the 160s back-off) until about 6
+  minutes after the last restart. A 3m hold or a majority of the pod state alone paged once per back-off cycle.
+source: alerting design 3.0, sections 2.1, 2.4 and 4.1 entry 23; T4.4a1 re-review B2
+model: "3.0"
+tags: [slow]
+cluster: {nodes: 7, duration: 100m}
+timeline:
+  - {at: 0, event: agent_crashloop, node: n3, for: 80m, run: 210s}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [11m, 14m], to: [88m, 90m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [14m, 22m], to: [88m, 91m]}
+  "run240s":
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 80m, run: 240s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [12m, 15m], to: [94m, 96m]}
+  "60s-run240s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 80m, run: 240s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [18m, 22m], to: [94m, 97m]}
+  # The console's agent-missing template, at the chart's for and at a blank one, on the chart's record
+  # and, with the chart's rule off, on its own condition: one page each, as KconmonAgentsMissing.
+  "console":
+    console: {ConsoleAgentMissing: {template: agent-missing, for: 1m}, ConsoleAgentMissingNow: {template: agent-missing, for: 0s}}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [11m, 14m], to: [88m, 90m]}
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [11m, 14m], to: [88m, 90m]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [10m, 14m], to: [88m, 90m]}
+  "console-own":
+    values: {prometheusRule.kconmonAgentsMissing.enabled: false}
+    console: {ConsoleAgentMissing: {template: agent-missing, for: 1m}, ConsoleAgentMissingNow: {template: agent-missing, for: 0s}}
+    expect:
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [11m, 14m], to: [88m, 90m]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [10m, 14m], to: [88m, 90m]}
+  "60s-run240s-console":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 80m, run: 240s}
+    console: {ConsoleAgentMissing: {template: agent-missing, for: 1m}, ConsoleAgentMissingNow: {template: agent-missing, for: 0s}}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [18m, 22m], to: [94m, 97m]}
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [18m, 22m], to: [94m, 97m]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [17m, 22m], to: [94m, 97m]}
+  "60s-run240s-console-own":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 80m, run: 240s}
+    values: {prometheusRule.kconmonAgentsMissing.enabled: false}
+    console: {ConsoleAgentMissing: {template: agent-missing, for: 1m}, ConsoleAgentMissingNow: {template: agent-missing, for: 0s}}
+    expect:
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [18m, 22m], to: [94m, 97m]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [17m, 22m], to: [94m, 97m]}

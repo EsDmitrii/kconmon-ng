@@ -1,0 +1,42 @@
+# REG1 (battery O11-onset3m on degraded/degraded-cluster-onset-staggered @60s, red since FLOOR)
+name: degraded-cluster-onset-stagger-60s
+description: >-
+  Four of seven nodes lose 10% from 0, 90s, 90s and 3m (60s). The cluster band engages on 0.8 x the floor while
+  n3's pairs are still ramping, and the record reaches half the nodes a step later. Prometheus pages
+  ClusterNetworkDegraded alone; vmalert pages n1, n2 and n4 first and hands over when the cluster alert fires,
+  with no evaluation between (card M2: onsets more than the cluster alert's for apart).
+source: REG1 (battery O11-onset3m on degraded/degraded-cluster-onset-staggered @60s, red since FLOOR)
+model: '3.0'
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 30m, scrape: 60s, dedup: 60s}
+timeline:
+- {at: 0s, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+- {at: 1m30s, event: loss, node: n2, pct: 10, seed: 2, for: 20m}
+- {at: 3m, event: loss, node: n3, pct: 10, seed: 3, for: 20m}
+- {at: 90s, event: loss, node: n4, pct: 10, seed: 4, for: 20m}
+expect:
+- alert: ClusterNetworkDegraded
+  labels: {scope: cluster, severity: warning}
+  from: [10m, 17m30s]
+  to: [27m30s, 36m]
+  engine: prometheus
+- alert: ClusterNetworkDegraded
+  labels: {scope: cluster, severity: warning}
+  from: [12m, 19m]
+  to: [27m30s, 36m]
+  engine: vmalert
+- alert: NodeNetworkDegraded
+  labels: {node: n1, scope: node, severity: warning}
+  from: [12m30s, 13m30s]
+  to: [16m30s, 17m30s]
+  engine: vmalert
+- alert: NodeNetworkDegraded
+  labels: {node: n2, scope: node, severity: warning}
+  from: [13m30s, 14m30s]
+  to: [16m30s, 17m30s]
+  engine: vmalert
+- alert: NodeNetworkDegraded
+  labels: {node: n4, scope: node, severity: warning}
+  from: [13m30s, 14m30s]
+  to: [16m30s, 17m30s]
+  engine: vmalert

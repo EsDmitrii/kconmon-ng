@@ -1,0 +1,58 @@
+# The same holes as pmtu-recover and catalogue/29-pmtu-zones with 6 minutes of history before them.
+name: pmtu-young
+description: >-
+  Task PMT, sweep D7. The 30m memory arm of the pair verdict divides by the probes of its 30m window; with
+  6m of history the window holds a quarter of them, so two failures read as a quarter of the probes and the
+  pair, its node and its zone pair started 1m to 2m early (ZonePathMTUBlackHole at 7m, card pmtu O10 says
+  unchanged). A pair younger than 30m now divides by the probes of a full window. Profiles: 60s, the pair
+  alone, the zone pair.
+source: task-SWEEP-report.md D7; cards/pmtu.md O10
+model: "3.0"
+row: [E-engines]
+cluster: {zones: 2, warmup: 6m, duration: 40m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 20m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 10m], to: [23m, 25m]}
+profiles:
+  "60s":
+    cluster: {zones: 2, warmup: 6m, scrape: 60s, dedup: 60s, duration: 40m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 12m], to: [23m, 27m]}
+  pair:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 20m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  zones:
+    cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, warmup: 6m, duration: 40m}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  zones-60s:
+    cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, warmup: 6m, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 12m], to: [23m, 27m]}
+  zone-only:
+    cluster: {zones: 2, detail: zone-only, warmup: 6m, duration: 40m}
+    values: {serviceMonitor.enabled: true}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [8m, 10m], to: [23m, 25m]}
+  zone-only-60s:
+    cluster: {zones: 2, detail: zone-only, warmup: 6m, scrape: 60s, dedup: 60s, duration: 40m}
+    values: {serviceMonitor.enabled: true}
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+    # With six minutes of history the 30m floor is 360 probes. On vmalert
+    # exactly 36 failures must not cross the strict 10% threshold.
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, engine: prometheus, strict_bounds: true, from: 8m, to: 23m}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, engine: vmalert, strict_bounds: true, from: 9m30s, to: 24m30s}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, engine: prometheus, strict_bounds: true, from: 8m, to: 23m}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, engine: vmalert, strict_bounds: true, from: 9m30s, to: 24m30s}

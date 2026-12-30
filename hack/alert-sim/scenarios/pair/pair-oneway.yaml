@@ -1,0 +1,81 @@
+# n6's probes to n3 are lost for 10 minutes; n3's to n6 pass.
+name: pair-oneway
+description: >-
+  Card pair-identity I2-I5: one PairNetworkDown per unordered pair, its labels in byte order (n3 before
+  n6) whichever direction broke, the broken direction at the start of the summary. A second direction
+  joining or leaving changes the summary and not the series: no resolve, no second `for`. The base is I3,
+  the direction against the byte order.
+source: alerting design 3.0, section 2.1 (direction in an annotation); spec 11 of 14.11
+model: "3.0"
+cluster: {nodes: 7, zones: 2, duration: 30m}
+timeline:
+  - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 10m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m], direction: "n6 → n3"}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [13m, 17m], direction: "n6 → n3"}
+  # I2: with the byte order.
+  "forward":
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n3, dst: n6, for: 10m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m], direction: "n3 → n6"}
+  "forward-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n3, dst: n6, for: 10m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [13m, 17m], direction: "n3 → n6"}
+  # I4: the second direction breaks 6m after the first: the same series, its `for` not run again.
+  "second-joins":
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n3, dst: n6, for: 16m}
+      - {at: 6m, event: loss, pct: 100, src: n6, dst: n3, for: 10m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [16m, 18m], direction: ["n3 → n6", [6m, 8m], "n3 ↔ n6"]}
+  "second-joins-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n3, dst: n6, for: 16m}
+      - {at: 6m, event: loss, pct: 100, src: n6, dst: n3, for: 10m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [19m, 23m], direction: ["n3 → n6", [6m, 9m], "n3 ↔ n6"]}
+  # I5: one direction recovers 6m before the other: the series lasts to the last one's end.
+  "first-leaves":
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n3, dst: n6, for: 10m}
+      - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 16m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [16m, 18m], direction: ["n3 ↔ n6", [10m, 12m], "n6 → n3"]}
+  "first-leaves-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n3, dst: n6, for: 10m}
+      - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 16m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [19m, 23m], direction: ["n3 ↔ n6", [18m, 23m], "n6 → n3"]}
+  # O1 on I3 at firing: every target unscraped for 90s; the order is read as its last value within gapBridge.
+  "gap90s":
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 10m}
+      - {at: 6m, event: scrape_gap, targets: all, for: 90s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+  # O2 on I3 (task PO2): Prometheus down 5m while the page fires: one page, it ends after the outage. While
+  # the verdict is absent the summary reads "n3 ↔ n6" (card: neither direction), so no direction is pinned.
+  "promdown":
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 10m}
+      - {at: 6m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [11m, 13m]}
+  "promdown-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 10m}
+      - {at: 9m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [14m, 18m]}

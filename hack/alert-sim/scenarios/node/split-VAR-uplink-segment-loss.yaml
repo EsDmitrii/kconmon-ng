@@ -1,0 +1,132 @@
+# SPLIT: node/uplink-segment-loss.yaml with kconmon-records in group order VAR (Prometheus, then vmalert where it differs).
+name: split-VAR-uplink-segment-loss
+description: 'SPLIT: node/uplink-segment-loss.yaml with kconmon-records evaluated after kconmon-alerts (verdicts, alerts,
+  records): the alerts read the records an evaluation late and the verdicts at once, in both engines (Prometheus eval_phase,
+  vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead, which holds
+  a sample in any group order (spec 3.4). 30s takes the span of the source''s 15s and 60s windows (D2).'
+source: SPLIT, hack/alert-sim/scenarios/node/alerts-first-uplink-segment-loss.yaml
+model: '3.0'
+row:
+- UT6a
+cluster:
+  nodes: 7
+  segments:
+    s1:
+    - n1
+    - n2
+    - n3
+    - n4
+    s2:
+    - n5
+    - n6
+    - n7
+  anchors:
+  - a1
+  - a2
+  eval_phase:
+    kconmon-verdicts: 8s
+    kconmon-alerts: 21s
+    kconmon-records: 25s
+  vmalert_phase:
+    kconmon-verdicts: 1s
+    kconmon-alerts: 2s
+    kconmon-records: 3s
+timeline:
+- at: 0
+  event: interseg_loss
+  pct: 5
+  for: 20m
+  seed: 3
+expect:
+- alert: NodeNetworkDegraded
+  labels:
+    node: n5
+  from:
+  - 13m
+  - 16m
+  to:
+  - 21m
+  - 25m
+  annotations:
+    locus: between segment 198.51.100.2 and the others
+- alert: NodeNetworkDegraded
+  labels:
+    node: n6
+  from:
+  - 13m
+  - 15m30s
+  to:
+  - 21m30s
+  - 25m30s
+  annotations:
+    locus: between segment 198.51.100.2 and the others
+- alert: NodeNetworkDegraded
+  labels:
+    node: n7
+  from:
+  - 12m
+  - 15m30s
+  to:
+  - 21m
+  - 25m
+  annotations:
+    locus: between segment 198.51.100.2 and the others
+profiles:
+  30s:
+    cluster:
+      scrape: 30s
+      dedup: 30s
+    expect:
+    - alert: NodeNetworkDegraded
+      labels:
+        node: n5
+      from:
+      - 13m
+      - 16m
+      to:
+      - 21m
+      - 29m
+      annotations:
+        locus: between segment 198.51.100.2 and the others
+    - alert: NodeNetworkDegraded
+      labels:
+        node:
+        - n6
+        - n7
+      from:
+      - 12m
+      - 15m30s
+      to:
+      - 21m
+      - 29m
+      annotations:
+        locus: between segment 198.51.100.2 and the others
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDegraded
+      labels:
+        node: n5
+      from:
+      - 13m30s
+      - 16m
+      to:
+      - 23m30s
+      - 29m
+      annotations:
+        locus: between segment 198.51.100.2 and the others
+    - alert: NodeNetworkDegraded
+      labels:
+        node:
+        - n6
+        - n7
+      from:
+      - 12m
+      - 15m
+      to:
+      - 23m30s
+      - 29m
+      annotations:
+        locus: between segment 198.51.100.2 and the others

@@ -1,0 +1,17 @@
+# Kernel panic and reboot without Deregister, node down 8m.
+name: 09-panic-reboot
+description: >-
+  Spec 4.1 #9. The agent dies with the node and never deregisters, so the node is lost, not
+  departed: NodeLost{node} within 2-4 minutes until the node and its agent are back.
+source: alerting design 3.0, section 4.1, entry 9
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: reboot, node: n5, for: 8m, deregister: false}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [8m, 11m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [8m, 12m]}

@@ -1,0 +1,23 @@
+# Levels L1, cards/levels.md:40-44: a five-minute minority split must never leave a node page.
+# FIX-FULL defect FF-minority, fixed by task MINOR: the second split paged NodeNetworkDown on n7 and n8 at 29m in
+# vmalert@60s; ZonePartition fired after the two nodes had left NodesUnreachable's count, so the owner record never
+# took them. Now a guard in both engines. Reduced from catalogue/28-zone-partition-thrice-minority@60s.
+name: ff-minority-repeated-split
+description: Two five-minute splits of a two-node zone from a six-node one. Only ZonePartition may speak.
+model: "3.0"
+row: L1
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4, n5, n6], zone-b: [n7, n8]}, scrape: 60s, dedup: 60s, duration: 40m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+  - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+# At 60s the cold five-minute split reaches the zone record on both engines.
+# Only Prometheus pages that early. The warm repeat must page on both.
+expect:
+  - {alert: ZonePartition, labels: {namespace: default, scope: zones, severity: critical}, from: [3m, 5m], to: [5m, 9m], engine: prometheus}
+  - {alert: ZonePartition, labels: {namespace: default, scope: zones, severity: critical}, from: [23m, 25m], to: [25m, 29m], engine: prometheus}
+  - {alert: ZonePartition, labels: {namespace: default, scope: zones, severity: critical}, from: [25m, 27m], to: [27m, 29m], engine: vmalert}
+expect_records:
+  - {record: "kconmon:zone_partition:bool", value: 1, max_over: [0m, 7m]}
+  - {record: "kconmon:zone_partition:bool", value: 0, max_over: [9m, 10m]}
+  - {record: "kconmon:zone_partition:bool", value: 1, max_over: [20m, 27m]}
+  - {record: "kconmon:zone_partition:bool", value: 0, max_over: [29m, 30m]}

@@ -1,0 +1,19 @@
+# 6% random TCP failures n3->n6 for 60m.
+name: timing-tcp-random-6pct
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: late and flapping. 3.0 target: one held pair alert.
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: loss, src: n3, dst: n6, pct: 6, protocols: [tcp], for: 60m}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 16m30s, to: 24m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 18m30s, to: 18m30s, engine: vmalert}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 33m30s, to: 36m30s, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 43m, to: 45m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 43m30s, to: 45m30s, engine: vmalert}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 51m, to: 55m30s, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 52m30s, to: 55m30s, engine: vmalert}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 1h3m, to: 1h3m, engine: prometheus}

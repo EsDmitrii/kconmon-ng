@@ -1,0 +1,42 @@
+# A cluster that always loses some packets gets the 16-cluster-partial-failure fault on top.
+name: cluster-degraded-over-baseline
+description: >-
+  ClusterNetworkDegraded pages at 20 times the 24h baseline, not at a fixed share alone: every node
+  loses 5% of its packets from the start, so a few percent of the probes always fail
+  (kconmon:cluster_fail:baseline24h), and the same partial fault as 16-cluster-partial-failure on
+  top stays below 20 times that: nothing pages.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded)
+model: "3.0"
+cluster: {nodes: 7, duration: 20m}
+timeline:
+  - {at: -70m, event: loss, node: n1, pct: 5, seed: 7}
+  - {at: -70m, event: loss, node: n2, pct: 5, seed: 7}
+  - {at: -70m, event: loss, node: n3, pct: 5, seed: 7}
+  - {at: -70m, event: loss, node: n4, pct: 5, seed: 7}
+  - {at: -70m, event: loss, node: n5, pct: 5, seed: 7}
+  - {at: -70m, event: loss, node: n6, pct: 5, seed: 7}
+  - {at: -70m, event: loss, node: n7, pct: 5, seed: 7}
+  - {at: 0, event: loss, node: n1, pct: 22, seed: 1, for: 210s}
+  - {at: 0, event: loss, node: n2, pct: 22, seed: 1, for: 210s}
+  - {at: 0, event: loss, node: n3, pct: 22, seed: 1, for: 210s}
+  - {at: 0, event: loss, node: n4, pct: 22, seed: 1, for: 210s}
+  - {at: 0, event: loss, node: n5, pct: 22, seed: 1, for: 210s}
+  - {at: 0, event: loss, node: n6, pct: 22, seed: 1, for: 210s}
+  - {at: 0, event: loss, node: n7, pct: 22, seed: 1, for: 210s}
+expect_silent: true
+profiles:
+  # Row 16 at any age (cards/degraded.md section 8): a quiet cluster with over half a day of 30m steps
+  # fails about a quarter of its pings from 0 on, for good. Its 24h record is not young, so it reads every
+  # step, learns the new level once those steps are the median and the page ends by itself, as on the
+  # base. A guard at any age would leave the steps under the condition out and hold the page to the end.
+  level-change:
+    cluster: {nodes: 6, warmup: 13h, duration: 13h, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 30, seed: 11, protocols: [icmp]}
+      - {at: 0, event: loss, node: n2, pct: 30, seed: 12, protocols: [icmp]}
+      - {at: 0, event: loss, node: n3, pct: 30, seed: 13, protocols: [icmp]}
+      - {at: 0, event: loss, node: n4, pct: 30, seed: 14, protocols: [icmp]}
+      - {at: 0, event: loss, node: n5, pct: 30, seed: 15, protocols: [icmp]}
+      - {at: 0, event: loss, node: n6, pct: 30, seed: 16, protocols: [icmp]}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [5m, 6m], to: [11h55m, 12h5m]}

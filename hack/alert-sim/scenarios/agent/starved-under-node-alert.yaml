@@ -1,0 +1,20 @@
+# n3 starves on CPU while a stateful filter drops every probe into it, for 20 minutes.
+name: starved-under-node-alert
+description: >-
+  Spec 2.1: the node level explains the node. Its peers cannot reach n3 on the network, which is
+  NodeNetworkDown{node="n3"}; the starvation stays visible in its gauges (the filter leaves the scrape
+  alone), but KconmonAgentStarved stays quiet for a node in the NodeLost or NodeNetworkDown condition
+  (kconmon-ng.agent.over).
+source: alerting design 3.0, sections 2.1 and 4.1, entries 13 and 25
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, for: 20m}
+  - {at: 0, event: iptables, node: n3, direction: ingress, scope: probes, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

@@ -1,0 +1,24 @@
+name: lv-d7-stall-as-long-as-for-beside-hang
+description: 'Levels card line D7 (L1): n6 hangs 20m, n5 stalls 3m beside it, a stall as long as NodesUnreachable''s `for`:
+  NodeLost{n6} only, NU silent. ln''s stall was 2m30s; on integ a290f9e a take at `for` instead of `for` plus an evaluation
+  passes with that one and fails with 3m (vmalert, 15s: NodeLost{n6} at 6m), so the stall is 3m here.'
+source: cards/levels.md section 2, line D7
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 25m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 20m}
+- {at: 0, event: node_hang, node: n5, for: 3m, recover: resume}
+expect:
+- alert: NodeLost
+  labels: {node: n6, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [20m, 21m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [3m30s, 5m30s]
+      to: [20m, 24m]

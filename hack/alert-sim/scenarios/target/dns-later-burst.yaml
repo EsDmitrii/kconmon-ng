@@ -1,0 +1,24 @@
+name: dns-later-burst
+description: An established target failure remains one episode across a later short burst.
+source: task-review-target-2 B1, target part III
+model: "3.0"
+cluster: {nodes: 7, coredns: [n6, n7], duration: 45m, warmup: 35m}
+timeline:
+  - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 36m}
+  - {at: 9m, event: loss, node: n5, pct: 8, seed: 6, for: 3m30s}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 6m], to: [36m, 43m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 11m], to: [36m, 45m]}
+  "control":
+    timeline:
+      - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 36m}
+  "control-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 11m], to: [36m, 45m]}
+    timeline:
+      - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 36m}

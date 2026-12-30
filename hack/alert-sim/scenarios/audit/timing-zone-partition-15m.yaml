@@ -1,0 +1,17 @@
+# Zones z1 (n1-n4) and z2 (n5-n7) cut apart for 15m; controller and Prometheus in z1.
+name: timing-zone-partition-15m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): missed: AgentsMissing '3 missing' + 18 PairWentSilent, nothing zone-scoped. 3.0 target: ZonePartition one series (catalogue 28).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: zone_partition, zones: [z1, z2], for: 15m}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: [n5, n6, n7], destination_zone: auto, source_node: [n1, n2, n3, n4], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: 15m}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n5, n6, n7], source_node: [n5, n6, n7]}, from: 14m30s, to: 15m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n5, n6, n7], source_node: [n5, n6, n7]}, from: 15m30s, to: 15m30s, engine: vmalert}

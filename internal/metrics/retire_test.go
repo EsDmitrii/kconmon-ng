@@ -1,6 +1,7 @@
 package metrics //nolint:revive // var-naming: "metrics" is a valid internal package name, not a stdlib conflict
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -37,9 +38,12 @@ func writePair(m *PrometheusMetrics, dst, dstZone string) {
 		m.ICMPResults.WithLabelValues(rl...).Inc()
 		m.PMTUResults.WithLabelValues(rl...).Inc()
 	}
+	m.TCPFailures.WithLabelValues(append(append([]string{}, l...), "timeout")...).Inc()
 	m.TCPConnectDuration.WithLabelValues(l...).Observe(0.001)
 	m.TCPTotalDuration.WithLabelValues(l...).Observe(0.002)
 	m.UDPRtt.WithLabelValues(l...).Observe(0.001)
+	m.UDPPacketsSent.WithLabelValues(l...).Add(5)
+	m.UDPPacketsReceived.WithLabelValues(l...).Add(4)
 	m.ICMPRtt.WithLabelValues(l...).Observe(0.001)
 	m.MTRTriggered.WithLabelValues(l...).Inc()
 	m.UDPLossRatio.WithLabelValues(l...).Set(1)
@@ -222,4 +226,70 @@ func TestSourceZoneChangeRetiresTheAgentsDNSHTTPAndExternalSeries(t *testing.T) 
 			t.Errorf("%v has series in %d families, want all 14: %v", k, got, left[k])
 		}
 	}
+}
+
+// The packet counters are pair families like the results counters: the 3.0 loss records join and
+// group them by the four peer labels, and departure retires them with the rest.
+func TestUDPPacketCountersCarryThePairLabels(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewPrometheusMetrics("kconmon_ng", reg)
+	writePair(m, "node-b", "zone-b")
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]float64{"kconmon_ng_udp_packets_sent_total": 5, "kconmon_ng_udp_packets_received_total": 4}
+	for _, f := range families {
+		v, ok := want[f.GetName()]
+		if !ok {
+			continue
+		}
+		delete(want, f.GetName())
+		if f.GetType().String() != "COUNTER" || len(f.GetMetric()) != 1 {
+			t.Errorf("%s: type %s with %d series, want one counter series", f.GetName(), f.GetType(), len(f.GetMetric()))
+			continue
+		}
+		var names []string
+		for _, lp := range f.GetMetric()[0].GetLabel() {
+			names = append(names, lp.GetName())
+		}
+		if got := strings.Join(names, ","); got != "destination_node,destination_zone,source_node,source_zone" {
+			t.Errorf("%s labels = %s, want exactly the four peer labels", f.GetName(), got)
+		}
+		if got := f.GetMetric()[0].GetCounter().GetValue(); got != v {
+			t.Errorf("%s = %v, want %v", f.GetName(), got, v)
+		}
+	}
+	for name := range want {
+		t.Errorf("%s is not exported", name)
+	}
+}
+
+func TestTCPFailuresCarryThePairLabelsAndTheReason(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewPrometheusMetrics("kconmon_ng", reg)
+	writePair(m, "node-b", "zone-b")
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range families {
+		if f.GetName() != "kconmon_ng_tcp_failures_total" {
+			continue
+		}
+		if f.GetType().String() != "COUNTER" || len(f.GetMetric()) != 1 {
+			t.Fatalf("type %s with %d series, want one counter series", f.GetType(), len(f.GetMetric()))
+		}
+		var names []string
+		for _, lp := range f.GetMetric()[0].GetLabel() {
+			names = append(names, lp.GetName())
+		}
+		if got := strings.Join(names, ","); got != "destination_node,destination_zone,reason,source_node,source_zone" {
+			t.Errorf("labels = %s, want the four peer labels and reason", got)
+		}
+		return
+	}
+	t.Fatal("kconmon_ng_tcp_failures_total not gathered")
 }

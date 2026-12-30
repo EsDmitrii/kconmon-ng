@@ -1,0 +1,53 @@
+name: reboot-then-pending
+description: >-
+  Card agent-self M1 (P23, triage row 60). n6 reboots gracefully at 2m for 3m; after the return its agent
+  pod stays Pending (image pull) to 35m. The pod arm counts the evaluations the pod is out on a Ready
+  node, so it pages once the pod has been out half a podWindow (7m30s) plus for after the return, as a
+  rollout's stuck pod, not a full podWindow of Ready time later.
+source: card agent-self, line M1; triage row 60
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 2m, event: reboot, node: n6, for: 3m}
+  - {at: 5m, event: agent_pending, node: n6, for: 30m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [13m, 15m], to: [35m, 37m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [13m, 17m], to: [35m, 39m]}
+  "gap90s":
+    timeline:
+      - {at: 2m, event: reboot, node: n6, for: 3m}
+      - {at: 5m, event: agent_pending, node: n6, for: 30m}
+      - {at: 20m, event: scrape_gap, targets: all, for: 90s}
+  "gap5m":
+    timeline:
+      - {at: 2m, event: reboot, node: n6, for: 3m}
+      - {at: 5m, event: agent_pending, node: n6, for: 30m}
+      - {at: 20m, event: scrape_gap, targets: all, for: 5m}
+  "promdown5m":
+    timeline:
+      - {at: 2m, event: reboot, node: n6, for: 3m}
+      - {at: 5m, event: agent_pending, node: n6, for: 30m}
+      - {at: 20m, event: prometheus_down, for: 5m}
+  "hole5m":
+    timeline:
+      - {at: 2m, event: reboot, node: n6, for: 3m}
+      - {at: 5m, event: agent_pending, node: n6, for: 30m}
+      - {at: 20m, event: rule_hole, for: 5m}
+  "evalphase8-21":
+    cluster: {eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}}
+  "young6m":
+    cluster: {warmup: 6m}
+  "repeat":
+    cluster: {nodes: 7, duration: 85m}
+    timeline:
+      - {at: 2m, event: reboot, node: n6, for: 3m}
+      - {at: 5m, event: agent_pending, node: n6, for: 30m}
+      - {at: 49m, event: reboot, node: n6, for: 3m}
+      - {at: 52m, event: agent_pending, node: n6, for: 25m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [13m, 15m], to: [35m, 37m]}
+      - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [60m, 62m], to: [77m, 79m]}

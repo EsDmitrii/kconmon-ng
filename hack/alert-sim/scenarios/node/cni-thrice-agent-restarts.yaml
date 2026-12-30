@@ -1,0 +1,35 @@
+# Three CNI rollouts, n7's agent restarts 10s after each of its breaks (F5).
+name: cni-thrice-agent-restarts
+description: >-
+  The restart loses n7's counters, so the agent's word is gone; the restart exclusion of the fall still applies.
+source: alerting design 3.0, section 4.1, entry 42; P9b (card misc B2)
+model: "3.0"
+cluster: {nodes: 7, duration: 1h10m}
+timeline:
+  - {at: 0m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 1m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 2m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 3m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 4m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 5m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 6m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 20m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 21m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 22m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 23m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 24m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 25m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 26m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 40m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 41m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 42m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 43m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 44m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 45m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 46m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 6m30s, event: agent_crash, node: n7, restart_after: 5s}
+  - {at: 26m30s, event: agent_crash, node: n7, restart_after: 5s}
+  - {at: 46m30s, event: agent_crash, node: n7, restart_after: 5s}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s, duration: 1h10m}}

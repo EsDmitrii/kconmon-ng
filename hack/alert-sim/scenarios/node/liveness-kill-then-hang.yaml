@@ -1,0 +1,45 @@
+name: liveness-kill-then-hang
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 72m
+timeline:
+- at: 0
+  event: reboot
+  node: n5
+  for: 1s
+- at: 2s
+  event: node_hang
+  node: n5
+  for: 70m
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-reboot-never-returns.yaml
+expect:
+- alert: NodeLost
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 32m
+  - 34m
+  to:
+  - 70m
+  - 72m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeLost
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 32m
+      - 37m
+      to:
+      - 70m
+      - 74m

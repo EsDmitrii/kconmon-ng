@@ -1,0 +1,22 @@
+# A policy drops TCP to every node for 12 minutes and the rules miss two evaluations right after the first
+# verdicts. KconmonAgentUnresponsive starts pending on the first verdicts, ahead of the cluster-wide record
+# that quiets it, and the hole must not let that pending run out before the quiet term has its history.
+name: tcp-policy-rule-hole-after-onset
+description: >-
+  Every destination fails TCP while pings pass, the rules are not evaluated from 1m to 3m: one
+  TCPProbesFailingClusterWide, no KconmonAgentUnresponsive for any node. The agent alert reads the
+  verdict at the record's own lag, so its pending clock never starts before TCPProbesFailingClusterWide's.
+source: kconmon-ng 3.0.0 sweep, defect D1 (task AGT)
+model: "3.0"
+cluster: {nodes: 7, duration: 20m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n1, for: 12m}
+  - {at: 0, event: tcp_block, dst: n2, for: 12m}
+  - {at: 0, event: tcp_block, dst: n3, for: 12m}
+  - {at: 0, event: tcp_block, dst: n4, for: 12m}
+  - {at: 0, event: tcp_block, dst: n5, for: 12m}
+  - {at: 0, event: tcp_block, dst: n6, for: 12m}
+  - {at: 0, event: tcp_block, dst: n7, for: 12m}
+  - {at: 1m, event: rule_hole, for: 2m}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [1m30s, 8m30s], to: [12m, 17m]}

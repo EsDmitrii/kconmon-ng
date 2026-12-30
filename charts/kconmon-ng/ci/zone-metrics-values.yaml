@@ -1,6 +1,6 @@
 ---
-# Exercises the 2.2.0 zone plane: the scrape-detail valve at its most aggressive setting, the two
-# zone alerts with retuned knobs, and the dashboard ConfigMaps (the Zone Heatmap now reads the
+# Exercises the 2.2.0 zone plane: the scrape-detail valve at its most aggressive setting, the zone
+# pair PMTU alert with retuned knobs, and the dashboard ConfigMaps (the Zone Heatmap now reads the
 # zone family).
 serviceMonitor:
   enabled: true
@@ -9,11 +9,9 @@ agent:
     detail: zone-only
 prometheusRule:
   enabled: true
-  zoneChecksFailing:
-    threshold: '0.02'
+  pathMtuBlackHole:
+    threshold: '0.25'
     severity: critical
-  zoneLossHigh:
-    threshold: 0.25
     for: 10m
 dashboards:
   enabled: true

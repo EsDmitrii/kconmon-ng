@@ -1,0 +1,61 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 40m30s..42m
+# [node=n5]; PairNetworkDown unexpected [source_node=n5,destination_node=n1] 27m30s..41m; PairNetworkDown
+# unexpected [source_node=n5,destination_node=n2] 27m30s..41m; PairNetworkDown unexpected
+# [source_node=n5,destination_node=n3] 27m30s..41m; PairNetworkDown unexpected
+# [source_node=n1,destination_node=n5] 27m30s..41m; PairNetworkDown unexpected
+# [source_node=n2,destination_node=n5] 27m30s..41m; PairNetworkDown unexpected
+# [source_node=n3,destination_node=n5] 27m30s..41m; base vmalert: NodeNetworkDown ends at 13m, want
+# 40m30s..42m [node=n5]; PairNetworkDown unexpected [source_node=n5,destination
+name: rv-p6-band-scale-up
+description: 'Spec 2.2: adding nodes is planned and pages nothing. n5''s NodeNetworkDown holds through its band;
+  a scale-up that dilutes the share must not end it and page the cut pairs.'
+source: 'harvested from persist/probes/p6-review/c3/tree/hack/alert-sim/scenarios/zp6c3/band-scale-up.yaml (was:
+  P6 review circle 3 probe)'
+model: '3.0'
+cluster:
+  nodes: 9
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  duration: 50m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 40m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+- at: 15m
+  event: node_add
+  node: n8
+  pull: 60s
+- at: 15m
+  event: node_add
+  node: n9
+  pull: 60s
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 6m30s
+  to:
+  - 40m30s
+  - 42m
+row: P6

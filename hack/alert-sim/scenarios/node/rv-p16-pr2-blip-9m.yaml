@@ -1,0 +1,23 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr2-blip-9m
+description: probe, n1-n3 lose 10% from 0 for 30m; n4 loses 5% from 0 for 9m (in the record for a few evaluations while n1-n3
+  are pending)
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 30m}
+- {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 30m}
+- {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 30m}
+- {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 9m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as node/degraded-three-lossy.yaml@blip-9m-60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [10m30s, 12m], to: [37m30s, 40m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 13m30s, to: [39m, 41m30s], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/r2/scen/pr2-blip-9m.yaml
+# Same input and contract as node/degraded-three-lossy.yaml@blip-9m (degraded card, DG5 recovery).
+expect:
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: [n1, n2, n3], scope: node, severity: warning}, from: 13m30s, to: [35m, 37m]}
+row: P16

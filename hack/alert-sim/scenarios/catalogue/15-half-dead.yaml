@@ -1,0 +1,49 @@
+# Half of eight nodes hang for 20 minutes.
+name: 15-half-dead
+description: >-
+  Spec 4.1 #15, half the nodes: four of eight is past the ClusterNetworkDown floor, one cluster
+  series; the dead nodes' NodeLost, the group's NodesUnreachable and the survivors' NodeNetworkDown
+  (the half-cluster guard drops the attribution) all stay quiet under it.
+source: alerting design 3.0, section 4.1, entry 15
+model: "3.0"
+cluster: {nodes: 8, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n8, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n5, n6, n7, n8"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The controller's lost state 15 s sooner (config.controllerAgentTtl moves it the same way): its
+  # NodesUnreachable count leads the pair picture by a resolution more.
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # nodesUnreachable.for shorter than the pair pipeline: the band waits for + L whatever for is. The upper
+  # alerts' for goes down with it: the render refuses an upper for above NodesUnreachable's.
+  "nufor1m":
+    values: {prometheusRule.nodesUnreachable.for: 1m30s, prometheusRule.clusterNetworkDown.for: 1m, prometheusRule.zonePartition.for: 1m}
+  "nufor1m-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodesUnreachable.for: 2m, prometheusRule.clusterNetworkDown.for: 1m, prometheusRule.zonePartition.for: 1m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  "nufor1m30s-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodesUnreachable.for: 2m, prometheusRule.clusterNetworkDown.for: 1m30s, prometheusRule.zonePartition.for: 1m30s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The shortest for with the controller 15 s sooner: the band adds what for falls short of the record read.
+  "nufor30s-60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    values: {prometheusRule.nodesUnreachable.for: 2m, prometheusRule.clusterNetworkDown.for: 30s, prometheusRule.zonePartition.for: 30s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

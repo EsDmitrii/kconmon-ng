@@ -10,6 +10,10 @@ On-demand diagnostics: does this path work right now, from these nodes, with thi
 ## The form
 
 - **Check type**: `tcp`, `udp`, `icmp`, `pmtu`, `dns`, `http`, `mtr`.
+- **Cycles** (MTR only). Leave blank for ten or enter a whole number
+  from 1 to 100. Other input disables Start run. Above 85 cycles the
+  form requests cycles plus 5s per pair and plans the cadence accordingly.
+  The separate MTR Runner uses the default.
 - **Duration**: *Instant* ("One probe per pair, right now.") or `1m` / `5m` / `15m` / `1h` / `6h` / `24h`. For interval runs the caption spells out the plan before you press **Start run**: probe cadence, run length, expected samples per pair, and that the run stays cancellable throughout. MTR and PMTU runs plan their own slower cadence around the per-pair timeout (below): a trace walks up to 30 hops in sequence, and a PMTU probe of a black-holed pair takes up to about 10 s. The caption and the run permalink show that slower plan. Interval durations are bounded server-side at 10 seconds minimum and 24 hours maximum; the ceiling is a day because "leave it running overnight and show me what happened" is the longest question this tool is for.
 - **Sample interval**: *Auto* or a preset. A cadence the server cannot keep is adjusted, and the caption says which limit bit: the 500-samples-per-pair ceiling, or one round over this many pairs cannot finish faster.
 - **Plane**: fixed at `pod`. Definitions and runs probe from the pod network; this release ships no second plane, so the field states the scope rather than offering a choice. `POST /api/v1/runs` answers any plane other than `pod` or empty with 400 `invalid plane`.
@@ -26,10 +30,11 @@ No. Read the throttling model before you point 400 pairs at a small fleet anyway
 
 The form shows a live "~{count} pairs" estimate, and a run fans out to at most **400 pairs**, enforced server-side on the raw sources×destinations product; anything above is refused up front, and the form warns before you try. Within a run, the dispatcher keeps at most **8** probes in flight, and at most **2** of them against any one source agent. That per-source bound sits deliberately under the agent's own on-demand task semaphore, so a run can never win the race against it: the agent refuses overflow outright rather than queueing it, and a run that raced would turn refusals into failed results.
 
-Each dispatched pair gets a timeout, clamped between 1 s and 120 s, with three raised floors:
+Each dispatched pair gets a timeout, clamped between 1 s and 120 s, with four raised floors:
 
-- **MTR pairs get at least 90 s.** A trace walks up to 30 hops in sequence and may first wait behind the agent's semaphore; a shorter deadline gives up on work that is still running.
-- **UDP pairs get at least 5 s.** The UDP probe waits out a full read deadline per lost packet, so its worst case is packets × timeout: 1.25 s with the chart's defaults, already past the general 1 s floor. A pair losing every packet is exactly the pair the run was started to look at, and without this floor it would come back as "dispatch timed out" instead of "100% loss": the measurement replaced by a report that the machinery gave up.
+- **MTR pairs get at least 90 s.** The budget includes time waiting for an agent slot and the final replies.
+- **UDP pairs get at least 5 s.** A UDP probe of a pair that loses every packet runs to its burst deadline, at most packets × packetGap + probeTimeout: 1.1 s with the chart's defaults, already past the general 1 s floor. A pair losing every packet is exactly the pair the run was started to look at, and without this floor it would come back as "dispatch timed out" instead of "100% loss": the measurement replaced by a report that the machinery gave up.
+- **TCP pairs get at least 5 s** (3.0.0+). A TCP probe of a dead or silent pair runs to the agent's `checkers.tcp.timeout`, one deadline for the connect and `/readyz`, 3 s by default. The floor is that default plus 2 s for a slow agent and its semaphore, so the pair reports the probe's own `timeout` instead of "dispatch timed out". The console cannot see an agent's configured timeout: with a longer one, ask for a longer run timeout.
 - **PMTU pairs get at least 15 s.** On a black hole the search waits out one datagram timeout per lost datagram: both full-size attempts, up to 16 bisection steps and two confirmation sends, about 10 s at the shipped 500 ms. A shorter deadline cancels the search midway, and the pair reads *unreachable* instead of the black hole the run was started to find.
 
 ## The run permalink
@@ -49,6 +54,11 @@ The Pairs table shows one row per pair with its most recent probe ("{ok}/{total}
 
 ## Run history
 
+Look for `episode:<node>` in the initiator column. Expand the pair on
+its run page for **Copy as mtr report**. This copies `reportText`,
+available only for [episode runs](routes-mtr.md#reactive-vs-manual-traces).
+
+
 Past runs list under the form with server-side **type** and **status** filters and a *Load older* button; once there are no older runs, a muted "No older runs." takes its place. History needs the database; without one the page says "History is not persisted". When the console cannot read its own configuration (`GET /api/v1/config` failed), that line says "Could not read the console configuration, so whether history is kept is unknown: {error}" instead. When the first page for a filter fails to load, the old rows are cleared and an error line with *Retry* takes their place, with no "No runs yet" or "No runs match these filters" slate under it. Under the [Time Machine](time-machine.md), history is cut to the viewed instant client-side, and the page states the bound: `GET /api/v1/runs` has no time filter, so the cut happens over the loaded pages.
 
 <!-- verified against: web/src/pages/diagnostics.tsx, web/src/pages/run-detail.tsx, web/src/lib/i18n/dict/diagnostics.ts
@@ -56,7 +66,7 @@ Past runs list under the form with server-side **type** and **status** filters a
      (planeNote), web/src/lib/i18n/dict/run-detail.ts (results.truncated, trace.probe,
      trace.sharedRoute, trace.probeFailed, timeline.tick.open, trace.openInExplorer, detail.*),
      internal/console/checks/checks.go (maxPairs=400, maxConcurrency=8, maxPerSourceConcurrency=2,
-     min/maxPerPairTimeout 1s/120s, mtrMinPerPairTimeout=90s, udpMinPerPairTimeout=5s and pmtuMinPerPairTimeout=15s
+     min/maxPerPairTimeout 1s/120s, mtrMinPerPairTimeout=90s, udpMinPerPairTimeout=5s, tcpMinPerPairTimeout=5s (agent default + 2s) and pmtuMinPerPairTimeout=15s
      with why-comments, MinRunDuration=10s, MaxRunDuration=24h, MaxSamplesPerPair=500),
      internal/console/httpapi/runs.go resolveRunDestination (pmtu, udp, dns, http + target/adhoc -> 422 with per-type detail),
      handleRunsCreate (checks.ValidatePlane -> 400, MaxNodeNameLen 253, MaxAddressLen 2048), web/src/pages/run-detail.tsx

@@ -16,11 +16,12 @@ import (
 resolveIdentity builds what this agent asserts about itself at registration.
 
 The agent block (nodeName/advertiseAddress/zone) arrives already env-overridden by the config
-loader; only the pure pod identity — KCONMON_NG_POD_NAME and KCONMON_NG_POD_IP — is read from the
-environment here, because those describe a Pod and are never config keys. Every value has a
-bare-host fallback: hostname for the names, the outbound interface for the address. The result must
-pass the controller's validateAgentMeta unchanged — that is the whole design: external agents need
-no server-side accommodation.
+loader; only the pure pod identity — KCONMON_NG_POD_NAME, KCONMON_NG_POD_IP and KCONMON_NG_POD_UID —
+is read from the environment here, because those describe a Pod and are never config keys. Every
+value but the UID has a bare-host fallback: hostname for the names, the outbound interface for the
+address; a bare host has no pod UID to send. The result must pass the controller's
+validateAgentMeta unchanged — that is the whole design: external agents need no server-side
+accommodation.
 */
 func resolveIdentity(cfg *config.Config) (model.AgentInfo, error) {
 	hostname, _ := os.Hostname()
@@ -35,6 +36,7 @@ func resolveIdentity(cfg *config.Config) (model.AgentInfo, error) {
 	}
 
 	podName := os.Getenv("KCONMON_NG_POD_NAME")
+	podUID := os.Getenv("KCONMON_NG_POD_UID")
 	var labels map[string]string
 	if podName == "" {
 		// No pod name means no Pod: fall back to the hostname (the pre-M6
@@ -44,6 +46,8 @@ func resolveIdentity(cfg *config.Config) (model.AgentInfo, error) {
 			podName = nodeName
 		}
 		labels = map[string]string{model.LabelExternal: "true"}
+		// A stray UID would name a pod this agent does not run in.
+		podUID = ""
 	}
 	if os.Getenv("KCONMON_NG_HOST_NETWORK") == "true" {
 		// Set by the chart under agent.hostNetwork: the advertised address is then a node IP and
@@ -60,12 +64,14 @@ func resolveIdentity(cfg *config.Config) (model.AgentInfo, error) {
 	}
 
 	return model.AgentInfo{
-		ID:       fmt.Sprintf("%s-%s", nodeName, podName),
+		ID:       model.AgentID(nodeName, podName),
 		NodeName: nodeName,
 		PodName:  podName,
 		PodIP:    addr,
+		PodUID:   podUID,
 		Zone:     cfg.Agent.Zone,
 		Labels:   labels,
+		HostIP:   hostIPFor(addr, labels[model.LabelHostNetwork] == "true", labels[model.LabelExternal] == "true"),
 	}, nil
 }
 

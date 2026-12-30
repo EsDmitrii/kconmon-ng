@@ -1,0 +1,51 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-fb-kubelet-dead-then-cut
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: 0
+  event: kubelet_down
+  node: n5
+- at: 10m
+  event: iptables
+  node: n5
+  direction: ingress
+  for: 25m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 17m30s
+      - 19m
+      to:
+      - 37m
+      - 37m30s
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-kubelet-dead-then-cut.yaml
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 16m
+  - 16m30s
+  to:
+  - 35m30s
+  - 36m

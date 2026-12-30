@@ -1,0 +1,20 @@
+# The CNI agent restarts node by node, a minute apart; each node's pod datapath is gone for 20s.
+name: 42-cni-rollout
+description: >-
+  Spec 4.1 #42. A CNI rollout is planned. Twenty seconds without a pod datapath loses a few probes
+  and keeps the agent registered (its controller stream survives the keepalive), so no verdict holds
+  long enough to page.
+source: alerting design 3.0, section 4.1, entry 42
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 1m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 2m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 3m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 4m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 5m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 6m, event: pod_net_down, node: n7, for: 20s}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

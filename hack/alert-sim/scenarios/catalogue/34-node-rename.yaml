@@ -1,0 +1,14 @@
+# A node leaves after a drain and comes back under a new name.
+name: 34-node-rename
+description: >-
+  Spec 4.1 #34, the agent identity part: n7 is removed and n8 joins with a fresh agent (60s pull).
+  The old name's series go with its Node, the new one starts pending and registers; nothing pages.
+source: alerting design 3.0, section 4.1, entry 34
+model: "3.0"
+cluster: {nodes: [n1, n2, n3, n4, n5, n6, n7, n8], duration: 30m}
+timeline:
+  - {at: 0, event: node_remove, node: n7}
+  - {at: 3m, event: node_add, node: n8, pull: 60s}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

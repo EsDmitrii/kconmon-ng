@@ -1,0 +1,104 @@
+# Preserve directional entry, recovery, ownership and both maturity branches.
+family: degraded
+card: cards/degraded.md
+cells:
+- degraded/recovered-before-three.yaml
+- degraded/strong-loss-recovery.yaml
+- degraded/bursty-loss.yaml
+- degraded/bursty-loss-5m.yaml
+- target/dns-bursty-loss.yaml
+- target/external-bursty-loss.yaml
+- degraded/cluster-degraded-fresh-install.yaml@60s
+- group/cluster-degraded-over-baseline.yaml@
+- history/chronic-loss-one-node.yaml@3pct
+- degraded/down-then-stray.yaml
+- degraded/cluster-chronic-tail.yaml@hole-5m
+- node/degraded-hover.yaml@h2
+- node/degraded-hover.yaml@h2-60s
+- node/degraded-three-lossy.yaml@60s
+- node/degraded-three-lossy.yaml@38-60s
+- node/degraded-three-lossy.yaml@blip-9m
+- node/degraded-three-lossy.yaml@joiner
+- pair/udp-loss.yaml@
+- pair/pair-down-hover.yaml@
+- degraded/cluster-moderate-loss.yaml@
+- degraded/cluster-moderate-loss.yaml@60s
+- degraded/cluster-moderate-loss.yaml@lone-over-wide-60s
+- degraded/cluster-degraded-fresh-install.yaml@long-fault-2h-60s
+- node/rv-p16-pr-three-30.yaml@60s
+- catalogue/26-node-link-loss.yaml@
+- catalogue/26-node-link-loss.yaml@60s
+- degraded/cluster-degraded-fresh-install.yaml@long-fault-2h
+- group/cluster-degraded-over-baseline.yaml@level-change
+- degraded/node-then-cluster-tcp.yaml
+- node/rv-p16-pr-three-30.yaml@
+base:
+- spec: degraded/strong-loss-recovery.yaml
+  repeat6m_onset: {base: 3m30s}
+  subject: n5
+  anchors:
+    firing: 16m
+- spec: degraded/cluster-moderate-loss.yaml
+  repeat6m_onset: {base: 3m30s}
+  repeat6m_pulse: true
+  subject: n1
+  anchors:
+    firing: 10m
+  # M1 is still arming at 10m. Keep that probe and also stall a firing page.
+  rule_hole:
+    pending: 10m
+    firing: 15m
+    # After the stall allow two record evaluations and the 2m cluster timer.
+    pending_for: 2m
+  # With only 6m of clean history the 15m median crosses earlier on both profiles.
+  young_onset: 10m
+operators:
+- O1
+- O2
+- O3
+- O4
+- O5
+- O6
+- O7
+- O8
+- O9
+- O10
+- O12
+readers: []
+mutants:
+- id: relax-through-wide-loss
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: abs(%s - %s) * (1 - %s * %s)
+  new: abs(%s - %s) * (1 - 0 * %s * %s)
+  cell: degraded/recovered-before-three.yaml@
+- id: keep-on-old-mean
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: '{{- $mot := printf "max_over_time(kconmon:pair_udp_loss:ratio_fast[%s]) > 0"'
+  new: '{{- $mot := printf "max_over_time(kconmon:pair_udp_loss:ratio_fast[%s]) >= 0"'
+  cell: degraded/strong-loss-recovery.yaml@60s-no-cluster
+- id: m-guard-1h-only
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: '{{- $day := printf "(quantile_over_time(0.5, %s[24h:30m]) unless on (source_node, destination_node) %s or quantile_over_time(0.5, %s[24h:30m]))" $pf $young $clean }}'
+  new: '{{- $day := printf "quantile_over_time(0.5, %s[24h:30m])" $pf }}'
+  cell: degraded/cluster-degraded-fresh-install.yaml@long-fault-2h
+- id: m-guard-any-age
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: '{{- $day := printf "(quantile_over_time(0.5, %s[24h:30m]) unless on (source_node, destination_node) %s or quantile_over_time(0.5, %s[24h:30m]))" $pf $young $clean }}'
+  new: '{{- $day := printf "quantile_over_time(0.5, %s[24h:30m])" $clean }}'
+  cell: group/cluster-degraded-over-baseline.yaml@level-change
+- id: m-dhold-off
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  # Make the hold branch empty, retaining the half-cluster alternative.
+  old: "(min_over_time(kconmon:cluster_degraded_hold:bool[{{ $d }}]) > 0"
+  new: "(min_over_time(kconmon:cluster_degraded_hold:bool[{{ $d }}]) > 2"
+  cell: degraded/node-then-cluster-tcp.yaml
+- id: share-outside-band
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: (%v - %v * (%s < bool 1))
+  new: (%v - 0 * %v * (%s < bool 1))
+  cell: node/degraded-hover.yaml@h2
+- id: band-explained-off
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: '%s%s%s" $p $k $thr $now $own $x -}}'
+  new: '%s%s%s" $p $k $thr $now $own "" -}}'
+  cell: node/rv-p16-pr-three-30.yaml@

@@ -16,7 +16,7 @@ import { DEFAULT_LOCALE, type Locale, defineDict, type Dictionary } from "@/lib/
  *   - `kind` (pair-loss, raw, …). The template's identifier, likewise written
  *     by the select and stored. Its BLURB — the sentence after the em dash in
  *     the option — is ours and does translate.
- *   - `renderedExpr`, `syncMessage`, every problem+json detail, the import
+ *   - `renderedExpr`, `syncMessage`, `nameConflict`, every problem+json detail, the import
  *     report's per-item reasons, and reservedLabelMessage. The last one is the
  *     odd-looking case and it is deliberate: that string is the SERVER's own
  *     sentence, reproduced so the client and the server refuse a reserved
@@ -45,10 +45,7 @@ const en = {
   "loading": "Loading…",
   "permission.requires": "Requires the {permission} permission",
   "cancel": "Cancel",
-  "gate.read":
-    "Alert rules are what this console asks Prometheus to evaluate, and the foreign rules beside them are objects in " +
-    "its namespace. Every built-in role holds alerts:read; a role that does not sees this instead of a page firing " +
-    "requests it cannot read the answers to.",
+  "gate.read": "Ask an administrator for alerts:read to view alert rules in this namespace.",
 
   /* ── duration parsing. The grammar's own letters stay; the sentence around
         them is ours. ──────────────────────────────────────────────────── */
@@ -110,6 +107,8 @@ const en = {
   "row.delete.verb": "Delete",
   "row.confirmDelete.verb": "Confirm delete",
   "row.renderedExpr": "Rendered expression",
+  /* A rule saved before a chart upgrade took its alert name; the sentence beside it is the server's. */
+  "row.nameConflict": "name taken by the chart",
   "row.forLine": "for {duration} · last applied {at}",
   "row.never": "never",
   "row.syncAck": "Reconcile requested. The outcome lands on this row as its sync status — it is not known yet.",
@@ -150,7 +149,9 @@ const en = {
      it is a mark, not a word. */
   "form.enumUnset": "—",
   "form.targetFallbackHint": "Type the exact target name — this console cannot list them for you here.",
-  "form.noParams": "This template takes no parameters. How long the condition must hold is the rule's own “for”.",
+  "form.noParams":
+    "This template takes no parameters. It waits until the agent has been missing for most of 15 minutes (lost: all " +
+    "of 10) by itself; the rule's “for” adds to that.",
   "form.unknownKind":
     "This build has no template for “{kind}”, so it cannot show you its parameters or render an expression from " +
     "them. Pick a kind above; saving this one is refused by the server.",
@@ -194,7 +195,7 @@ const en = {
   "kind.zone-latency": "cross-zone latency quantile",
   "kind.dns-failures": "DNS failure share",
   "kind.http-ttfb": "HTTP time-to-first-byte",
-  "kind.agent-missing": "registered agents below expected",
+  "kind.agent-missing": "agent missing on a node",
   "kind.external-target-down": "external target failing",
   "kind.raw": "hand-written PromQL",
 
@@ -308,10 +309,7 @@ export const alertingDict: Dictionary<AlertingKey> = defineDict(en, {
   "loading": "Загрузка…",
   "permission.requires": "Нужно право {permission}",
   "cancel": "Отмена",
-  "gate.read":
-    "Правила оповещений консоль отдаёт на вычисление Prometheus, а чужие правила рядом лежат объектами в её " +
-    "пространстве имён. Право alerts:read есть у всех встроенных ролей. Роль без него видит эту карточку вместо " +
-    "страницы, которая шлёт запросы и не может прочитать ответы.",
+  "gate.read": "Чтобы видеть правила оповещений в этом пространстве имён, запросите у администратора право alerts:read.",
 
   "duration.notADuration": "«{text}» не похоже на длительность: напишите число и единицу, например 30s, 5m или 2h",
   "duration.noUnit": "у «{text}» нет единицы: напишите {digits}s, {digits}m или {digits}h",
@@ -358,6 +356,7 @@ export const alertingDict: Dictionary<AlertingKey> = defineDict(en, {
   "row.delete.verb": "Удалить",
   "row.confirmDelete.verb": "Подтвердить удаление",
   "row.renderedExpr": "Сформированное выражение",
+  "row.nameConflict": "имя занято чартом",
   "row.forLine": "for {duration} · применено {at}",
   "row.never": "никогда",
   "row.syncAck":
@@ -392,7 +391,9 @@ export const alertingDict: Dictionary<AlertingKey> = defineDict(en, {
   "form.noSuchTarget": "{name} (такой цели нет)",
   "form.enumUnset": "—",
   "form.targetFallbackHint": "Введите точное имя цели: список здесь консоль показать не умеет.",
-  "form.noParams": "У этого шаблона нет параметров. Сколько держится условие, решает собственное «for» правила.",
+  "form.noParams":
+    "У этого шаблона нет параметров. Он сам ждёт, пока агента нет большую часть 15 минут (lost: все 10), а «for» " +
+    "правила добавляется сверху.",
   "form.unknownKind":
     "В этой сборке нет шаблона для «{kind}», поэтому ни параметров, ни выражения она не покажет. Выберите вид " +
     "выше: сохранить этот сервер откажется.",
@@ -428,7 +429,7 @@ export const alertingDict: Dictionary<AlertingKey> = defineDict(en, {
      and dict/matrix.ts's legend is where an operator learned it. */
   "kind.dns-failures": "доля сбоев DNS",
   "kind.http-ttfb": "HTTP: время до первого байта",
-  "kind.agent-missing": "зарегистрированных агентов меньше ожидаемого",
+  "kind.agent-missing": "на узле нет агента",
   "kind.external-target-down": "внешняя цель сбоит",
   "kind.raw": "PromQL вручную",
 

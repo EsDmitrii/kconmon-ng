@@ -14,6 +14,7 @@ import (
 
 	"github.com/EsDmitrii/kconmon-ng/internal/console/checks"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/store"
+	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
 
 // EnrichmentReader is the READ half of store.EnrichmentStore, narrowed the same way EventLister
@@ -331,6 +332,25 @@ type mtrTraceResponse struct {
 	// RunID names the run this trace was recorded in, so a trace can be followed back to the
 	// diagnostics permalink it came from. Empty for a trace whose run has aged out.
 	RunID string `json:"runId,omitempty"`
+	// Episode is set on a trace an agent took on its own during a loss episode (uplink card 4.4):
+	// the page badges it and copies its text.
+	Episode *mtrEpisodeResponse `json:"episode,omitempty"`
+}
+
+// mtrEpisodeResponse is what an episode trace adds to a trace row: the report's id, why it ran, and
+// the report as text (`mtr -r` under its three header lines), byte for byte what the agent rendered.
+type mtrEpisodeResponse struct {
+	ReportID string             `json:"reportId"`
+	Trigger  model.TraceTrigger `json:"trigger"`
+	Text     string             `json:"text"`
+}
+
+func episodeOf(result json.RawMessage) *mtrEpisodeResponse {
+	rep, ok := checks.EpisodeReportFrom(result)
+	if !ok {
+		return nil
+	}
+	return &mtrEpisodeResponse{ReportID: rep.ID, Trigger: rep.Trigger, Text: checks.EpisodeText(rep)}
 }
 
 type mtrTracesResponse struct {
@@ -422,6 +442,7 @@ func (s *Server) handleMTRSnapshotTraces(w http.ResponseWriter, r *http.Request)
 			Error:      trace.Error,
 			Hops:       encoded,
 			RunID:      trace.RunID,
+			Episode:    episodeOf(trace.Result),
 		})
 	}
 	writeJSON(w, mtrTracesResponse{Traces: out, NextCursor: page.NextCursor, Scanned: len(page.Traces)})

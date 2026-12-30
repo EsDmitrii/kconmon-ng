@@ -1,0 +1,29 @@
+# A policy lifted one destination at a time; the agent of the last blocked destination crashloops while it
+# alone holds the fired alert, and goes on crashlooping after the policy is gone.
+name: tcp-policy-tail-crashloop
+description: >-
+  As tcp-policy-lifted-slowly, with n7 blocked to 45m. n7's agent crashloops from 38m to 60m. The alert
+  carries n7 while its agent is down only for factWindow + gapBridge past the last measured failure, so
+  it ends about 10m (14m at 60s) after the crashloop starts instead of staying open for the whole
+  crashloop next to KconmonAgentsMissing{n7}, which is the crashloop's page.
+source: kconmon-ng 3.0.0 triage, row 64 (P25 review, circle 1)
+model: "3.0"
+cluster: {nodes: 7, duration: 80m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - {at: 0, event: tcp_block, dst: n7, for: 45m}
+  - {at: 38m, event: agent_crashloop, node: n7, for: 22m}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [47m30s, 49m]}
+  - {alert: KconmonAgentsMissing, labels: {node: n7, scope: agent, severity: warning}, from: [46m, 49m], to: [60m, 70m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [51m, 56m]}
+      - {alert: KconmonAgentsMissing, labels: {node: n7, scope: agent, severity: warning}, from: [46m, 51m], to: [60m, 72m]}

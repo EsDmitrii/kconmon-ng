@@ -1,0 +1,71 @@
+# The TCP policy was active at 2m. The collector misses 3m through 7m.
+# Each source has one destination. An empty median means the pair was excluded.
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: exclude a residual TCP ratio after a five minute interruption
+    interval: 1m
+    input_series:
+      - &up {series: 'up{job="kconmon",node="a"}', values: '1x2 _x5 1x2'}
+      - &wide {series: 'kconmon:tcp_wide:bool', values: '1x2 _x5 1x2'}
+      - &prior {series: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="b"}', values: '1x2 _x5 0x2'}
+      - &ratio {series: 'kconmon:pair_fail:ratio_fast{source_node="a",destination_node="b"}', values: '_x10 0.25'}
+      - &fail {series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="b",result="fail"}', values: '0x2 _x5 10 10 10'}
+      - &ok {series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="b",result="success"}', values: '0x2 _x5 10 20 30'}
+      - &ping {series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="b",result="fail"}', values: '0x2 _x5 0x2'}
+      - &udp {series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="b",result="fail"}', values: '0x2 _x5 0x2'}
+    promql_expr_test:
+      - &query {expr: 'test:source_median', eval_time: 10m, exp_samples: []}
+  - name: the last pre-gap verdict was already clear
+    interval: 1m
+    input_series: [*up, *wide, {<<: *prior, values: '1 1 0 _x5 0x2'}, *ratio, *fail, *ok, *ping, *udp]
+    promql_expr_test: &keep
+      - {<<: *query, exp_samples: [{labels: 'test:source_median{source_node="a"}', value: 0.25}]}
+  - name: healthy scrapes rule out a collector interruption
+    interval: 1m
+    input_series: [{<<: *up, values: '1x10'}, *wide, *prior, *ratio, *fail, *ok, *ping, *udp]
+    promql_expr_test: *keep
+  - name: missing latest TCP failure sample
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, {<<: *fail, values: '0x2 _x5 10 10 _'}, *ok, *ping, *udp]
+    promql_expr_test: *keep
+  - name: missing latest TCP success sample
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, *fail, {<<: *ok, values: '0x2 _x5 10 20 _'}, *ping, *udp]
+    promql_expr_test: *keep
+  - name: missing middle TCP failure sample
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, {<<: *fail, values: '0x2 _x5 10 _ 10'}, *ok, *ping, *udp]
+    promql_expr_test: *keep
+  - name: missing middle TCP success sample
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, *fail, {<<: *ok, values: '0x2 _x5 10 _ 30'}, *ping, *udp]
+    promql_expr_test: *keep
+  - name: a new TCP failure followed by a successful minute
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, {<<: *fail, values: '0x2 _x5 10 11 11'}, *ok, *ping, *udp]
+    promql_expr_test: *keep
+  - name: a reset in the TCP failure counter
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, {<<: *fail, values: '0x2 _x5 10 0 0'}, *ok, *ping, *udp]
+    promql_expr_test: *keep
+  - name: a recent ICMP loss
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, *fail, *ok, {<<: *ping, values: '0x2 _x5 0 1 1'}, *udp]
+    promql_expr_test: *keep
+  - name: a recent UDP loss
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, *fail, *ok, *ping, {<<: *udp, values: '0x2 _x5 0 1 1'}]
+    promql_expr_test: *keep
+  - name: no fresh TCP successes
+    interval: 1m
+    input_series: [*up, *wide, *prior, *ratio, *fail, {<<: *ok, values: '0x2 _x5 10 20 20'}, *ping, *udp]
+    promql_expr_test: *keep
+  - name: the cluster policy and the pair both cleared during the gap
+    interval: 1m
+    input_series: [*up, {<<: *wide, values: '1x2 _x5 0x2'}, *prior, *ratio, *fail, *ok, *ping, *udp]
+    promql_expr_test: [*query]
+  - name: a new cluster policy cannot explain an older isolated failure
+    interval: 1m
+    input_series: [*up, {<<: *wide, values: '0x2 _x5 1x2'}, *prior, *ratio, *fail, *ok, *ping, *udp]
+    promql_expr_test: *keep

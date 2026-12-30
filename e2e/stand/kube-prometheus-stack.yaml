@@ -1,0 +1,48 @@
+---
+# kube-prometheus-stack values for the rules stand: the operator and one Prometheus that picks up every
+# ServiceMonitor and PrometheusRule (the chart's carry no release label), nothing else. Both run on the
+# control plane, which no chaos scenario takes down.
+fullnameOverride: kps
+defaultRules:
+  create: false
+alertmanager:
+  enabled: false
+grafana:
+  enabled: false
+prometheusOperator:
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+kubeStateMetrics:
+  enabled: false
+nodeExporter:
+  enabled: false
+kubernetesServiceMonitors:
+  enabled: false
+prometheus:
+  prometheusSpec:
+    # The promtool version CI tests the rules with (.github/actions/rule-tools/action.yml, "Install promtool").
+    image:
+      tag: v3.17.0
+    retention: 1d
+    nodeSelector:
+      node-role.kubernetes.io/control-plane: ""
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+    # Everything but the copies stand.sh renders for vmalert when both stacks run (metrics=both).
+    serviceMonitorSelector:
+      matchExpressions:
+        - {key: kconmon-stand/engine, operator: NotIn, values: [vmalert]}
+    ruleSelector:
+      matchExpressions:
+        - {key: kconmon-stand/engine, operator: NotIn, values: [vmalert]}
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    probeSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false

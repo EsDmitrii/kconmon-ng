@@ -1,0 +1,23 @@
+# An external agent keeps registering through the gateway, but Prometheus cannot scrape it for 25 minutes.
+name: 32-external-agent-unscraped
+description: >-
+  Spec 4.1 #32: the external agent lives, so it is KconmonAgentNotReporting{ext1} and not
+  KconmonExternalAgentDown, which reads the controller's lost state; the dead agent is
+  KconmonExternalAgentDown alone (self/external-agent-down has its timing).
+source: alerting design 3.0, section 4.1, entry 32
+model: "3.0"
+cluster: {nodes: 7, external_agents: [ext1], duration: 40m}
+timeline:
+  - {at: 0, event: external_agent_unscraped, agent: ext1, for: 25m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {node: ext1, scope: agent, severity: warning}, from: [10m, 12m], to: [25m, 25m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {node: ext1, scope: agent, severity: warning}, from: [10m, 13m], to: [25m, 27m]}
+  "dead":
+    timeline:
+      - {at: 0, event: external_agent_down, agent: ext1, for: 25m}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: ext1, scope: self, severity: warning}, from: [5m30s, 6m30s], to: [25m, 26m]}

@@ -1,0 +1,23 @@
+# n4's agent pod is Pending for 12 minutes, starts, and restarts once 30 seconds later.
+name: pending-then-restart
+description: >-
+  One restart's CrashLoopBackOff is out of service only while it lasts, in the recent arm as in the
+  majority: after the pending pod starts, the alert holds through the restart and resolves about a
+  minute after it, not 6 minutes later as a crashloop does.
+source: alerting design 3.0, section 3.5 (KconmonAgentsMissing)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: agent_pending, node: n4, for: 12m}
+  - {at: 12m30s, event: agent_crash, node: n4, restart_after: 10s}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n4, scope: agent, severity: warning}, from: [8m30s, 9m30s], to: [13m, 14m]}
+profiles:
+  # Two restarts five minutes apart, then the pod Pending for 2m: about 2.5 minutes out of service,
+  # not most of 15m; counting each restart's CrashLoopBackOff as 6m would page at 10m.
+  "restarts-then-pending":
+    timeline:
+      - {at: 0, event: agent_crash, node: n4, restart_after: 10s}
+      - {at: 5m, event: agent_crash, node: n4, restart_after: 10s}
+      - {at: 9m, event: agent_pending, node: n4, for: 2m}
+    expect_silent: true

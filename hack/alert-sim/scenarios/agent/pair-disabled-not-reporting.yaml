@@ -1,0 +1,16 @@
+name: pair-disabled-not-reporting
+description: A disabled pair alert cannot explain a separate scrape failure.
+source: task-review-agent-self-2 B2, agent-self N3
+model: "3.0"
+cluster: {nodes: 7, prometheus: n2, duration: 36m, warmup: 25m}
+values: {prometheusRule.pairNetworkDown.enabled: false}
+timeline:
+  - {at: 0, event: scrape_gap, targets: [n5], for: 30m}
+  - {at: 2m, event: pair_block, a: n3, b: n5, for: 25m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [10m, 13m], to: [30m, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  control:
+    timeline: [{at: 0, event: scrape_gap, targets: [n5], for: 30m}]

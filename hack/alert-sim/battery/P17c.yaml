@@ -1,0 +1,47 @@
+# Battery of P17c (cards/degraded.md, B1 under the owner's rule of 12.12: three lossy nodes of seven page
+# three NodeNetworkDegraded). Red on 42e9a1c in vmalert: the blipping or joining fourth node enters the node
+# record on the cluster band's terms for an evaluation, then stays on its pairs into the three lossy nodes,
+# exactly half of its pairs and over the band's 0.4 share, so half the nodes hold and ClusterNetworkDegraded
+# takes the event; Prometheus never lets it in there. A member under the band now needs threshold of its pairs.
+family: degraded
+card: degraded
+cells:
+  # B1: one name in both engines, the three node pages
+  - {cell: node/degraded-three-lossy.yaml@blip-8m30s, step: B1}
+  - {cell: node/degraded-three-lossy.yaml@joiner, step: B1}
+  # UT6a's cell, the same defect at N=3: n08 and n09 enter with n10 under the band and stayed on their one
+  # pair of two into n10, so Prometheus paged ClusterNetworkDegraded instead of NodeNetworkDegraded{n10}
+  - {cell: history/uplink-adm-kuber-10-1111.yaml@tcf, step: B1}
+base:
+  # O9 (evaluation and scrape phases, vmalert group order) on S1, the same file's base and 60s profiles: an
+  # evaluation order that splits the engines again shows here.
+  - spec: node/degraded-three-lossy.yaml
+    subject: n4
+    # S1: off-grid scrapes change whether the sources arm holds for 2m.
+    # Pin the recorded decision as well as the single alert family it owns.
+    scrape_phase_7_13:
+      base:
+        expect_records:
+          # Prometheus arms briefly at 5m before there are any nodes to own.
+          # The ownership state distinguishes that pulse from a cluster page.
+          - {record: "kconmon:cluster_degraded_hold:bool", max_over: [4m, 5m], value: 2, engine: prometheus}
+          - {record: "kconmon:cluster_degraded_hold:bool", max_over: [5m30s, 15m], value: 1, engine: prometheus}
+          - {record: "kconmon:cluster_degraded_hold:bool", max_over: [4m, 15m], value: 2, engine: vmalert}
+          - {record: "kconmon:node_degraded_owner:state", labels: {node: [n4, n5, n6]}, max_over: [4m, 15m], value: 1, engine: prometheus}
+          - {record: "kconmon:node_degraded_owner:state", labels: {node: [n4, n5, n6]}, max_over: [4m, 15m], value: 2, engine: vmalert}
+        # Recovery at 15m plus the 6m keep at this resolution (A3.2).
+        # The episode oracle allows one evaluation either way.
+        expect:
+          - {alert: NodeNetworkDegraded, labels: {node: [n4, n5, n6], scope: node, severity: warning}, from: 11m30s, to: 21m, engine: prometheus}
+          - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 10m, to: 21m, engine: vmalert}
+operators: [O9]
+readers: []
+mutants:
+  # the band's 0.4 share for a member too: the split comes back
+  - id: band-member-share
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (printf "1.2 - 0.4 * %s" $relax) -}}
+    new: |-
+      $k -}}
+    cell: node/degraded-three-lossy.yaml@blip-8m30s

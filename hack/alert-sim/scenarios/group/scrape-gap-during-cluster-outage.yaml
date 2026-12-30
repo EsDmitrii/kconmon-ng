@@ -1,0 +1,23 @@
+# Half of eight nodes hang for 20 minutes; every scrape fails for 2 minutes in the middle.
+name: scrape-gap-during-cluster-outage
+description: >-
+  A Prometheus gap reads as nothing new for the group alerts too: with no pair verdict at all, the
+  last ones hold for gapBridge, so ClusterNetworkDown keeps firing through the gap and the node
+  conditions, held as well, do not hand the page to NodesUnreachable. The node list reads the held
+  verdicts too, so it is not empty in the gap.
+source: alerting design 3.0, sections 2.2 and 3.4
+model: "3.0"
+cluster: {nodes: 8, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n8, for: 20m, restart_after: 60s}
+  - {at: 8m, event: scrape_gap, targets: all, for: 2m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n5, n6, n7, n8"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

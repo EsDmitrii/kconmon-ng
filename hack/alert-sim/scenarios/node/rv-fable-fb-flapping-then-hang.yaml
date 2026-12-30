@@ -1,0 +1,53 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-fb-flapping-then-hang
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 60m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 60s
+  recover: resume
+- at: 10m
+  event: node_hang
+  node: n5
+  for: 60s
+  recover: resume
+- at: 20m
+  event: node_hang
+  node: n5
+  for: 60s
+  recover: resume
+- at: 30m
+  event: node_hang
+  node: n5
+  for: 25m
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-flapping-then-hang.yaml
+expect:
+- alert: NodeLost
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 33m30s
+  - 34m
+  to:
+  - 55m
+  - 55m30s
+- alert: NodeNetworkFlapping
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 22m30s
+  - 23m30s

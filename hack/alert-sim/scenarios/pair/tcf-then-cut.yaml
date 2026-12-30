@@ -1,0 +1,15 @@
+# TCP alone between n3 and n6 loses about four packets in five for 8 minutes, then the pair is cut both ways for 8.
+name: tcf-then-cut
+description: >-
+  A TCP filter that turns into a dead path is two troubles in turn: TCPChecksFailing while pings
+  answer, and once pings are lost too it resolves (its hold needs the pings answering) and
+  PairNetworkDown takes the cut after its for.
+source: alerting design 3.0, sections 2.3 and 3.5 (TCPChecksFailing, PairNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, duration: 25m}
+timeline:
+  - {at: 0, event: loss, pct: 80, pair: [n3, n6], protocols: [tcp], for: 8m, seed: 3}
+  - {at: 8m, event: pair_block, a: n3, b: n6, for: 8m}
+expect:
+  - {alert: TCPChecksFailing, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m30s, 5m30s], to: [8m30s, 9m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [11m30s, 12m30s], to: [17m, 17m30s]}

@@ -1,0 +1,1311 @@
+# Rule unit test (promtool, vmalert-tool) for the agent-missing template; templates_engines_test.go writes the rule
+# file it names from the renderer's own output. Every node is healthy until 16m: the template reads 15 minutes of
+# history and the node's Ready gauge from 15 minutes ago. The last two groups lose an agent from 4m: the lost arm
+# needs 10 minutes of it and the Ready gauge from 10 minutes ago, so nothing can page before 14m. The first group
+# and the crashloop groups have no kconmon:agent_missing:bool, as without the chart's rules; the two record groups
+# carry it; the last two carry the chart's cluster and zone records without it.
+rule_files:
+  - agent_missing.rules.yaml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      # n1: no agent on a Ready, schedulable node from 16m.
+      - series: 'kconmon_ng_node_agent{node="n1",zone="a",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n1",zone="a",state="absent",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent{node="n1",zone="a",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n1",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n1",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n1",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n1",zone="a"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n1",zone="a"}'
+        values: '1x99'
+      # n2: absent 16m-19m, then lost: the lost branch, one series per node.
+      - series: 'kconmon_ng_node_agent{node="n2",zone="a",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n2",zone="a",state="absent",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kconmon_ng_node_agent{node="n2",zone="a",state="lost",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon_ng_node_agent_pod{node="n2",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n2",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n2",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n2",zone="a"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n2",zone="a"}'
+        values: '1x99'
+      # n3: absent on a node NotReady from 16m: the node's own alert.
+      - series: 'kconmon_ng_node_agent{node="n3",zone="a",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n3",zone="a",state="absent",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent{node="n3",zone="a",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n3",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n3",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n3",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n3",zone="a"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_schedulable{node="n3",zone="a"}'
+        values: '1x99'
+      # n4: absent on a cordoned node: maintenance.
+      - series: 'kconmon_ng_node_agent{node="n4",zone="a",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n4",zone="a",state="absent",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent{node="n4",zone="a",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n4",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n4",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n4",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n4",zone="a"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n4",zone="a"}'
+        values: '1x31 0x68'
+      # n5: lost from 16m while the chart pages the node until 21m, then 10 more minutes of hold.
+      - series: 'kconmon_ng_node_agent{node="n5",zone="b",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n5",zone="b",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n5",zone="b",state="lost",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent_pod{node="n5",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n5",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n5",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n5",zone="b"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n5",zone="b"}'
+        values: '1x99'
+      - series: 'kconmon:node_down:bool{node="n5",zone="b"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      # n6: crashloop from 16m, ready for 30s in every 2m: one page, held through the short runs.
+      - series: 'kconmon_ng_node_agent{node="n6",zone="b",state="registered",external="false"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_agent{node="n6",zone="b",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n6",zone="b",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n6",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n6",state="crashloop"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0'
+      - series: 'kconmon_ng_node_agent_pod{node="n6",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n6",zone="b"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n6",zone="b"}'
+        values: '1x99'
+      # n7: an external agent, its own alert.
+      - series: 'kconmon_ng_node_agent{node="n7",zone="",state="lost",external="true"}'
+        values: '1x99'
+      # n8: no agent expected.
+      - series: 'kconmon_ng_node_agent{node="n8",zone="b",state="not_expected",external="false"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_agent{node="n8",zone="b",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n8",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n8",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n8",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n8",zone="b"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n8",zone="b"}'
+        values: '1x99'
+      # n9: healthy, its node verdict 0.
+      - series: 'kconmon_ng_node_agent{node="n9",zone="b",state="registered",external="false"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_agent{node="n9",zone="b",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n9",zone="b",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n9",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n9",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n9",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n9",zone="b"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n9",zone="b"}'
+        values: '1x99'
+      - series: 'kconmon:node_down:bool{node="n9",zone="b"}'
+        values: '0x99'
+      # n10: registered agent whose pod is not ready (starved): KconmonAgentStarved's trouble.
+      - series: 'kconmon_ng_node_agent{node="n10",zone="c",state="registered",external="false"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_agent{node="n10",zone="c",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n10",zone="c",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n10",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n10",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n10",state="not_ready"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_ready{node="n10",zone="c"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n10",zone="c"}'
+        values: '1x99'
+      # n11: pod not ready and the agent not registered (departed, never came back).
+      - series: 'kconmon_ng_node_agent{node="n11",zone="c",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n11",zone="c",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n11",zone="c",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n11",zone="c",state="departed",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent_pod{node="n11",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n11",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n11",state="not_ready"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_ready{node="n11",zone="c"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n11",zone="c"}'
+        values: '1x99'
+      # n12: pod pending from 16m (an image that never pulls).
+      - series: 'kconmon_ng_node_agent{node="n12",zone="c",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n12",zone="c",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n12",zone="c",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n12",zone="c",state="departed",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent_pod{node="n12",state="pending"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent_pod{node="n12",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n12",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n12",zone="c"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n12",zone="c"}'
+        values: '1x99'
+      # n13: planned stop: departed, no pod.
+      - series: 'kconmon_ng_node_agent{node="n13",zone="c",state="registered",external="false"}'
+        values: '1x31 0x68'
+      - series: 'kconmon_ng_node_agent{node="n13",zone="c",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n13",zone="c",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n13",zone="c",state="departed",external="false"}'
+        values: '0x31 1x68'
+      - series: 'kconmon_ng_node_agent_pod{node="n13",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n13",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n13",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n13",zone="c"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n13",zone="c"}'
+        values: '1x99'
+      # n14: rollout with a 3m image pull: absent 16m-19m, then registered again.
+      - series: 'kconmon_ng_node_agent{node="n14",zone="c",state="registered",external="false"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon_ng_node_agent{node="n14",zone="c",state="absent",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kconmon_ng_node_agent{node="n14",zone="c",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n14",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n14",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n14",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n14",zone="c"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n14",zone="c"}'
+        values: '1x99'
+      # n15: absent 16m-30m, then registered again: the alert ends within two minutes, not when 15m have passed.
+      - series: 'kconmon_ng_node_agent{node="n15",zone="c",state="registered",external="false"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon_ng_node_agent{node="n15",zone="c",state="absent",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kconmon_ng_node_agent{node="n15",zone="c",state="lost",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n15",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n15",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n15",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n15",zone="c"}'
+        values: '1x99'
+      - series: 'kconmon_ng_node_schedulable{node="n15",zone="c"}'
+        values: '1x99'
+      # n16: lost from 16m on a node NotReady 16m-21m: the node must be Ready for the whole 10 minutes.
+      - series: 'kconmon_ng_node_agent{node="n16",zone="c",state="registered",external="false"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kconmon_ng_node_agent{node="n16",zone="c",state="absent",external="false"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent{node="n16",zone="c",state="lost",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon_ng_node_agent_pod{node="n16",state="pending"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n16",state="crashloop"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_agent_pod{node="n16",state="not_ready"}'
+        values: '0x99'
+      - series: 'kconmon_ng_node_ready{node="n16",zone="c"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon_ng_node_schedulable{node="n16",zone="c"}'
+        values: '1x99'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 18m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: n1}
+          - exp_labels: {alertname: AgentMissing, node: n6}
+          - exp_labels: {alertname: AgentMissing, node: n11}
+          - exp_labels: {alertname: AgentMissing, node: n12}
+          - exp_labels: {alertname: AgentMissing, node: n15}
+      - eval_time: 33m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: n1}
+          - exp_labels: {alertname: AgentMissing, node: n2}
+          - exp_labels: {alertname: AgentMissing, node: n5}
+          - exp_labels: {alertname: AgentMissing, node: n6}
+          - exp_labels: {alertname: AgentMissing, node: n11}
+          - exp_labels: {alertname: AgentMissing, node: n12}
+          - exp_labels: {alertname: AgentMissing, node: n16}
+      - eval_time: 36m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: n1}
+          - exp_labels: {alertname: AgentMissing, node: n2}
+          - exp_labels: {alertname: AgentMissing, node: n5}
+          - exp_labels: {alertname: AgentMissing, node: n6}
+          - exp_labels: {alertname: AgentMissing, node: n11}
+          - exp_labels: {alertname: AgentMissing, node: n12}
+          - exp_labels: {alertname: AgentMissing, node: n16}
+      - eval_time: 43m30s
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: n1}
+          - exp_labels: {alertname: AgentMissing, node: n2}
+          - exp_labels: {alertname: AgentMissing, node: n5}
+          - exp_labels: {alertname: AgentMissing, node: n6}
+          - exp_labels: {alertname: AgentMissing, node: n11}
+          - exp_labels: {alertname: AgentMissing, node: n12}
+          - exp_labels: {alertname: AgentMissing, node: n16}
+  # Without the chart's record, 15s scrape: a lasting crashloop is one page from the gauges alone.
+  - interval: 15s
+    input_series:
+      # c1: crashloop from 16m30s, 210s runs between back-offs growing to the 5m cap, last restart at 52m40s: one page, until about 6m after that restart.
+      - series: 'kconmon_ng_node_agent{node="c1",zone="a",state="registered",external="false"}'
+        values: '1x65 0 1x13 0 1x13 0x2 1x13 0x4 1x13 0x10 1x13 0x19 1x13 0x19 1x109'
+      - series: 'kconmon_ng_node_agent{node="c1",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="c1",zone="a",state="lost",external="false"}'
+        values: '0x65 1 0x13 1 0x13 1x2 0x13 1x4 0x13 1x10 0x13 1x19 0x13 1x19 0x109'
+      - series: 'kconmon_ng_node_agent_pod{node="c1",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c1",state="crashloop"}'
+        values: '0x65 1 0x13 1 0x13 1x2 0x13 1x4 0x13 1x10 0x13 1x19 0x13 1x19 0x109'
+      - series: 'kconmon_ng_node_agent_pod{node="c1",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="c1",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="c1",zone="a"}'
+        values: '1x320'
+      # c2: the same with 300s runs, out of service only half of each cycle, last restart at 51m40s: one page.
+      - series: 'kconmon_ng_node_agent{node="c2",zone="a",state="registered",external="false"}'
+        values: '1x65 0 1x19 0 1x19 0x2 1x19 0x4 1x19 0x10 1x19 0x19 1x113'
+      - series: 'kconmon_ng_node_agent{node="c2",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="c2",zone="a",state="lost",external="false"}'
+        values: '0x65 1 0x19 1 0x19 1x2 0x19 1x4 0x19 1x10 0x19 1x19 0x113'
+      - series: 'kconmon_ng_node_agent_pod{node="c2",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c2",state="crashloop"}'
+        values: '0x65 1 0x19 1 0x19 1x2 0x19 1x4 0x19 1x10 0x19 1x19 0x113'
+      - series: 'kconmon_ng_node_agent_pod{node="c2",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="c2",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="c2",zone="a"}'
+        values: '1x320'
+      # c3: two restarts 4m apart, a 10s back-off each: no crashloop, nothing.
+      - series: 'kconmon_ng_node_agent{node="c3",zone="a",state="registered",external="false"}'
+        values: '1x79 0 1x14 0 1x223'
+      - series: 'kconmon_ng_node_agent{node="c3",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="c3",zone="a",state="lost",external="false"}'
+        values: '0x79 1 0x14 1 0x223'
+      - series: 'kconmon_ng_node_agent_pod{node="c3",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c3",state="crashloop"}'
+        values: '0x79 1 0x14 1 0x223'
+      - series: 'kconmon_ng_node_agent_pod{node="c3",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="c3",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="c3",zone="a"}'
+        values: '1x320'
+      # c4: healthy.
+      - series: 'kconmon_ng_node_agent{node="c4",zone="a",state="registered",external="false"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_agent{node="c4",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="c4",zone="a",state="lost",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c4",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c4",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c4",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="c4",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="c4",zone="a"}'
+        values: '1x320'
+      # c5: three restarts 4m apart, a 10s back-off each, seen by one 15s scrape each (no 60s scrape): under a minute of CrashLoopBackOff, nothing.
+      - series: 'kconmon_ng_node_agent{node="c5",zone="a",state="registered",external="false"}'
+        values: '1x80 0 1x14 0 1x14 0 1x206'
+      - series: 'kconmon_ng_node_agent{node="c5",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="c5",zone="a",state="lost",external="false"}'
+        values: '0x80 1 0x14 1 0x14 1 0x206'
+      - series: 'kconmon_ng_node_agent_pod{node="c5",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="c5",state="crashloop"}'
+        values: '0x80 1 0x14 1 0x14 1 0x206'
+      - series: 'kconmon_ng_node_agent_pod{node="c5",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="c5",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="c5",zone="a"}'
+        values: '1x320'
+    alert_rule_test:
+      - eval_time: 23m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 31m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 32m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 33m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 34m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 35m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 36m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 37m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 38m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 39m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 40m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 41m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 42m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 43m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 44m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 45m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 46m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 47m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 48m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 49m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 50m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 51m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 52m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 53m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 54m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 55m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 56m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 59m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: AgentMissing
+        exp_alerts: []
+  # The same at a 60s scrape, where the back-offs under a minute go unseen.
+  - interval: 60s
+    input_series:
+      # c1: crashloop from 16m30s, 210s runs between back-offs growing to the 5m cap, last restart at 52m40s: one page, until about 6m after that restart.
+      - series: 'kconmon_ng_node_agent{node="c1",zone="a",state="registered",external="false"}'
+        values: '1x23 0 1x3 0 1x2 0x2 1x3 0x4 1x2 0x4 1x27'
+      - series: 'kconmon_ng_node_agent{node="c1",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="c1",zone="a",state="lost",external="false"}'
+        values: '0x23 1 0x3 1 0x2 1x2 0x3 1x4 0x2 1x4 0x27'
+      - series: 'kconmon_ng_node_agent_pod{node="c1",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c1",state="crashloop"}'
+        values: '0x23 1 0x3 1 0x2 1x2 0x3 1x4 0x2 1x4 0x27'
+      - series: 'kconmon_ng_node_agent_pod{node="c1",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="c1",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="c1",zone="a"}'
+        values: '1x80'
+      # c2: the same with 300s runs, out of service only half of each cycle, last restart at 51m40s: one page.
+      - series: 'kconmon_ng_node_agent{node="c2",zone="a",state="registered",external="false"}'
+        values: '1x26 0 1x4 0 1x4 0x2 1x4 0x4 1x28'
+      - series: 'kconmon_ng_node_agent{node="c2",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="c2",zone="a",state="lost",external="false"}'
+        values: '0x26 1 0x4 1 0x4 1x2 0x4 1x4 0x28'
+      - series: 'kconmon_ng_node_agent_pod{node="c2",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c2",state="crashloop"}'
+        values: '0x26 1 0x4 1 0x4 1x2 0x4 1x4 0x28'
+      - series: 'kconmon_ng_node_agent_pod{node="c2",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="c2",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="c2",zone="a"}'
+        values: '1x80'
+      # c3: two restarts 4m apart, a 10s back-off each: no crashloop, nothing.
+      - series: 'kconmon_ng_node_agent{node="c3",zone="a",state="registered",external="false"}'
+        values: '1x19 0 1x2 0 1x55'
+      - series: 'kconmon_ng_node_agent{node="c3",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="c3",zone="a",state="lost",external="false"}'
+        values: '0x19 1 0x2 1 0x55'
+      - series: 'kconmon_ng_node_agent_pod{node="c3",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c3",state="crashloop"}'
+        values: '0x19 1 0x2 1 0x55'
+      - series: 'kconmon_ng_node_agent_pod{node="c3",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="c3",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="c3",zone="a"}'
+        values: '1x80'
+      # c4: healthy.
+      - series: 'kconmon_ng_node_agent{node="c4",zone="a",state="registered",external="false"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_agent{node="c4",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="c4",zone="a",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c4",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c4",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c4",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="c4",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="c4",zone="a"}'
+        values: '1x80'
+      # c5: three restarts 4m apart, a 10s back-off each, seen by one 15s scrape each (no 60s scrape): under a minute of CrashLoopBackOff, nothing.
+      - series: 'kconmon_ng_node_agent{node="c5",zone="a",state="registered",external="false"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_agent{node="c5",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="c5",zone="a",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c5",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c5",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="c5",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="c5",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="c5",zone="a"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 36m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+      - eval_time: 37m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+      - eval_time: 38m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+      - eval_time: 41m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 42m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 43m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 44m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 45m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 46m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 47m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 48m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 49m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 50m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 51m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 52m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 53m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 54m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 55m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 56m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: c1}
+          - exp_labels: {alertname: AgentMissing, node: c2}
+      - eval_time: 58m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: AgentMissing
+        exp_alerts: []
+  # With the chart's record, 15s scrape: the template pages what the record says, holds it through a five-minute gap, and computes its own verdict only 7m after the record is gone.
+  - interval: 15s
+    input_series:
+      # r1: agent healthy by its gauges, the chart's record 1 from 20m: the chart's verdict pages.
+      - series: 'kconmon_ng_node_agent{node="r1",zone="b",state="registered",external="false"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_agent{node="r1",zone="b",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="r1",zone="b",state="lost",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r1",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r1",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r1",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="r1",zone="b"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="r1",zone="b"}'
+        values: '1x320'
+      # r2: no agent from 16m, the chart's record 0 (another alert owns the node): nothing while the record is there, its own verdict once the record has been gone 7m.
+      - series: 'kconmon_ng_node_agent{node="r2",zone="b",state="registered",external="false"}'
+        values: '1x63 0x256'
+      - series: 'kconmon_ng_node_agent{node="r2",zone="b",state="absent",external="false"}'
+        values: '0x63 1x256'
+      - series: 'kconmon_ng_node_agent{node="r2",zone="b",state="lost",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r2",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r2",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r2",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="r2",zone="b"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="r2",zone="b"}'
+        values: '1x320'
+      # r3: healthy, record 0.
+      - series: 'kconmon_ng_node_agent{node="r3",zone="b",state="registered",external="false"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_agent{node="r3",zone="b",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="r3",zone="b",state="lost",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r3",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r3",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="r3",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="r3",zone="b"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="r3",zone="b"}'
+        values: '1x320'
+      # The chart's record: absent 45m-50m (its group missed five minutes of evaluations) and from 65m (the chart's rule switched off).
+      - series: 'kconmon:agent_missing:bool{node="r1"}'
+        values: '0x79 1x99 _x20 1x59 _x61'
+      - series: 'kconmon:agent_missing:bool{node="r2"}'
+        values: '0x179 _x20 0x59 _x61'
+      - series: 'kconmon:agent_missing:bool{node="r3"}'
+        values: '0x179 _x20 0x59 _x61'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 30m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 44m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 45m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 46m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 47m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 48m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 49m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 50m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 51m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 60m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 65m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 70m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 75m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r2}
+      - eval_time: 80m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r2}
+  # The same at a 60s scrape.
+  - interval: 60s
+    input_series:
+      # r1: agent healthy by its gauges, the chart's record 1 from 20m: the chart's verdict pages.
+      - series: 'kconmon_ng_node_agent{node="r1",zone="b",state="registered",external="false"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_agent{node="r1",zone="b",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="r1",zone="b",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r1",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r1",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r1",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="r1",zone="b"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="r1",zone="b"}'
+        values: '1x80'
+      # r2: no agent from 16m, the chart's record 0 (another alert owns the node): nothing while the record is there, its own verdict once the record has been gone 7m.
+      - series: 'kconmon_ng_node_agent{node="r2",zone="b",state="registered",external="false"}'
+        values: '1x15 0x64'
+      - series: 'kconmon_ng_node_agent{node="r2",zone="b",state="absent",external="false"}'
+        values: '0x15 1x64'
+      - series: 'kconmon_ng_node_agent{node="r2",zone="b",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r2",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r2",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r2",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="r2",zone="b"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="r2",zone="b"}'
+        values: '1x80'
+      # r3: healthy, record 0.
+      - series: 'kconmon_ng_node_agent{node="r3",zone="b",state="registered",external="false"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_agent{node="r3",zone="b",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="r3",zone="b",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r3",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r3",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="r3",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="r3",zone="b"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="r3",zone="b"}'
+        values: '1x80'
+      # The chart's record: absent 45m-50m (its group missed five minutes of evaluations) and from 65m (the chart's rule switched off).
+      - series: 'kconmon:agent_missing:bool{node="r1"}'
+        values: '0x19 1x24 _x5 1x14 _x16'
+      - series: 'kconmon:agent_missing:bool{node="r2"}'
+        values: '0x44 _x5 0x14 _x16'
+      - series: 'kconmon:agent_missing:bool{node="r3"}'
+        values: '0x44 _x5 0x14 _x16'
+    alert_rule_test:
+      - eval_time: 19m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 30m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 44m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 45m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 46m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 47m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 48m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 49m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 50m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 51m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 60m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 65m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 70m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r1}
+      - eval_time: 75m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r2}
+      - eval_time: 80m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: r2}
+  # Without the chart's record, 60s scrape, a crashloop whose first 10s back-off a scrape catches: its count of seen back-offs reaches 3 at 28m and loses the 16m sample at 31m, two minutes before the next back-off is seen. Held for the crash hold, it stays one page.
+  - interval: 60s
+    input_series:
+      # d1: crashloop from 16m00s, 210s runs between back-offs growing to the 5m cap, the last back-off 55m40s-60m40s: one page.
+      - series: 'kconmon_ng_node_agent{node="d1",zone="a",state="registered",external="false"}'
+        values: '1x15 0 1x6 0 1x2 0 1x3 0x2 1x2 0x4 1x3 0x4 1x2 0x4 1x19'
+      - series: 'kconmon_ng_node_agent{node="d1",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="d1",zone="a",state="lost",external="false"}'
+        values: '0x15 1 0x6 1 0x2 1 0x3 1x2 0x2 1x4 0x3 1x4 0x2 1x4 0x19'
+      - series: 'kconmon_ng_node_agent_pod{node="d1",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="d1",state="crashloop"}'
+        values: '0x15 1 0x6 1 0x2 1 0x3 1x2 0x2 1x4 0x3 1x4 0x2 1x4 0x19'
+      - series: 'kconmon_ng_node_agent_pod{node="d1",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="d1",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="d1",zone="a"}'
+        values: '1x80'
+      # d2: healthy.
+      - series: 'kconmon_ng_node_agent{node="d2",zone="a",state="registered",external="false"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_agent{node="d2",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="d2",zone="a",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="d2",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="d2",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="d2",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="d2",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="d2",zone="a"}'
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 27m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 31m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 32m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 33m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 34m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 40m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 50m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 65m30s
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: d1}
+      - eval_time: 66m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: AgentMissing
+        exp_alerts: []
+  # Without the chart's record, 15s scrape, the agents lost under the chart's cluster and zone records: quiet while either held in the last 10m, as the chart's alert is under ClusterNetworkDown and ZonePartition.
+  - interval: 15s
+    input_series:
+      # g1: agent lost 4m-36m; ClusterNetworkDown's record 1 5m-20m: pages from 30m only.
+      - series: 'kconmon_ng_node_agent{node="g1",zone="a",state="registered",external="false"}'
+        values: '1x15 0x127 1x176'
+      - series: 'kconmon_ng_node_agent{node="g1",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="g1",zone="a",state="lost",external="false"}'
+        values: '0x15 1x127 0x176'
+      - series: 'kconmon_ng_node_agent_pod{node="g1",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g1",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g1",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="g1",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="g1",zone="a"}'
+        values: '1x320'
+      # g2: agent lost 44m-76m; ZonePartition's record 1 45m-60m: pages from 70m only.
+      - series: 'kconmon_ng_node_agent{node="g2",zone="a",state="registered",external="false"}'
+        values: '1x175 0x127 1x16'
+      - series: 'kconmon_ng_node_agent{node="g2",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="g2",zone="a",state="lost",external="false"}'
+        values: '0x175 1x127 0x16'
+      - series: 'kconmon_ng_node_agent_pod{node="g2",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g2",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g2",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="g2",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="g2",zone="a"}'
+        values: '1x320'
+      # g3: healthy.
+      - series: 'kconmon_ng_node_agent{node="g3",zone="a",state="registered",external="false"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_agent{node="g3",zone="a",state="absent",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent{node="g3",zone="a",state="lost",external="false"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g3",state="pending"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g3",state="crashloop"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_agent_pod{node="g3",state="not_ready"}'
+        values: '0x320'
+      - series: 'kconmon_ng_node_ready{node="g3",zone="a"}'
+        values: '1x320'
+      - series: 'kconmon_ng_node_schedulable{node="g3",zone="a"}'
+        values: '1x320'
+      # The chart's group records, 0 outside their windows as the chart writes them.
+      - series: 'kconmon:cluster_down:bool'
+        values: '0x19 1x59 0x240'
+      - series: 'kconmon:zone_split:bool{source_zone="a",destination_zone="b"}'
+        values: '0x179 1x59 0x80'
+    alert_rule_test:
+      - eval_time: 13m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 28m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g1}
+      - eval_time: 35m30s
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g1}
+      - eval_time: 36m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 53m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 68m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 73m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g2}
+      - eval_time: 75m30s
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g2}
+      - eval_time: 76m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 79m
+        alertname: AgentMissing
+        exp_alerts: []
+  # Without the chart's record, 60s scrape, the agents lost under the chart's cluster and zone records: quiet while either held in the last 10m, as the chart's alert is under ClusterNetworkDown and ZonePartition.
+  - interval: 60s
+    input_series:
+      # g1: agent lost 4m-36m; ClusterNetworkDown's record 1 5m-20m: pages from 30m only.
+      - series: 'kconmon_ng_node_agent{node="g1",zone="a",state="registered",external="false"}'
+        values: '1x3 0x31 1x44'
+      - series: 'kconmon_ng_node_agent{node="g1",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="g1",zone="a",state="lost",external="false"}'
+        values: '0x3 1x31 0x44'
+      - series: 'kconmon_ng_node_agent_pod{node="g1",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g1",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g1",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="g1",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="g1",zone="a"}'
+        values: '1x80'
+      # g2: agent lost 44m-76m; ZonePartition's record 1 45m-60m: pages from 70m only.
+      - series: 'kconmon_ng_node_agent{node="g2",zone="a",state="registered",external="false"}'
+        values: '1x43 0x31 1x4'
+      - series: 'kconmon_ng_node_agent{node="g2",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="g2",zone="a",state="lost",external="false"}'
+        values: '0x43 1x31 0x4'
+      - series: 'kconmon_ng_node_agent_pod{node="g2",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g2",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g2",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="g2",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="g2",zone="a"}'
+        values: '1x80'
+      # g3: healthy.
+      - series: 'kconmon_ng_node_agent{node="g3",zone="a",state="registered",external="false"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_agent{node="g3",zone="a",state="absent",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent{node="g3",zone="a",state="lost",external="false"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g3",state="pending"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g3",state="crashloop"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_agent_pod{node="g3",state="not_ready"}'
+        values: '0x80'
+      - series: 'kconmon_ng_node_ready{node="g3",zone="a"}'
+        values: '1x80'
+      - series: 'kconmon_ng_node_schedulable{node="g3",zone="a"}'
+        values: '1x80'
+      # The chart's group records, 0 outside their windows as the chart writes them.
+      - series: 'kconmon:cluster_down:bool'
+        values: '0x4 1x14 0x60'
+      - series: 'kconmon:zone_split:bool{source_zone="a",destination_zone="b"}'
+        values: '0x44 1x14 0x20'
+    alert_rule_test:
+      - eval_time: 13m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 28m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 33m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g1}
+      - eval_time: 35m30s
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g1}
+      - eval_time: 36m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 53m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 68m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 73m
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g2}
+      - eval_time: 75m30s
+        alertname: AgentMissing
+        exp_alerts:
+          - exp_labels: {alertname: AgentMissing, node: g2}
+      - eval_time: 76m30s
+        alertname: AgentMissing
+        exp_alerts: []
+      - eval_time: 79m
+        alertname: AgentMissing
+        exp_alerts: []

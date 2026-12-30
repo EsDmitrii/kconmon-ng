@@ -1,0 +1,22 @@
+# n5 loses 10% for 20 minutes while its agent starves for 30 seconds every six minutes.
+name: degraded-busy-node
+description: >-
+  A degraded node that is also busy: its agent starves in short bursts, too short for KconmonAgentStarved.
+  Each burst drops only the steps whose fast window it touches from n5's own pairs, not the source for
+  15m, so the median of the rest and its peers' pairs into it still show the loss: NodeNetworkDegraded{n5}
+  pages once, and n5's own pairs keep their median through the bursts.
+source: alerting design 3.0, section 3.5 (NodeNetworkDegraded); ledger carry on the starved 15m loss record
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 20m}
+  - {at: 2m, event: agent_starve, node: n5, for: 30s}
+  - {at: 8m, event: agent_starve, node: n5, for: 30s}
+  - {at: 14m, event: agent_starve, node: n5, for: 30s}
+expect:
+  # At the stand's Prometheus phase both engines page 11m30s..22m (Prometheus was 10m..21m), and the
+  # Prometheus median crosses 3% after 10m30s.
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 11m30s, to: [25m, 27m]}
+expect_records:
+  - {record: "kconmon:pair_loss:median15m", labels: {source_node: n5, destination_node: [n1, n2, n3, n4, n6, n7]}, value: [0.03, 0.3], from: 11m, to: 20m, else: any}

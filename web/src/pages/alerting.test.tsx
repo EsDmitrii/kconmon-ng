@@ -555,6 +555,25 @@ describe("AlertingPage rule list", () => {
     expect(within(list).getByText("the live object diverged and was re-asserted")).toBeTruthy();
   });
 
+  it("marks a rule whose alert name the chart reserves, in the server's own sentence", async () => {
+    const sentence =
+      'name "node lost" becomes the Prometheus alert name "NodeLost", which one of the chart\'s built-in alert ' +
+      "rules already has; rename this rule";
+    renderPage({ permissions: VIEWER, rules: [ruleRow({ name: "node lost", nameConflict: sentence })] });
+    const list = await screen.findByLabelText("Alert rules");
+    const mark = within(list).getByTestId("name-conflict");
+    expect(mark.textContent).toBe("name taken by the chart");
+    expect(mark.getAttribute("title")).toBe(sentence);
+    fireEvent.click(within(list).getByRole("button", { name: "Details for node lost" }));
+    expect(within(list).getByText(sentence)).toBeTruthy();
+  });
+
+  it("puts no mark on a rule with a free alert name", async () => {
+    renderPage({ permissions: VIEWER, rules: [ruleRow()] });
+    const list = await screen.findByLabelText("Alert rules");
+    expect(within(list).queryByTestId("name-conflict")).toBeNull();
+  });
+
   it("shows the rendered expression on expand, and never before", async () => {
     renderPage({ permissions: VIEWER, rules: [ruleRow()] });
     const list = await screen.findByLabelText("Alert rules");

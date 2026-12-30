@@ -1,0 +1,33 @@
+# Reviewer probe (t412-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-t412-probe-one-dead-60s
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+  evict_grace: 0s
+  node_grace: 50s
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+source: harvested from persist/probes/t412-review/sc/probe-one-dead-60s.yaml
+expect:
+- alert: NodeLost
+  labels:
+    namespace: default
+    node: n6
+    scope: node
+    severity: warning
+  from:
+  - 4m
+  - 4m30s
+  to:
+  - 20m30s
+  - 21m

@@ -1,0 +1,50 @@
+# Prometheus cannot scrape either controller replica for 15 minutes; the controller itself runs.
+name: controller-not-scraped
+description: >-
+  Spec 3.5: the controller targets stay in service discovery with up 0, so this is
+  KconmonControllerNotScraped, once, factBridge + for after the first failed scrape, and never
+  KconmonControllerDown: without a scrape there is no controller data, which is not "no leader". The
+  controller's facts vanish, so nothing reads the gap as a node or agent trouble.
+source: alerting design 3.0, sections 2.1 and 3.5
+model: "3.0"
+cluster: {nodes: 4, duration: 30m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: controller, for: 15m}
+expect:
+  - {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [15m, 16m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [7m, 9m], to: [15m, 17m30s]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: scrape_gap, targets: controller, for: 15m}
+    expect:
+      - {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [5m45s, 6m45s], to: [15m15s, 16m15s]}
+  # Spec 2.2: a scrape gap up to 5 minutes pages nothing, also where the gap covers every target.
+  "gap-5m":
+    timeline:
+      - {at: 0, event: scrape_gap, targets: controller, for: 5m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+    expect_silent: true
+  "60s-gap-5m":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: scrape_gap, targets: controller, for: 5m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+    expect_silent: true
+  # Only the leader's node misses scrapes (its agent too): the standby answers with leader 0, so there
+  # is no leader in sight and a target down, which is still not scraped, not down. The agent on n1 is
+  # not KconmonAgentNotReporting: only the leader says it is registered, and its word is not scraped.
+  "leader-node":
+    timeline:
+      - {at: 0, event: scrape_gap, targets: [n1], for: 15m}
+    expect:
+      - {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [15m, 16m]}
+  # Only the standby's node: the leader still reports, so neither controller alert fires.
+  "standby-node":
+    timeline:
+      - {at: 0, event: scrape_gap, targets: [n2], for: 15m}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {node: n2, scope: agent, severity: warning}, from: [10m, 12m], to: [15m, 15m30s]}

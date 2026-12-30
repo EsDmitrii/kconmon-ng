@@ -1,0 +1,228 @@
+# Battery of P16 (cards/degraded.md, step D1: the member hold one level down, rows 16, 39, 40).
+# cells: the card table's D1 lines (S1-S3, M1-M7, B1, G1, F1, F2) and the reader line P1 (UDPLossHigh and
+# PairNetworkDown read kconmon:node_degraded:ratio). base: the operator axes of the card's section 3.
+family: degraded
+card: cards/degraded.md
+cells:
+  # The TCP policy recovery must not split a continuous UDP loss episode.
+  - degraded/tcp-policy-with-cluster-loss.yaml
+  - degraded/tcp-policy-with-recurrent-loss.yaml
+  # O12 repeats keep each base timeline and guard the node-to-cluster handover.
+  - degraded/repeat-long-tail.yaml
+  - degraded/repeat-staggered-onset.yaml
+  - degraded/repeat-staggered-recovery.yaml
+  - degraded/held-receiver-restart.yaml
+  # S1 base, 60s, 38, 38-60s, 40c, cnd-for-5m; S2 40c-long-60s; S3 then-n2; B1 blip-*, joiner*; M7 dhold-*
+  - node/degraded-three-lossy.yaml
+  # M1 base, 60s; M2 half-3pct*, all-1p*; M6 own-then-wide*, armA-beside-chronic*; G1 gap-wide*
+  - degraded/cluster-moderate-loss.yaml
+  # M4 base, 60s; M5 cap, cap-60s
+  - degraded/cluster-chronic-tail.yaml
+  # M2 base, 60s, onset-3m, onset-3m-60s; M3 onset-tail, onset-tail-60s
+  - degraded/degraded-cluster-onset-staggered.yaml
+  - degraded/degraded-onset-peer-reboot.yaml
+  # M3 base, 60s, tail-20m; G1 gap-latched, gap-latched-60s (zcard/c2-gap-latched)
+  - node/degraded-cluster-staggered.yaml
+  # M6
+  - degraded/c2-n5-two-chronic.yaml
+  # G1
+  - degraded/c2-gap-one.yaml
+  # M7 (the short hold)
+  - degraded/node-then-cluster-tcp.yaml
+  # F1 base, 60s, pages, pages-60s, long-fault, long-fault-60s; F2 long-fault-2h, long-fault-2h-60s
+  - degraded/cluster-degraded-fresh-install.yaml
+  # row 16 on a record with half a day of steps (section 8): a level that changed for good is learned
+  - group/cluster-degraded-over-baseline.yaml@level-change
+  # P1: the readers beside a degraded node, as pinned
+  - pair/udp-loss.yaml
+  - pair/pair-down-hover.yaml
+  - node/degraded-busy-node.yaml
+  - group/two-lossy-nodes.yaml
+base:
+  # Run all applicable tier-2 operators on each timeline. O7 needs a
+  # peer outside the fault, which is absent on M1 and M4. The O13 sweep
+  # uses node/degraded-hover profiles on P17.
+  # M1 supplies the O14 render variants.
+  - spec: degraded/cluster-moderate-loss.yaml
+    young_onset: 10m  # same six-minute warmup as OPT1a
+    repeat6m_onset: {base: 3m30s}
+    subject: n1
+    render:
+      for: prometheusRule.clusterNetworkDegraded.for
+      for_min: 1m
+      neighbours: [prometheusRule.nodeNetworkLossChronic.enabled, prometheusRule.tcpChecksFailing.enabled,
+                   prometheusRule.kconmonAgentUnresponsive.enabled]
+  # M4: n7 outlives the other nodes.
+  - spec: degraded/cluster-chronic-tail.yaml
+    subject: n7
+    young_onset: 10m
+  # M2: staggered onset.
+  - spec: degraded/degraded-cluster-onset-staggered.yaml
+    subject: n1
+    # M2: n1 starts first, n2 and n4 at 90s, n3 at 3m. Before the
+    # fourth node qualifies, the faster node timer can already fire.
+    # An off-grid scrape can also put n2 one evaluation ahead.
+    early_nodes:
+      base:
+        O10-young6m:
+          - {engine: prometheus, node: [n1, n2, n3], from: [9m30s, 10m], to: 12m30s}
+          - {engine: vmalert, node: [n1, n2, n3], from: [9m30s, 10m], to: 12m30s}
+        O11-onset3m:
+          - {engine: prometheus, node: n1, from: 11m30s, to: 14m}
+          - {engine: vmalert, node: n1, from: 11m, to: 14m30s}
+          - {engine: vmalert, node: [n2, n4], from: 12m30s, to: 14m30s}
+        O9-scrapephase7-13:
+          - {engine: vmalert, node: n2, from: 11m, to: 13m}
+      60s:
+        O10-young6m:
+          - {engine: prometheus, node: [n1, n2, n3], from: 10m, to: 12m30s}
+          - {engine: vmalert, node: [n1, n2, n3], from: 10m, to: 15m}
+        O11-onset3m:
+          - {engine: vmalert, node: n1, from: 13m, to: 17m}
+          - {engine: vmalert, node: [n2, n4], from: 14m, to: 17m}
+  # M3: O11 also staggers the start by a minute per node. Once the cluster
+  # owns the loss, none of these node alerts may recur during recovery.
+  - spec: node/degraded-cluster-staggered.yaml
+    subject: n4
+    young_onset: 10m
+    early_nodes:
+      base:
+        O11-onset3m:
+          - {engine: prometheus, node: n1, from: 11m30s, to: 14m}
+          - {engine: vmalert, node: n1, from: 11m30s, to: 14m}
+      60s:
+        O11-onset3m:
+          - {engine: prometheus, node: n1, from: 12m30s, to: 14m30s}
+          - {engine: vmalert, node: n1, from: 13m, to: 17m}
+          - {engine: vmalert, node: n2, from: 14m, to: 17m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O14]
+readers: []
+# Card section 3 defines the base assignments. A permanent reference extends
+# them with a strict oracle for an identical timeline and configuration.
+override:
+  cluster-moderate-loss.60s.O1-gap5m.firing:
+    permanent: degraded/cluster-moderate-return.yaml@scrape-gap
+  cluster-moderate-loss.60s.O2-promdown5m.firing:
+    permanent: degraded/cluster-moderate-return.yaml@
+  cluster-chronic-tail.60s.O11-onset3m:
+    permanent: degraded/cluster-chronic-tail.yaml@stagger-60s
+  cluster-chronic-tail.60s.O12-repeat14m:
+    permanent: degraded/repeat-long-tail.yaml@60s-repeat14m
+  cluster-chronic-tail.60s.O12-repeat6m:
+    permanent: degraded/repeat-long-tail.yaml@60s-repeat6m
+  cluster-chronic-tail.60s.O12-stray30s:
+    permanent: degraded/repeat-long-tail.yaml@60s-stray30s
+  cluster-chronic-tail.O12-repeat14m:
+    permanent: degraded/repeat-long-tail.yaml@repeat14m
+  cluster-chronic-tail.O12-repeat6m:
+    permanent: degraded/repeat-long-tail.yaml@repeat6m
+  cluster-chronic-tail.O12-stray30s:
+    permanent: degraded/repeat-long-tail.yaml@
+  degraded-cluster-onset-staggered.60s.O12-repeat14m:
+    permanent: degraded/repeat-staggered-onset.yaml@60s-repeat14m
+  degraded-cluster-onset-staggered.60s.O12-repeat6m:
+    permanent: degraded/repeat-staggered-onset.yaml@60s-repeat6m
+  degraded-cluster-onset-staggered.60s.O12-stray30s:
+    permanent: degraded/repeat-staggered-onset.yaml@60s-stray30s
+  degraded-cluster-onset-staggered.60s.O7-reboot20m.pending:
+    permanent: degraded/degraded-onset-peer-reboot.yaml@60s
+  degraded-cluster-onset-staggered.O12-repeat14m:
+    permanent: degraded/repeat-staggered-onset.yaml@repeat14m
+  degraded-cluster-onset-staggered.O12-repeat6m:
+    permanent: degraded/repeat-staggered-onset.yaml@repeat6m
+  degraded-cluster-onset-staggered.O12-stray30s:
+    permanent: degraded/repeat-staggered-onset.yaml@
+  degraded-cluster-onset-staggered.O7-reboot20m.pending:
+    permanent: degraded/degraded-onset-peer-reboot.yaml
+  degraded-cluster-staggered.60s.O12-repeat14m:
+    permanent: degraded/repeat-staggered-recovery.yaml@60s-repeat14m
+  degraded-cluster-staggered.60s.O12-repeat6m:
+    permanent: degraded/repeat-staggered-recovery.yaml@60s-repeat6m
+  degraded-cluster-staggered.60s.O12-stray30s:
+    permanent: degraded/repeat-staggered-recovery.yaml@60s-stray30s
+  degraded-cluster-staggered.60s.O4-crash-peer.firing:
+    permanent: degraded/held-receiver-restart.yaml@peer-firing
+  degraded-cluster-staggered.60s.O4-crash-peer.tail:
+    permanent: degraded/held-receiver-restart.yaml@peer-tail
+  degraded-cluster-staggered.60s.O4-crash-subject.firing:
+    permanent: degraded/held-receiver-restart.yaml@subject-firing
+  degraded-cluster-staggered.60s.O4-crash-subject.tail:
+    permanent: degraded/held-receiver-restart.yaml@
+  degraded-cluster-staggered.O12-repeat14m:
+    permanent: degraded/repeat-staggered-recovery.yaml@repeat14m
+  degraded-cluster-staggered.O12-repeat6m:
+    permanent: degraded/repeat-staggered-recovery.yaml@repeat6m
+  degraded-cluster-staggered.O12-stray30s:
+    permanent: degraded/repeat-staggered-recovery.yaml@
+mutants:
+  # With a one-minute scrape the receiver can restart without any up=0.
+  - id: restart-needs-missed-scrape
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $restart = printf "group(last_over_time(%s[%s]) > (min_over_time(%s[%s]) > 0)) by (node)" $start $lag $start $lag -}}'
+    new: ""
+    cell: degraded/held-receiver-restart.yaml@
+  # no hold: count(owner == 2) out of ClusterNetworkDegraded
+  - id: m-nohold
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: " or count({{ $o }} == 2 and on (node) ({{ $n }} > 0 or {{ $o }} unless on () group({{ $n }}))) >= 1"
+    new: ""
+    cell: degraded/cluster-chronic-tail.yaml@cap
+  # the take reads the cluster alert's expression on instead of the arming
+  - id: m-take-on
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "2 * group by (node) ({{ $r }} > 0 and on () max_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}]) == 2)"
+    new: "2 * group by (node) ({{ $r }} > 0 and on () (max_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}]) > 0 or count({{ $prev }} == 2) >= 1))"
+    cell: node/degraded-three-lossy.yaml@then-n2
+  # m-noarmed and m-arm-record moved to battery/P16d.yaml (re-pointed, 12.12)
+  # no cap
+  - id: m-nocap
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: " and on () max_over_time(kconmon:cluster_degraded:bool[30m]) == 1)"
+    new: ")"
+    cell: degraded/cluster-chronic-tail.yaml@cap
+  # past the cap the node stays held
+  - id: m-cap-held
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "or group by (node) ({{ $r }} > 0 and on (node) {{ $prev }} > 0)"
+    new: "or {{ $prev }} * on (node) group by (node) ({{ $r }} > 0 and on (node) {{ $prev }} > 0)"
+    cell: degraded/cluster-chronic-tail.yaml@cap
+  # a paging node is not taken
+  - id: m-own-not-taken
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "2 * group by (node) ({{ $r }} > 0 and on () max_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}]) == 2)"
+    new: "2 * group by (node) ({{ $r }} > 0 and on () max_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}]) == 2 unless on (node) {{ $prev }} == 1)"
+    cell: degraded/degraded-cluster-onset-staggered.yaml@onset-3m
+  # owner self-read over the last sample only
+  - id: m-selfread-last
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "{{- $prev := printf \"last_over_time(kconmon:node_degraded_owner:state[%s])\" (include \"kconmon-ng.rules.duration\" (add $t.gapBridgeMs $t.evaluationIntervalMs)) -}}"
+    new: "{{- $prev := printf \"last_over_time(kconmon:node_degraded_owner:state[%s])\" $t.recWindow -}}"
+    cell: degraded/cluster-chronic-tail.yaml@hole-5m
+  # m-rec (rec instead of recHeld in the node record) is dropped: the node record is the same sample for
+  # sample on both engines for scrape gaps of 3m to 4m45s at 15s and 60s (and all 166 gap runs of
+  # degraded/ and node/ pass), the 5m lookback already bridges what recHeld holds
+  # young baseline without the guard (ld m1)
+  - id: m-young-noguard
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "{{- $clean := printf \"(%s unless on () kconmon:cluster_degraded:bool == 1)\" $pf }}"
+    new: "{{- $clean := $pf }}"
+    cell: degraded/cluster-degraded-fresh-install.yaml@long-fault
+  # the guard on the 1h fallback only
+  - id: m-guard-1h-only
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "{{- $day := printf \"(quantile_over_time(0.5, %s[24h:30m]) unless on (source_node, destination_node) %s or quantile_over_time(0.5, %s[24h:30m]))\" $pf $young $clean }}"
+    new: "{{- $day := printf \"quantile_over_time(0.5, %s[24h:30m])\" $pf }}"
+    cell: degraded/cluster-degraded-fresh-install.yaml@long-fault-2h
+  # the young-pair guard at any age
+  - id: m-guard-any-age
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "{{- $day := printf \"(quantile_over_time(0.5, %s[24h:30m]) unless on (source_node, destination_node) %s or quantile_over_time(0.5, %s[24h:30m]))\" $pf $young $clean }}"
+    new: "{{- $day := printf \"quantile_over_time(0.5, %s[24h:30m])\" $clean }}"
+    cell: group/cluster-degraded-over-baseline.yaml@level-change
+  # D hold off for nodes not paging (ld m8, never killed before)
+  - id: m-dhold-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    # Make the hold branch empty, retaining the half-cluster alternative.
+    old: "(min_over_time(kconmon:cluster_degraded_hold:bool[{{ $d }}]) > 0"
+    new: "(min_over_time(kconmon:cluster_degraded_hold:bool[{{ $d }}]) > 2"
+    cell: degraded/node-then-cluster-tcp.yaml

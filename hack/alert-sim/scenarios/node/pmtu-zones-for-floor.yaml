@@ -1,0 +1,26 @@
+# Full-size packets between zones z1 and z2 vanish both ways for 20 minutes, with the PMTU alerts at
+# their minimum for.
+name: pmtu-zones-for-floor
+description: >-
+  29-pmtu-zones at the lowest pathMtuBlackHole.for the render accepts, pmtu.interval + resolution +
+  evaluationInterval (1m45s at 15s, 2m30s at 60s). At the onset the pair verdicts of one source of
+  the two-node zone form before the second source's, so for one or two evaluations the first source
+  reads as a node and its pairs as pair holes; the zone set forms within a probe interval and holds
+  them before that for runs out. The held zone set keeps the node and pair alerts quiet through the
+  hole and its recovery. At for 0s the node and pair alerts paged at the onset; the render refuses it.
+source: alerting design 3.0, sections 2.1 and 3.4
+model: "3.0"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, duration: 40m}
+values: {prometheusRule.pathMtuBlackHole.for: 1m45s}
+timeline:
+  - {at: 0, event: pmtu_hole, zones: [z1, z2], for: 20m}
+expect:
+  - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [5m30s, 6m], to: [23m, 25m]}
+  - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [5m30s, 6m], to: [23m, 25m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.pathMtuBlackHole.for: 2m30s}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [5m30s, 7m30s], to: [23m, 27m]}
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}, from: [5m30s, 7m30s], to: [23m, 27m]}

@@ -1,0 +1,202 @@
+# Feed the records directly to exercise the cluster and node expressions.
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  # With zero slow verdicts, a previously armed cluster needs at least
+  # two late members. The value is the exact number of qualifying nodes.
+  - name: late-two
+    interval: 30s
+    input_series:
+      - &quietLate {series: 'kconmon:node_degraded:ratio{node="n1"}', values: '0x10'}
+      - &heldLate {series: 'kconmon:cluster_degraded_hold:bool', values: '0x3 2x2 0x3'}
+      - &oneIn {series: 'kconmon:node_fast_loss:ratio{node="n1",destination_node="n1"}', values: '1x10'}
+      - &oneOut {series: 'kconmon:node_fast_loss:ratio{node="n1",source_node="n1"}', values: '1x10'}
+      - &twoIn {series: 'kconmon:node_fast_loss:ratio{node="n2",destination_node="n2"}', values: '1x10'}
+      - &twoOut {series: 'kconmon:node_fast_loss:ratio{node="n2",source_node="n2"}', values: '1x10'}
+    promql_expr_test:
+      - &latePair {expr: 'test:late', eval_time: 5m, exp_samples: [{labels: 'test:late{}', value: 2}]}
+  - name: late-one-and-one-way
+    interval: 30s
+    input_series: [*quietLate, *heldLate, *oneIn, *oneOut, *twoIn]
+    promql_expr_test:
+      - &noLate {<<: *latePair, exp_samples: []}
+  - name: late-never-armed
+    interval: 30s
+    input_series: [*quietLate, *oneIn, *oneOut, *twoIn, *twoOut]
+    promql_expr_test: [*noLate]
+  - name: late-three
+    interval: 30s
+    input_series:
+      - *quietLate
+      - *heldLate
+      - *oneIn
+      - *oneOut
+      - *twoIn
+      - *twoOut
+      - {series: 'kconmon:node_fast_loss:ratio{node="n3",destination_node="n3"}', values: '1x10'}
+      - {series: 'kconmon:node_fast_loss:ratio{node="n3",source_node="n3"}', values: '1x10'}
+    promql_expr_test:
+      - {<<: *latePair, exp_samples: [{labels: 'test:late{}', value: 3}]}
+  # The records group stalls from 5m through 6m30s.
+  - name: degraded-gap-recovery
+    interval: 30s
+    input_series:
+      - &loss {series: 'kconmon:node_degraded:ratio{node="n5"}', values: '0.35x9 _ _ _ _ 0x4'}
+      - &fast {series: 'kconmon:node_fast_loss:ratio{node="n5",destination_node="n5"}', values: '0.35x9 _ _ _ _ 0x4'}
+      - &first {series: 'kconmon:node_degraded:ratio{node="n1"}', values: '0x9 _ _ _ _ 0x4'}
+      - &second {series: 'kconmon:node_degraded:ratio{node="n2"}', values: '0x9 _ _ _ _ 0x4'}
+      - &owner {series: 'kconmon:node_degraded_owner:state{node="n5"}', values: '1x9 _ _ _ _ 0x4'}
+    alert_rule_test:
+      - &on {alertname: NodeNetworkDegraded, eval_time: 6m30s, exp_alerts: [{exp_labels: {namespace: default, scope: node, node: n5, severity: warning}}]}
+      - {<<: *on, eval_time: 7m}
+      - {<<: *on, eval_time: 7m30s}
+      - &off {alertname: NodeNetworkDegraded, eval_time: 8m, exp_alerts: []}
+  - name: degraded-gap-already-resolved
+    interval: 30s
+    input_series:
+      - {<<: *loss, values: '0.35x7 0 0 _ _ _ _ 0x4'}
+      - *fast
+      - *first
+      - *second
+      - *owner
+    alert_rule_test:
+      - {<<: *off, eval_time: 6m30s}
+      - {<<: *off, eval_time: 7m}
+  - name: degraded-gap-cluster-handoff
+    interval: 30s
+    input_series:
+      - {<<: *loss, values: '0.35x9 _ _ _ _ 0.35 0x3'}
+      - *fast
+      - *first
+      - *second
+      - {<<: *owner, values: '1x9 _ _ _ _ 2 0x3'}
+      - {series: 'kconmon:cluster_degraded:bool', values: '0x9 _ _ _ _ 1 0x3'}
+    alert_rule_test:
+      - *on
+      - {<<: *off, eval_time: 7m}
+      - {<<: *off, eval_time: 7m30s}
+
+  - name: degraded-gap-no-fact
+    interval: 30s
+    input_series: [*loss, *first, *second, *owner]
+    alert_rule_test: &quiet
+      - {<<: *off, eval_time: 7m}
+      - {<<: *off, eval_time: 7m30s}
+  - name: degraded-gap-clean
+    interval: 30s
+    input_series:
+      - *loss
+      - *first
+      - *second
+      - *owner
+      - {<<: *fast, values: '0.35x8 0 _ _ _ _ 0x4'}
+    alert_rule_test: *quiet
+  # Starvation was confirmed through 5m. A gap hides recovery, the
+  # previously owned UDP median remains high, and both directions are zero.
+  - name: starved-gap-complete-clean-mesh
+    interval: 30s
+    input_series:
+      - &cpu {series: 'kconmon:agent_starved:bool{node="n5"}', values: '1x10 stale _x4 0x9'}
+      - &tail {<<: *loss, values: '0x15 0.1x9'}
+      - &a {<<: *first, values: '0x25'}
+      - &b {<<: *second, values: '0x25'}
+      - &in {<<: *fast, values: '0x25'}
+      - &out {series: 'kconmon:node_fast_loss:ratio{node="n5",source_node="n5"}', values: '0x25'}
+      - &own {<<: *owner, values: '1x25'}
+      - &ab {series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n1",destination_node="n2"}', values: '0x25'}
+      - &ba {series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n2",destination_node="n1"}', values: '0x25'}
+      - &ac {series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n1",destination_node="n5"}', values: '0x25'}
+      - &ca {series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n5",destination_node="n1"}', values: '0x25'}
+      - &bc {series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n2",destination_node="n5"}', values: '0x25'}
+      - &cb {series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n5",destination_node="n2"}', values: '0x25'}
+    alert_rule_test:
+      - {<<: *off, eval_time: 9m30s}
+      - {<<: *on, eval_time: 10m30s}
+  - name: starved-gap-real-loss-before-fast-verdict
+    interval: 30s
+    input_series: [*cpu, *tail, *a, *b, *in, *out, *own, *ab, *ba, *ac, *ca, {<<: *bc, values: '0x15 0.1x9'}, *cb]
+    alert_rule_test: &visible [{<<: *on, eval_time: 9m30s}]
+  - name: starved-gap-incomplete-mesh
+    interval: 30s
+    input_series: [*cpu, *tail, *a, *b, *in, *out, *own, *ab, *ba, *ca, *cb]
+    alert_rule_test: *visible
+  # The records group stops at 11m before any positive verdict. The test
+  # render removes "for" so these three ticks show pending, not a page.
+  - name: pending-after-stall-needs-live-confirmation
+    interval: 30s
+    input_series:
+      - &preGapQuiet {series: 'kconmon:node_degraded:ratio{node="n5"}', values: '0x21'}
+      - &gateway {series: 'kconmon:uplink_loss:ratio{node="n5",kind="gateway"}', values: '0.04x21'}
+      - &anchors {series: 'kconmon:uplink_loss:ratio{node="n5",kind="anchors"}', values: '0.04x21'}
+      - &rx {series: 'kconmon:node_fast_loss:ratio{node="n5",destination_node="n5"}', values: '0.5x21'}
+      - &tx {series: 'kconmon:node_fast_loss:ratio{node="n5",source_node="n5"}', values: '0.5x21'}
+    alert_rule_test:
+      - {<<: *off, eval_time: 15m30s}
+      - {<<: *on, eval_time: 16m}
+      - {<<: *on, eval_time: 16m30s}
+      - {<<: *on, eval_time: 17m}
+      - {<<: *off, eval_time: 17m30s}
+      - {<<: *off, eval_time: 18m}
+  - name: pending-requires-both-uplink-kinds
+    interval: 30s
+    input_series:
+      - *preGapQuiet
+      - *gateway
+      - {<<: *gateway, series: 'kconmon:uplink_loss:ratio{node="n5",kind="gateway",replica="b"}'}
+      - *rx
+      - *tx
+    alert_rule_test: &noPending
+      - {<<: *off, eval_time: 16m}
+      - {<<: *off, eval_time: 16m30s}
+      - {<<: *off, eval_time: 17m}
+  - name: pending-requires-both-peer-directions
+    interval: 30s
+    input_series:
+      - *preGapQuiet
+      - *gateway
+      - *anchors
+      - *rx
+      - {<<: *rx, series: 'kconmon:node_fast_loss:ratio{node="n5",destination_node="n5",replica="b"}'}
+    alert_rule_test: *noPending
+  - name: pending-sparse-uplink-history
+    interval: 30s
+    input_series: [*preGapQuiet, *gateway, {<<: *anchors, values: '_x15 0.04x6'}, *rx, *tx]
+    alert_rule_test: *noPending
+  - name: pending-no-earlier-node-verdict
+    interval: 30s
+    input_series: [*gateway, *anchors, *rx, *tx]
+    alert_rule_test: *noPending
+  - name: pending-cluster-already-armed
+    interval: 30s
+    input_series:
+      - *preGapQuiet
+      - *gateway
+      - *anchors
+      - *rx
+      - *tx
+      - {series: 'kconmon:cluster_degraded_hold:bool{}', values: '0x20 2'}
+    alert_rule_test: *noPending
+  - name: pending-tcp-active-before-stall
+    interval: 30s
+    input_series:
+      - *preGapQuiet
+      - *gateway
+      - *anchors
+      - *rx
+      - *tx
+      - {series: 'kconmon:node_tcp_degraded:ratio{node="n5"}', values: '0x20 1'}
+    alert_rule_test: *noPending
+  - name: pending-multiple-candidates
+    interval: 30s
+    input_series:
+      - *preGapQuiet
+      - *gateway
+      - *anchors
+      - *rx
+      - *tx
+      - {<<: *preGapQuiet, series: 'kconmon:node_degraded:ratio{node="n6"}'}
+      - {<<: *gateway, series: 'kconmon:uplink_loss:ratio{node="n6",kind="gateway"}'}
+      - {<<: *anchors, series: 'kconmon:uplink_loss:ratio{node="n6",kind="anchors"}'}
+      - {<<: *rx, series: 'kconmon:node_fast_loss:ratio{node="n6",destination_node="n6"}'}
+      - {<<: *tx, series: 'kconmon:node_fast_loss:ratio{node="n6",source_node="n6"}'}
+    alert_rule_test: *noPending

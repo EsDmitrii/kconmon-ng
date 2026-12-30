@@ -1,0 +1,26 @@
+# One of twelve nodes loses its probes both ways for 30 minutes; at 10m three more hang for 12 minutes.
+name: cluster-down-after-one-node
+description: >-
+  NodesUnreachable's instant term counts minNodes nodes in a long fast episode as its age, not one: the
+  node cut since the start has been in an episode for minutes, the three that hang at 10m have not, so
+  when they bring the count to four and the cluster record follows, NodesUnreachable is still young and
+  stays quiet. The cut node's NodeNetworkDown fires first and keeps firing through the cluster event,
+  beside ClusterNetworkDown: n01 paged on its own before it, so the upper alert's quiet is lifted from
+  it and ClusterNetworkDown does not take it. One NodeNetworkDown{n01} from its onset to its end.
+source: alerting design 3.0, section 2.1; fix round 2 coordinator follow-up (the instant term's age)
+model: "3.0"
+cluster: {nodes: 12, duration: 35m}
+timeline:
+  - {at: 0, event: iptables, node: n01, direction: both, scope: probes, for: 30m}
+  - {at: 10m, event: node_hang, node: n10, for: 12m, restart_after: 60s}
+  - {at: 10m, event: node_hang, node: n11, for: 12m, restart_after: 60s}
+  - {at: 10m, event: node_hang, node: n12, for: 12m, restart_after: 60s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n01, scope: node, severity: critical}, from: [5m, 8m], to: [30m, 32m]}
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [12m, 16m], to: [22m, 25m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n01, scope: node, severity: critical}, from: [5m, 10m], to: [30m30s, 34m]}
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [12m, 18m], to: [22m, 27m]}

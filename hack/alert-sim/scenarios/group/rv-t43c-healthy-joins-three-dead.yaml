@@ -1,0 +1,44 @@
+# Windows from lv-a4-healthy-joins-beside-three-dead relative to the hang at 90s.
+# Levels A4, triage row 6. Three of ten established nodes are down.
+# Four joining nodes cannot reclassify the active outage. Expect one cluster
+# episode and no NodesUnreachable. The A4 h12m controls cover a later outage.
+name: rv-t43c-healthy-joins-three-dead
+model: '3.0'
+cluster: {nodes: 14, duration: 30m}
+timeline:
+- {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+- {at: 90s, event: node_hang, node: n08, for: 20m, restart_after: 60s}
+- {at: 90s, event: node_hang, node: n09, for: 20m, restart_after: 60s}
+- {at: 90s, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [4m30s, 8m30s]
+      to: [21m30s, 25m30s]
+  60s-lost15:
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [4m30s, 8m30s]
+      to: [21m30s, 25m30s]
+  lost15:
+    cluster: {lost_grace: 15s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [3m30s, 5m30s]
+      to: [21m30s, 23m]
+source: harvested from persist/probes/t43c-review/sc2/healthy-joins-three-dead.yaml
+expect:
+- alert: ClusterNetworkDown
+  labels: {namespace: default, scope: cluster, severity: critical}
+  from: [3m30s, 5m30s]
+  to: [21m30s, 23m]
+row: R-t43c

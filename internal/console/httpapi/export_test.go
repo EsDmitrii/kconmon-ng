@@ -383,6 +383,20 @@ func TestExportNeverCarriesASecret(t *testing.T) {
 	}
 }
 
+func TestExportOmitsFormatAndChatIDForAGenericEndpoint(t *testing.T) {
+	// A 2.x console rejects unknown fields on import, so a bundle of generic endpoints must look
+	// exactly like a 2.x bundle.
+	fx := newExportServer(t, "admin")
+	seedFullConfig(t, &fx)
+
+	w := doRequest(t, fx.server, http.MethodGet, "/api/v1/export", nil, nil)
+	for _, banned := range []string{`"format"`, `"chatId"`} {
+		if strings.Contains(w.Body.String(), banned) {
+			t.Errorf("export of a generic endpoint carries %s: %s", banned, w.Body.String())
+		}
+	}
+}
+
 func TestExportOmitsObservationFields(t *testing.T) {
 	fx := newExportServer(t, "admin")
 	seedFullConfig(t, &fx)

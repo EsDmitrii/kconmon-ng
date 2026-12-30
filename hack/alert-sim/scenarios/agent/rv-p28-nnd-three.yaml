@@ -1,0 +1,34 @@
+# Spec 4.1 case 23. Even unsampled back-offs must not create a network page.
+name: rv-p28-nnd-three
+description: P28 review circle 2, four crashloops at 60s whose short back-offs go unseen (sweep r210-0 without console rules).
+source: 'harvested from persist/probes/p28-review/c2/work/nnd/nnd-three.yaml (was: P28 review circle 2)'
+model: '3.0'
+cluster: {nodes: 12, duration: 85m, scrape: 60s, dedup: 60s}
+timeline:
+- {at: 60s, event: agent_crashloop, node: n03, for: 60m, run: 210s}
+- {at: 65s, event: agent_crashloop, node: n04, for: 60m, run: 210s}
+- {at: 70s, event: agent_crashloop, node: n05, for: 60m, run: 210s}
+- {at: 75s, event: agent_crashloop, node: n06, for: 60m, run: 210s}
+expect:
+- alert: KconmonAgentsMissing
+  labels: {namespace: default, node: n03, scope: agent, severity: warning}
+  from: [22m, 23m30s]
+  to: [1h11m30s, 1h13m]
+- alert: KconmonAgentsMissing
+  labels: {namespace: default, node: n04, scope: agent, severity: warning}
+  from: [25m, 26m30s]
+  to: [1h11m30s, 1h13m]
+- alert: KconmonAgentsMissing
+  labels: {namespace: default, node: n05, scope: agent, severity: warning}
+  from: [25m, 26m30s]
+  to: [1h11m30s, 1h13m]
+- alert: KconmonAgentsMissing
+  labels: {namespace: default, node: n06, scope: agent, severity: warning}
+  from: [25m, 26m30s]
+  to: [1h11m30s, 1h13m]
+# Isolate P28 from unrelated target queries that exceed promtool's sample cap at N=12.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false

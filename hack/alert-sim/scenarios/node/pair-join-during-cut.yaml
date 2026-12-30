@@ -1,0 +1,32 @@
+name: pair-join-during-cut
+description: >-
+  Two nodes join an existing ingress cut. The six old pairs keep paging.
+  At 60s the new pairs leave suppression at 20m. When the fast read clears
+  at 23m, the slow verdict alone cannot start their first page. One more
+  minute of loss gives both pairs a full eligible timer and a slow hold.
+source: P7 V1, O8 join2 with NodeNetworkDown disabled
+model: "3.0"
+cluster:
+  nodes: [n1, n2, n3, n4, n5, n6, n7, nb1, nb2]
+  controller: {nodes: [n6, n7]}
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+values: {prometheusRule.nodeNetworkDown.enabled: false}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+  - {at: 9m, event: node_add, node: nb1, pull: 60s}
+  - {at: 9m, event: node_add, node: nb2, pull: 60s}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [5m30s, 7m], to: 24m30s}
+profiles:
+  longer:
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 21m}
+      - {at: 9m, event: node_add, node: nb1, pull: 60s}
+      - {at: 9m, event: node_add, node: nb2, pull: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [5m30s, 7m], to: 25m30s}
+      - {alert: PairNetworkDown, labels: {source_node: [nb1, nb2], destination_node: n5, scope: pair, severity: warning}, from: 23m, to: 25m30s}

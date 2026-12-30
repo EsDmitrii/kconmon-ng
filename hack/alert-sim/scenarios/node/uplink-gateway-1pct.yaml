@@ -1,0 +1,12 @@
+# After 26 hours of clean uplink history n2's gateway loses 1% for 30 minutes.
+name: uplink-gateway-1pct
+description: >-
+  uplink-trace card A21: the base is 0, so the bar is the 2% floor, not 3 x base; 1% pages nothing. A
+  guard now: no rule reads the uplink series yet. 26h at 15s does not fit the test engines: 60s only.
+source: uplink-trace card A.3 (A21)
+model: "3.0"
+tags: [slow]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 26h, duration: 45m, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: gateway_policed, node: n2, pct: 1, for: 30m, seed: 9}
+expect_silent: true

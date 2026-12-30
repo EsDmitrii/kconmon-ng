@@ -1,0 +1,28 @@
+name: strong-loss-recovery
+description: A large trailing mean must not hold clean paths beyond the recovery window.
+source: task-review-degraded-2 B2, degraded A3.2
+model: "3.0"
+cluster: {nodes: 7, duration: 40m, warmup: 25m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 35, seed: 5, for: 20m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [8m, 14m], to: [22m30s, 26m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [8m, 15m], to: [25m, 30m]}
+  # With no cluster owner the solo-node release cannot mask a stale
+  # trailing mean. The recovery deadline is identical to the 60s case.
+  "60s-no-cluster":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.clusterNetworkDegraded.enabled: false}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [8m, 15m], to: [25m, 30m]}
+  "20pct":
+    timeline: [{at: 0, event: loss, node: n5, pct: 20, seed: 5, for: 20m}]
+  "20pct60":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: [{at: 0, event: loss, node: n5, pct: 20, seed: 5, for: 20m}]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [8m, 15m], to: [25m, 30m]}

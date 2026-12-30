@@ -12,9 +12,9 @@ import (
 )
 
 const createWebhook = `-- name: CreateWebhook :one
-INSERT INTO webhooks (id, name, url, events, secret_enc, enabled)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at
+INSERT INTO webhooks (id, name, url, events, secret_enc, enabled, format, chat_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at, format, chat_id
 `
 
 type CreateWebhookParams struct {
@@ -24,6 +24,8 @@ type CreateWebhookParams struct {
 	Events    []string
 	SecretEnc []byte
 	Enabled   bool
+	Format    string
+	ChatID    string
 }
 
 // secret_enc travels in and out of this layer as OPAQUE BYTES: the store never
@@ -36,6 +38,8 @@ func (q *Queries) CreateWebhook(ctx context.Context, arg CreateWebhookParams) (W
 		arg.Events,
 		arg.SecretEnc,
 		arg.Enabled,
+		arg.Format,
+		arg.ChatID,
 	)
 	var i Webhook
 	err := row.Scan(
@@ -49,6 +53,8 @@ func (q *Queries) CreateWebhook(ctx context.Context, arg CreateWebhookParams) (W
 		&i.LastAttempt,
 		&i.Failures,
 		&i.CreatedAt,
+		&i.Format,
+		&i.ChatID,
 	)
 	return i, err
 }
@@ -66,7 +72,7 @@ func (q *Queries) DeleteWebhook(ctx context.Context, id pgtype.UUID) (int64, err
 }
 
 const getWebhook = `-- name: GetWebhook :one
-SELECT id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at
+SELECT id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at, format, chat_id
 FROM webhooks
 WHERE id = $1
 `
@@ -85,12 +91,14 @@ func (q *Queries) GetWebhook(ctx context.Context, id pgtype.UUID) (Webhook, erro
 		&i.LastAttempt,
 		&i.Failures,
 		&i.CreatedAt,
+		&i.Format,
+		&i.ChatID,
 	)
 	return i, err
 }
 
 const listWebhooks = `-- name: ListWebhooks :many
-SELECT id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at
+SELECT id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at, format, chat_id
 FROM webhooks
 ORDER BY created_at DESC, id DESC
 `
@@ -117,6 +125,8 @@ func (q *Queries) ListWebhooks(ctx context.Context) ([]Webhook, error) {
 			&i.LastAttempt,
 			&i.Failures,
 			&i.CreatedAt,
+			&i.Format,
+			&i.ChatID,
 		); err != nil {
 			return nil, err
 		}
@@ -130,9 +140,9 @@ func (q *Queries) ListWebhooks(ctx context.Context) ([]Webhook, error) {
 
 const updateWebhook = `-- name: UpdateWebhook :one
 UPDATE webhooks
-SET name = $2, url = $3, events = $4, secret_enc = $5, enabled = $6
+SET name = $2, url = $3, events = $4, secret_enc = $5, enabled = $6, format = $7, chat_id = $8
 WHERE id = $1
-RETURNING id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at
+RETURNING id, name, url, events, secret_enc, enabled, last_status, last_attempt, failures, created_at, format, chat_id
 `
 
 type UpdateWebhookParams struct {
@@ -142,6 +152,8 @@ type UpdateWebhookParams struct {
 	Events    []string
 	SecretEnc []byte
 	Enabled   bool
+	Format    string
+	ChatID    string
 }
 
 // A full replace of the CONFIGURED half of the row, and only that half.
@@ -153,6 +165,8 @@ func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (W
 		arg.Events,
 		arg.SecretEnc,
 		arg.Enabled,
+		arg.Format,
+		arg.ChatID,
 	)
 	var i Webhook
 	err := row.Scan(
@@ -166,6 +180,8 @@ func (q *Queries) UpdateWebhook(ctx context.Context, arg UpdateWebhookParams) (W
 		&i.LastAttempt,
 		&i.Failures,
 		&i.CreatedAt,
+		&i.Format,
+		&i.ChatID,
 	)
 	return i, err
 }

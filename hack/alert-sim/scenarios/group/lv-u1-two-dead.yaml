@@ -1,0 +1,45 @@
+name: lv-u1-two-dead
+description: 'Levels card line U1 (L1): two nodes die together and come back together: NodesUnreachable only.'
+source: cards/levels.md section 2, line U1
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [20m, 21m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [20m, 24m]
+  # Three minutes apart is U2. The first hang pages on its own
+  # before the second joins. Both pages must cover the handover.
+  onset3m:
+    timeline: &join3m
+      - {at: 0s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 3m, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: NodeLost, engine: prometheus, labels: {node: n6, scope: node, severity: warning}, from: 4m, to: 6m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 23m30s}
+      - {alert: NodeLost, engine: vmalert, labels: {node: n6, scope: node, severity: warning}, from: 4m, to: 7m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 7m, to: 24m30s}
+    handover:
+      - {from: NodeLost, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+  onset3m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: *join3m
+    expect:
+      - {alert: NodeLost, engine: prometheus, labels: {node: n6, scope: node, severity: warning}, from: 4m30s, to: 6m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 23m30s}
+      - {alert: NodeLost, engine: vmalert, labels: {node: n6, scope: node, severity: warning}, from: 4m30s, to: 8m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 7m30s, to: 25m}
+    handover:
+      - {from: NodeLost, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}

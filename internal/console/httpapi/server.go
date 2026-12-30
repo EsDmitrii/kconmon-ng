@@ -29,7 +29,6 @@ import (
 	metricslistener "github.com/EsDmitrii/kconmon-ng/internal/metrics"
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -137,8 +136,7 @@ type Server struct {
 	// the resolver satisfies the read-only interface deliberately.
 	enricher EnrichmentReader
 
-	// promReg backs both /metrics endpoints: the one on the API router and the one on the metrics
-	// listener Run starts.
+	// promReg backs /metrics on the metrics listener Run starts.
 	promReg *prometheus.Registry
 
 	// kv is the short-TTL key/value store the fixed-window rate limiter counts in (ratelimit.go).
@@ -322,11 +320,11 @@ func NewServer(d Deps) *Server { //nolint:gocritic // hugeParam: Deps is the pin
 	// route pattern (the recoverer writes the status through instrument's own statusRecorder).
 	r.Use(s.instrument, s.recoverer, limitBody, rejectControlPath, rejectControlLenientQuery)
 
-	// Never authenticated: kubelet probes and the Prometheus scrape would fail every pod if these
-	// required credentials.
+	// Never authenticated: kubelet probes would fail every pod if these required credentials.
+	// /metrics is served only by the metrics listener (Run): on this port, which an Ingress
+	// publishes, it handed every series, webhook endpoint ids included, to anyone.
 	r.Get("/healthz", s.handleHealthz)
 	r.Get("/readyz", s.handleReadyz)
-	r.Handle("/metrics", promhttp.HandlerFor(d.PromRegistry, promhttp.HandlerOpts{}))
 
 	r.Group(func(api chi.Router) {
 		// authenticate always runs first and only enriches the request context (never wraps w -- see its
@@ -479,6 +477,11 @@ func (s *Server) Handler() http.Handler { return s.router }
 // SetReady flips the readiness gate.
 func (s *Server) SetReady(ready bool) { s.ready.Store(ready) }
 
+// MetricsHandler is what the metrics listener serves: /metrics and the health endpoints.
+func (s *Server) MetricsHandler() http.Handler {
+	return metricslistener.NewListenerHandler(s.promReg, s.ready.Load)
+}
+
 // Run starts the HTTP server and shuts it down gracefully when ctx is cancelled.
 func (s *Server) Run(ctx context.Context) error {
 	srv := &http.Server{
@@ -501,17 +504,13 @@ func (s *Server) Run(ctx context.Context) error {
 
 	/* The METRICS listener, on a port of its own.
 
-	   /metrics is still served on the API port for anyone scraping it directly, but nothing in the
-	   chart opens that port to a scraper any more: a NetworkPolicy cannot say "this port, but only
+	   /metrics is served here only, never on the API port: a NetworkPolicy cannot say "this port, but only
 	   these paths", so a scrape rule on the API port handed the console's whole API to everything
 	   sharing the scraper's namespace — precisely undoing the narrowing
 	   console.networkPolicy.ingressFrom exists to express. Same split, same reasoning and the same
 	   helper as the agent and the controller — internal/metrics, imported as metricslistener because
 	   this package's own `metrics` is the console's metric set. */
-	metricsSrv := metricslistener.NewListener(
-		fmt.Sprintf(":%d", s.cfg.MetricsPort),
-		metricslistener.NewListenerHandler(s.promReg, s.ready.Load),
-	)
+	metricsSrv := metricslistener.NewListener(fmt.Sprintf(":%d", s.cfg.MetricsPort), s.MetricsHandler())
 	metricsLn, err := lc.Listen(ctx, "tcp", fmt.Sprintf(":%d", s.cfg.MetricsPort))
 	if err != nil {
 		return fmt.Errorf("listen on :%d: %w", s.cfg.MetricsPort, err)
@@ -869,7 +868,7 @@ func (s *Server) flushAudit(ctx context.Context) {
 }
 
 // instrument records request count and duration keyed by method + route
-// pattern (bounded cardinality) + status.
+// pattern + status, every label from a closed set.
 func (s *Server) instrument(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -880,7 +879,19 @@ func (s *Server) instrument(next http.Handler) http.Handler {
 		if pattern == "" {
 			pattern = "spa" // NotFound / SPA fallback bucket
 		}
-		s.metrics.HTTPRequests.WithLabelValues(r.Method, pattern, strconv.Itoa(rec.status)).Inc()
-		s.metrics.HTTPDuration.WithLabelValues(r.Method, pattern).Observe(time.Since(start).Seconds())
+		method := methodLabel(r.Method)
+		s.metrics.HTTPRequests.WithLabelValues(method, pattern, strconv.Itoa(rec.status)).Inc()
+		s.metrics.HTTPDuration.WithLabelValues(method, pattern).Observe(time.Since(start).Seconds())
 	})
+}
+
+// methodLabel bounds the method label: the method is whatever token the client sent, counted
+// before authentication, so an unknown one would add a series per request.
+func methodLabel(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	}
+	return "other"
 }

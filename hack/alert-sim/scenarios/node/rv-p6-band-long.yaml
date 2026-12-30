@@ -1,0 +1,92 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 40m30s..42m
+# [node=n5]; PairNetworkDown unexpected [source_node=n5,destination_node=n1] 40m..41m; PairNetworkDown
+# unexpected [source_node=n5,destination_node=n2] 21m..23m30s 30m30s..41m; PairNetworkDown unexpected
+# [source_node=n5,destination_node=n3] 21m..23m30s 30m30s..41m; PairNetworkDown unexpected
+# [source_node=n1,destination_node=n5] 40m..41m; PairNetworkDown unexpected
+# [source_node=n2,destination_node=n5] 21m..23m30s 30m30s..41m; PairNetworkDown unexpected
+# [source_node=n3,destination_node=n5] 21m..23m30s 30m30s..41m; base vmalert: NodeNetworkDown ends at 13m,
+# want 40m30s..42m [node=n5]; PairNetworkD
+name: rv-p6-band-long
+description: The pair_down_away latch carries n1's down pairs past recHeld; a Prometheus restart, a scrape gap of every target
+  or a controller rollout inside the reboot must not break it.
+source: 'harvested from persist/probes/p6-review/c3/tree/hack/alert-sim/scenarios/zp6c3/band-long.yaml (was: P6 review circle
+  3 probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 50m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 40m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+- {at: 12m, event: cordon, node: n1, for: 26m}
+- {at: 13m, event: reboot, node: n1, for: 20m}
+- {at: 22m, event: prometheus_down, for: 5m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 6m30s]
+  to: [40m30s, 42m]
+profiles:
+  gap-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 40m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 12m, event: cordon, node: n1, for: 26m}
+    - {at: 13m, event: reboot, node: n1, for: 20m}
+    - {at: 22m, event: scrape_gap, targets: all, for: 5m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [41m, 44m]
+  ctrl-rollout:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 40m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 12m, event: cordon, node: n1, for: 26m}
+    - {at: 13m, event: reboot, node: n1, for: 20m}
+    - {at: 22m, event: controller_rollout}
+  ctrl-rollout-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 40m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 12m, event: cordon, node: n1, for: 26m}
+    - {at: 13m, event: reboot, node: n1, for: 20m}
+    - {at: 22m, event: controller_rollout}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [41m, 44m]
+  panic-gap:
+    timeline:
+    - {at: 0, event: loss, pct: 100, src: n1, dst: n5, for: 40m}
+    - {at: 0, event: loss, pct: 100, src: n2, dst: n5, for: 40m}
+    - {at: 0, event: loss, pct: 100, src: n3, dst: n5, for: 40m}
+    - {at: 0, event: loss, pct: 100, src: n4, dst: n5, for: 7m}
+    - {at: 12m, event: cordon, node: n1, for: 26m}
+    - {at: 13m, event: reboot, node: n1, for: 20m, deregister: false}
+    - {at: 22m, event: scrape_gap, targets: all, for: 5m}

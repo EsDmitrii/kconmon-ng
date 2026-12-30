@@ -1,0 +1,34 @@
+# Reviewer probe (fable-code), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-sparse2-hang-silent
+description: Probe. Sparse plan with two probers per node, n05 hangs for 25 minutes with the controller down, nothing
+  expected.
+source: 'harvested from persist/probes/fable-code/tree/hack/alert-sim/scenarios/zfable/sparse2-hang-silent.yaml
+  (was: fable review probe)'
+model: '3.0'
+cluster:
+  nodes: 12
+  topology: sparse
+  probers_per_node: 2
+timeline:
+- at: 0
+  event: controller_down
+  for: 30m
+- at: 1m
+  event: node_hang
+  node: n05
+  for: 25m
+expect:
+- alert: KconmonControllerDown
+  labels:
+    namespace: default
+    scope: self
+    severity: warning
+  from:
+  - 6m
+  - 6m30s
+  to:
+  - 30m
+  - 30m30s

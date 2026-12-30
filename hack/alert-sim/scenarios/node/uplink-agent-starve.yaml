@@ -1,0 +1,13 @@
+# n2's agent starves on CPU for 20 minutes (PSI 97%) while its uplink is clean.
+name: uplink-agent-starve
+description: >-
+  uplink-trace card A12: a starved agent drops its late uplink bursts whole instead of counting them as
+  loss, so the uplink reads clean: KconmonAgentStarved{n2} only (windows from gen.py observe on integ
+  5181e49). A guard now.
+source: uplink-trace card A.1 and A.3 (A12)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: agent_starve, node: n2, psi: 0.97, for: 20m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n2}, from: [10m30s, 11m], to: [21m, 22m]}

@@ -64,7 +64,7 @@ function runRow(id: string, over: Record<string, unknown> = {}) {
   };
 }
 
-const OPERATOR = ["runs:create", "targets:read", "checks:read", "checks:write"];
+const OPERATOR = ["runs:read", "runs:create", "targets:read", "checks:read", "checks:write"];
 
 function renderPage(
   opts: {
@@ -473,7 +473,7 @@ describe("the run history, filtered while the reader is deep in it", () => {
     const { rerender: _r } = renderPage({
       onRuns: (qs) => json({ runs: qs.get("status") ? many(12, { status: "failed" }) : many(90), nextCursor: "" }),
     });
-    expect(await screen.findByText("Run history")).toBeInTheDocument();
+    await screen.findByTestId("pager");
     const pager = () => screen.getByTestId("pager");
     for (let i = 0; i < 8; i++) fireEvent.click(within(pager()).getByRole("button", { name: "Next page" }));
     expect(within(pager()).getByTestId("pager-page")).toHaveTextContent("Page 9 of 9");
@@ -488,7 +488,7 @@ describe("the run history, filtered while the reader is deep in it", () => {
     renderPage({
       onRuns: (qs) => json({ runs: qs.get("type") ? many(30, { type: "mtr" }) : many(90), nextCursor: "" }),
     });
-    expect(await screen.findByText("Run history")).toBeInTheDocument();
+    await screen.findByTestId("pager");
     const pager = () => screen.getByTestId("pager");
     for (let i = 0; i < 5; i++) fireEvent.click(within(pager()).getByRole("button", { name: "Next page" }));
     fireEvent.change(screen.getByRole("combobox", { name: /check type/i }), { target: { value: "mtr" } });
@@ -503,7 +503,7 @@ describe("the run history, filtered while the reader is deep in it", () => {
         return json({ runs: many(90).slice(0, 45), nextCursor: page === 1 ? "c2" : "" });
       },
     });
-    expect(await screen.findByText("Run history")).toBeInTheDocument();
+    await screen.findByTestId("pager");
     const pager = () => screen.getByTestId("pager");
     for (let i = 0; i < 3; i++) fireEvent.click(within(pager()).getByRole("button", { name: "Next page" }));
     expect(within(pager()).getByTestId("pager-page")).toHaveTextContent("Page 4 of 5");
@@ -526,8 +526,7 @@ describe("the run history, filtered while the reader is deep in it", () => {
         return json({ runs: type === "mtr" ? [runRow("mtr-row", { type: "mtr" })] : [], nextCursor: "" });
       },
     });
-    expect(await screen.findByText("Run history")).toBeInTheDocument();
-    const typeSelect = screen.getByRole("combobox", { name: /check type/i });
+    const typeSelect = await screen.findByRole("combobox", { name: /check type/i });
     fireEvent.change(typeSelect, { target: { value: "tcp" } });
     fireEvent.change(typeSelect, { target: { value: "mtr" } });
     expect(await screen.findByRole("link", { name: "mtr-row" })).toBeInTheDocument();

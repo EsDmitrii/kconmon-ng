@@ -1,0 +1,61 @@
+name: controller-dies-early-in-ingress-cut
+description: A cut already under way keeps its diagnosis through controller silence.
+source: alerting design 3.0, sections 3.4 and 4.1
+model: '3.0'
+cluster:
+  nodes: 7
+timeline:
+- at: 0
+  event: iptables
+  node: n5
+  direction: ingress
+  scope: all
+  for: 25m
+- at: 2m
+  event: controller_down
+  for: 15m
+expect:
+- alert: NodeNetworkDown
+  labels:
+    scope: node
+    node: n5
+  from:
+  - 5m
+  - 7m
+  to:
+  - 25m
+  - 26m30s
+- alert: KconmonControllerDown
+  labels:
+    scope: self
+  from:
+  - 7m30s
+  - 8m30s
+  to:
+  - 17m
+  - 17m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 7m
+      - 10m30s
+      to:
+      - 25m
+      - 29m30s
+    - alert: KconmonControllerDown
+      labels:
+        scope: self
+      from:
+      - 7m30s
+      - 9m30s
+      to:
+      - 17m
+      - 19m30s

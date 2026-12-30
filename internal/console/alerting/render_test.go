@@ -27,12 +27,12 @@ func TestRenderHonoursACustomMetricPrefix(t *testing.T) {
 		{
 			name:   "gauge family",
 			rule:   Rule{Kind: KindPairLoss, Params: map[string]any{"protocol": "udp", "thresholdPercent": 5.0}},
-			golden: `acme_net_udp_packet_loss_ratio * 100 > 5`,
+			golden: `min_over_time((acme_net_udp_packet_loss_ratio * 100)[4m:30s]) > 5 and on (source_node, destination_node) acme_net_udp_packet_loss_ratio offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(acme_net_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`,
 		},
 		{
 			name:   "two families in one comparison",
 			rule:   Rule{Kind: KindAgentMissing},
-			golden: `(acme_net_controller_expected_agents - (acme_net_controller_registered_agents - (acme_net_controller_external_agents or acme_net_controller_registered_agents * 0)) > 0) and (acme_net_controller_leader == 1)`,
+			golden: `group by (node) (last_over_time(kconmon:agent_missing:bool[7m]) == 1) or (group by (node) ((avg_over_time((max by (node) (max_over_time(acme_net_node_agent_pod{state="crashloop"}[6m])) == 1 or clamp_max(max by (node) (last_over_time(acme_net_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(acme_net_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(acme_net_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(acme_net_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(acme_net_node_agent{external="false",state="absent"}[2m30s])), 1))[15m:1m]) > 0.5 and on (node) group by (node) (max_over_time((max by (node) (sum_over_time(acme_net_node_agent_pod{state="crashloop"}[15m])) >= 3 and on (node) max by (node) (avg_over_time(acme_net_node_agent_pod{state="crashloop"}[15m])) > 0.06)[6m:1m])) or avg_over_time((clamp_max(max by (node) (last_over_time(acme_net_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(acme_net_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(acme_net_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(acme_net_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(acme_net_node_agent{external="false",state="absent"}[2m30s])), 1))[15m:1m]) > 0.5) and on (node) (max_over_time((clamp_max(max by (node) (last_over_time(acme_net_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(acme_net_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(acme_net_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(acme_net_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(acme_net_node_agent{external="false",state="absent"}[2m30s])), 1))[2m:1m]) == 1 or max by (node) (max_over_time(acme_net_node_agent_pod{state="crashloop"}[6m])) == 1 and on (node) group by (node) (max_over_time((max by (node) (sum_over_time(acme_net_node_agent_pod{state="crashloop"}[15m])) >= 3 and on (node) max by (node) (avg_over_time(acme_net_node_agent_pod{state="crashloop"}[15m])) > 0.06)[6m:1m]))) and on (node) min by (node) (min_over_time(acme_net_node_ready[15m])) == 1 and on (node) group by (node) (last_over_time(acme_net_node_ready[2m30s] offset 15m)) or min_over_time((max by (node) (last_over_time(acme_net_node_agent{external="false",state="lost"}[2m30s])))[10m:1m]) == 1 and on (node) min by (node) (min_over_time(acme_net_node_ready[10m])) == 1 and on (node) group by (node) (last_over_time(acme_net_node_ready[2m30s] offset 10m))) unless on (node) acme_net_node_schedulable == 0 unless on (node) max_over_time(kconmon:node_down:bool[10m]) == 1 unless on () max_over_time(kconmon:cluster_down:bool[10m]) == 1 unless on () max_over_time(kconmon:zone_split:bool[10m]) == 1 unless on () group(last_over_time(kconmon:agent_missing:bool[7m])))`,
 		},
 		{
 			name: "family inside a histogram_quantile",
@@ -77,7 +77,7 @@ func TestRenderGoldenExpressions(t *testing.T) {
 			rule: Rule{Kind: KindPairLoss, Params: map[string]any{
 				"protocol": "udp", "thresholdPercent": 5.0,
 			}},
-			golden: `kconmon_ng_udp_packet_loss_ratio * 100 > 5`,
+			golden: `min_over_time((kconmon_ng_udp_packet_loss_ratio * 100)[4m:30s]) > 5 and on (source_node, destination_node) kconmon_ng_udp_packet_loss_ratio offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(kconmon_ng_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`,
 		},
 		{
 			name: "pair-loss udp scope both ends",
@@ -85,7 +85,7 @@ func TestRenderGoldenExpressions(t *testing.T) {
 				"protocol": "udp", "thresholdPercent": 0.5,
 				"scope": map[string]any{"sourceNode": "node-a", "destNode": "node-b"},
 			}},
-			golden: `kconmon_ng_udp_packet_loss_ratio{source_node="node-a",destination_node="node-b"} * 100 > 0.5`,
+			golden: `min_over_time((kconmon_ng_udp_packet_loss_ratio{source_node="node-a",destination_node="node-b"} * 100)[4m:30s]) > 0.5 and on (source_node, destination_node) kconmon_ng_udp_packet_loss_ratio{source_node="node-a",destination_node="node-b"} offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(kconmon_ng_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`,
 		},
 		{
 			name: "pair-loss icmp source only",
@@ -93,17 +93,14 @@ func TestRenderGoldenExpressions(t *testing.T) {
 				"protocol": "icmp", "thresholdPercent": 25.0,
 				"scope": map[string]any{"sourceNode": "node-a"},
 			}},
-			golden: `kconmon_ng_icmp_packet_loss_ratio{source_node="node-a"} * 100 > 25`,
+			golden: `min_over_time((kconmon_ng_icmp_packet_loss_ratio{source_node="node-a"} * 100)[4m:30s]) > 25 and on (source_node, destination_node) kconmon_ng_icmp_packet_loss_ratio{source_node="node-a"} offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(kconmon_ng_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`,
 		},
 		{
 			name: "pair-loss tcp derives loss from the results counter",
 			rule: Rule{Kind: KindPairLoss, Params: map[string]any{
 				"protocol": "tcp", "thresholdPercent": 10.0,
 			}},
-			golden: `100 * sum by (source_node, destination_node, source_zone, destination_zone) ` +
-				`(rate(kconmon_ng_tcp_results_total{result="fail"}[5m])) / ` +
-				`sum by (source_node, destination_node, source_zone, destination_zone) ` +
-				`(rate(kconmon_ng_tcp_results_total[5m])) > 10`,
+			golden: `min_over_time((100 * sum by (source_node, destination_node, source_zone, destination_zone) (rate(kconmon_ng_tcp_results_total{result="fail"}[5m])) / sum by (source_node, destination_node, source_zone, destination_zone) (rate(kconmon_ng_tcp_results_total[5m])))[4m:30s]) > 10 and on (source_node, destination_node) kconmon_ng_tcp_results_total offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(kconmon_ng_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`,
 		},
 		{
 			name: "pair-loss tcp scoped",
@@ -111,10 +108,7 @@ func TestRenderGoldenExpressions(t *testing.T) {
 				"protocol": "tcp", "thresholdPercent": 1.0,
 				"scope": map[string]any{"sourceNode": "n1", "destNode": "n2"},
 			}},
-			golden: `100 * sum by (source_node, destination_node, source_zone, destination_zone) ` +
-				`(rate(kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",result="fail"}[5m])) / ` +
-				`sum by (source_node, destination_node, source_zone, destination_zone) ` +
-				`(rate(kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2"}[5m])) > 1`,
+			golden: `min_over_time((100 * sum by (source_node, destination_node, source_zone, destination_zone) (rate(kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",result="fail"}[5m])) / sum by (source_node, destination_node, source_zone, destination_zone) (rate(kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2"}[5m])))[4m:30s]) > 1 and on (source_node, destination_node) kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2"} offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(kconmon_ng_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`,
 		},
 		{
 			name: "zone-latency udp p95 both zones",
@@ -173,12 +167,12 @@ func TestRenderGoldenExpressions(t *testing.T) {
 		{
 			name:   "agent-missing takes no params",
 			rule:   Rule{Kind: KindAgentMissing},
-			golden: `(kconmon_ng_controller_expected_agents - (kconmon_ng_controller_registered_agents - (kconmon_ng_controller_external_agents or kconmon_ng_controller_registered_agents * 0)) > 0) and (kconmon_ng_controller_leader == 1)`,
+			golden: `group by (node) (last_over_time(kconmon:agent_missing:bool[7m]) == 1) or (group by (node) ((avg_over_time((max by (node) (max_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[6m])) == 1 or clamp_max(max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(kconmon_ng_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="absent"}[2m30s])), 1))[15m:1m]) > 0.5 and on (node) group by (node) (max_over_time((max by (node) (sum_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) >= 3 and on (node) max by (node) (avg_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) > 0.06)[6m:1m])) or avg_over_time((clamp_max(max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(kconmon_ng_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="absent"}[2m30s])), 1))[15m:1m]) > 0.5) and on (node) (max_over_time((clamp_max(max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(kconmon_ng_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="absent"}[2m30s])), 1))[2m:1m]) == 1 or max by (node) (max_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[6m])) == 1 and on (node) group by (node) (max_over_time((max by (node) (sum_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) >= 3 and on (node) max by (node) (avg_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) > 0.06)[6m:1m]))) and on (node) min by (node) (min_over_time(kconmon_ng_node_ready[15m])) == 1 and on (node) group by (node) (last_over_time(kconmon_ng_node_ready[2m30s] offset 15m)) or min_over_time((max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="lost"}[2m30s])))[10m:1m]) == 1 and on (node) min by (node) (min_over_time(kconmon_ng_node_ready[10m])) == 1 and on (node) group by (node) (last_over_time(kconmon_ng_node_ready[2m30s] offset 10m))) unless on (node) kconmon_ng_node_schedulable == 0 unless on (node) max_over_time(kconmon:node_down:bool[10m]) == 1 unless on () max_over_time(kconmon:cluster_down:bool[10m]) == 1 unless on () max_over_time(kconmon:zone_split:bool[10m]) == 1 unless on () group(last_over_time(kconmon:agent_missing:bool[7m])))`,
 		},
 		{
 			name:   "agent-missing tolerates an empty params map",
 			rule:   Rule{Kind: KindAgentMissing, Params: map[string]any{}},
-			golden: `(kconmon_ng_controller_expected_agents - (kconmon_ng_controller_registered_agents - (kconmon_ng_controller_external_agents or kconmon_ng_controller_registered_agents * 0)) > 0) and (kconmon_ng_controller_leader == 1)`,
+			golden: `group by (node) (last_over_time(kconmon:agent_missing:bool[7m]) == 1) or (group by (node) ((avg_over_time((max by (node) (max_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[6m])) == 1 or clamp_max(max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(kconmon_ng_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="absent"}[2m30s])), 1))[15m:1m]) > 0.5 and on (node) group by (node) (max_over_time((max by (node) (sum_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) >= 3 and on (node) max by (node) (avg_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) > 0.06)[6m:1m])) or avg_over_time((clamp_max(max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(kconmon_ng_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="absent"}[2m30s])), 1))[15m:1m]) > 0.5) and on (node) (max_over_time((clamp_max(max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s])) + (max by (node) (last_over_time(kconmon_ng_node_agent_pod{state="not_ready"}[2m30s])) unless on (node) max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="registered"}[2m30s])) == 1 or 0 * max by (node) (last_over_time(kconmon_ng_node_agent_pod{state=~"pending|crashloop"}[2m30s]))) + max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="absent"}[2m30s])), 1))[2m:1m]) == 1 or max by (node) (max_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[6m])) == 1 and on (node) group by (node) (max_over_time((max by (node) (sum_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) >= 3 and on (node) max by (node) (avg_over_time(kconmon_ng_node_agent_pod{state="crashloop"}[15m])) > 0.06)[6m:1m]))) and on (node) min by (node) (min_over_time(kconmon_ng_node_ready[15m])) == 1 and on (node) group by (node) (last_over_time(kconmon_ng_node_ready[2m30s] offset 15m)) or min_over_time((max by (node) (last_over_time(kconmon_ng_node_agent{external="false",state="lost"}[2m30s])))[10m:1m]) == 1 and on (node) min by (node) (min_over_time(kconmon_ng_node_ready[10m])) == 1 and on (node) group by (node) (last_over_time(kconmon_ng_node_ready[2m30s] offset 10m))) unless on (node) kconmon_ng_node_schedulable == 0 unless on (node) max_over_time(kconmon:node_down:bool[10m]) == 1 unless on () max_over_time(kconmon:cluster_down:bool[10m]) == 1 unless on () max_over_time(kconmon:zone_split:bool[10m]) == 1 unless on () group(last_over_time(kconmon:agent_missing:bool[7m])))`,
 		},
 		{
 			name: "external-target-down all targets",
@@ -278,7 +272,7 @@ func TestRenderIsDeterministic(t *testing.T) {
 // JSONB round-trips numbers as float64 and json.Number; both must render the
 // same bytes as a native Go float.
 func TestRenderAcceptsJSONNumberShapes(t *testing.T) {
-	golden := `kconmon_ng_udp_packet_loss_ratio * 100 > 5`
+	golden := `min_over_time((kconmon_ng_udp_packet_loss_ratio * 100)[4m:30s]) > 5 and on (source_node, destination_node) kconmon_ng_udp_packet_loss_ratio offset 4m unless on (source_node, destination_node) max_over_time(kconmon:pair_down:bool[5m]) == 1 unless on (destination_node) label_replace(max by (node) (max_over_time(kconmon_ng_node_agent{state!="registered"}[5m])) == 1, "destination_node", "$1", "node", "(.*)")`
 
 	var viaJSON map[string]any
 	if err := json.Unmarshal([]byte(`{"protocol":"udp","thresholdPercent":5}`), &viaJSON); err != nil {

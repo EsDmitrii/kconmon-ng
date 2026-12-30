@@ -1,0 +1,83 @@
+name: lv-a4-healthy-joins-beside-three-dead
+description: 'Levels card line A4 (L4): four healthy joins become counted beside three dead nodes: ClusterNetworkDown to
+  the End; @h12m (the joins counted before the outage): NodesUnreachable only.'
+source: cards/levels.md section 2, line A4
+model: '3.0'
+row: L4
+cluster: {nodes: 14, duration: 30m}
+timeline:
+- {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_hang, node: n04, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n07, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [20m, 21m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]
+  60s-lost15-h2m:
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    timeline:
+    - {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+    - {at: 2m, event: node_hang, node: n04, for: 20m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n07, for: 20m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [5m, 9m]
+      to: [22m, 26m]
+  h12m:
+    timeline:
+    - {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+    - {at: 12m, event: node_hang, node: n04, for: 10m, restart_after: 60s}
+    - {at: 12m, event: node_hang, node: n07, for: 10m, restart_after: 60s}
+    - {at: 12m, event: node_hang, node: n10, for: 10m, restart_after: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [14m30s, 16m30s]
+      to: [22m, 23m30s]
+    row: H-promtool-cap
+  # A first event (0 to 5m) while the joins are new, the same three again at 12m once the joins are known: the
+  # kept N goes with the first event, so the second is NodesUnreachable (the kept N without its latch, the
+  # pre-join N, would make it ClusterNetworkDown).
+  h12m-after-event:
+    timeline:
+    - {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_hang, node: n04, for: 5m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n07, for: 5m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n10, for: 5m, restart_after: 60s}
+    - {at: 12m, event: node_hang, node: n04, for: 10m, restart_after: 60s}
+    - {at: 12m, event: node_hang, node: n07, for: 10m, restart_after: 60s}
+    - {at: 12m, event: node_hang, node: n10, for: 10m, restart_after: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [2m, 4m]
+      to: [5m, 6m30s]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [14m30s, 16m30s]
+      to: [22m, 23m30s]
+    row: H-promtool-cap

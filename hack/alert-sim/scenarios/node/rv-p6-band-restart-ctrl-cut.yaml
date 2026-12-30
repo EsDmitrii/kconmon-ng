@@ -1,0 +1,54 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown 2 episodes, want 1 [node=n5]
+# 6m..12m 20m30s..30m30s; base vmalert: NodeNetworkDown 2 episodes, want 1 [node=n5] 6m30s..13m
+# 21m30s..31m; n7 prometheus: KconmonAgentNotReporting unexpected [node=n5] 23m..29m30s; NodeNetworkDown
+# ends at 12m, want 30m30s..32m [node=n5]; n7 vmalert: KconmonAgentNotReporting unexpected [node=n5]
+# 24m30s..30m30s; NodeNetworkDown ends at 13m, want 30m30s..32m [node=n5]; nocrash prometheus:
+# KconmonAgentsMissing unexpected [node=n5] 23m..30m; NodeNetworkDown ends at 12m, want 30m30s..32m
+# [node=n5]; nocrash vmalert: KconmonAgentsMissing unexpected [node=n5] 24m30s..31m; NodeNetworkDown ends
+# at 13m,
+name: rv-p6-band-restart-ctrl-cut
+description: The egress restart hold (ffix) keeps NodeNetworkDown for an agent that restarted inside the condition and cannot
+  register through the cut. Inside the band node_down is 0, so the restart record reads no condition before the restart; does
+  the alert hold or hand over to KconmonAgentsMissing?
+source: 'harvested from persist/probes/p6-review/c1/tree/hack/alert-sim/scenarios/zp6r/band-restart-ctrl-cut.yaml (was: P6
+  review circle 1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n6]
+  for: 30m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+- {at: 15m, event: agent_crash, node: n5, restart_after: 10s}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 6m30s]
+  to: [30m30s, 32m]
+profiles:
+  n7:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n7]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 15m, event: agent_crash, node: n5, restart_after: 10s}
+  nocrash:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n6]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}

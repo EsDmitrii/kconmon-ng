@@ -1,0 +1,10 @@
+# Link n3<->n6 down 20s.
+name: timing-link-20s
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 20s}
+expect_silent: true

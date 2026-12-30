@@ -1,0 +1,20 @@
+# n2 → n4 loses full-size packets for 40 minutes; 15 minutes in, the pair is blocked for 12 minutes.
+name: pmtu-pair-unreachable
+description: >-
+  While the pair is blocked every PMTU probe is unreachable: it counts nothing and a 3.0 agent deletes
+  pmtu_bytes. The alert reads neither the gauge nor anything the outage writes, and a pair with no PMTU
+  result in 10m keeps its 30m verdict, so a block longer than the 10m window stays one page; the block
+  itself is the pair alerts' (kept 2.5.2 versions not asserted here).
+source: alerting design 3.0, section 3.5 (PathMTUBlackHole); ledger carry on the gauge deleted on unreachable
+model: "3.0"
+cluster: {zones: 2, duration: 50m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n2, n4], for: 40m}
+  - {at: 15m, event: pair_block, a: n2, b: n4, for: 12m}
+expect:
+  - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 8m30s, to: [43m, 45m]}
+  # The 12m pair block is its own trouble: PairNetworkDown beside the held PMTU verdict.
+  - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [18m, 20m], to: [27m, 29m]}
+  # Prometheus runs on n2, so the block also stops n4's scrapes: at 10m without one, KconmonAgentNotReporting
+  # pages for the last minute of the block. The rules cannot tell which node Prometheus scrapes from, so the
+  # pair cut does not explain it (owner call: one cut, two pages).

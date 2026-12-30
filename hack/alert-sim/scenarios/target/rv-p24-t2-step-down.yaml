@@ -1,0 +1,78 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H8.
+# A share that steps down to a sparse one above the threshold: one page through the step.
+name: rv-p24-t2-step-down
+description: probe
+source: 'harvested from persist/probes/p24-review/c3/sc/t2-step-down.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: dns_fail, node: n3, ratio: 0.5, for: 10m}
+- {at: 10m, event: dns_fail, node: n3, ratio: 0.1, for: 15m}
+expect:
+- alert: DNSChecksFailing
+  labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 5m]
+  to: [25m, 31m30s]
+profiles:
+  r40:
+    timeline:
+    - {at: 0, event: dns_fail, node: n3, ratio: 0.4, for: 10m}
+    - {at: 10m, event: dns_fail, node: n3, ratio: 0.1, for: 15m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n5:
+    timeline:
+    - {at: 0, event: dns_fail, node: n5, ratio: 0.5, for: 10m}
+    - {at: 10m, event: dns_fail, node: n5, ratio: 0.1, for: 15m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  n6r15:
+    timeline:
+    - {at: 0, event: dns_fail, node: n6, ratio: 0.6, for: 10m}
+    - {at: 10m, event: dns_fail, node: n6, ratio: 0.15, for: 15m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 5m]
+      to: [25m, 31m30s]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 60m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n3, ratio: 0.4, for: 15m}
+    - {at: 15m, event: dns_fail, node: n3, ratio: 0.1, for: 25m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [8m, 11m]
+      to: [40m, 47m30s]
+  60s-n5:
+    cluster: {scrape: 60s, dedup: 60s, duration: 60m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 15m}
+    - {at: 15m, event: dns_fail, node: n5, ratio: 0.08, for: 25m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [8m, 11m]
+      to: [40m, 47m30s]
+  then-breaks29s:
+    # 20% for 10m, then a 29s full break every 2m to 20m: each break fills one interval with partial edges.
+    # A full interval is not a mixed one, so the breaks do not keep the page (mutants keep-any, keep-sparse:
+    # the keep then holds on the 5m share alone).
+    cluster: {nodes: 7, duration: 35m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n3, ratio: 0.2, for: 10m}
+    - {at: 10m7s, event: dns_fail, node: n3, for: 29s}
+    - {at: 12m7s, event: dns_fail, node: n3, for: 29s}
+    - {at: 14m7s, event: dns_fail, node: n3, for: 29s}
+    - {at: 16m7s, event: dns_fail, node: n3, for: 29s}
+    - {at: 18m7s, event: dns_fail, node: n3, for: 29s}
+    - {at: 20m7s, event: dns_fail, node: n3, for: 29s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n3, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: 4m, to: 15m30s}

@@ -1,0 +1,82 @@
+# Reviewer probe (t43d-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43d-t43dr-two-dead-spread-phase
+description: review probe, two dead nodes, spread across a controller scrape, alerts group late in its interval
+source: 'harvested from persist/probes/t43d-review/node/t43dr-two-dead-spread-phase.yaml (was: T4.3d review)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+  evict_grace: 0s
+  node_grace:
+    default: 62s
+    n6: 50s
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n7
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m
+  - 4m30s
+  to:
+  - 20m
+  - 22m30s
+profiles:
+  late:
+    cluster:
+      eval_phase:
+        kconmon-alerts: 29s
+        kconmon-verdicts: 1s
+  calico:
+    cluster:
+      eval_phase:
+        kconmon-alerts: 22s
+        kconmon-verdicts: 24s
+  60s-late:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      eval_phase:
+        kconmon-alerts: 29s
+        kconmon-verdicts: 1s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 6m30s
+      to:
+      - 20m
+      - 24m30s
+  60s-calico:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      eval_phase:
+        kconmon-alerts: 22s
+        kconmon-verdicts: 24s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 6m30s
+      to:
+      - 20m
+      - 24m30s

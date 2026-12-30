@@ -1,0 +1,67 @@
+# Battery of P30 (cards/degraded.md, step D2: a 24h loss needs half a day of windows; progress.md 14.11).
+# cells: the card table's D2 lines Y1-Y5 and the scenarios that lose their NodeNetworkLossChronic entry
+# with it (card section 2, Y4). Y5 is the @edge-60s profile, not a rules-test case: a mutant's cell is a
+# scenario. history/chronic-loss-one-node (Y4) is C1's cell in battery/P17.yaml: it is pending on
+# NodeNetworkDegraded until row 41 lifts it. node/rv-t411-probe-disarm-fall loses its Chronic entry too,
+# but is red on the base for NodeNetworkDown, so it is no cell here.
+family: degraded
+card: cards/degraded.md
+cells:
+  # Y1
+  - degraded/fresh-install-early-loss.yaml
+  # Y2
+  - degraded/new-node-early-loss.yaml
+  # Y3 13h, 13h-60s; Y4 base, 60s, for0, shift15s, lag (minCoverage 1h); Y5 edge-60s
+  - catalogue/27-chronic-loss-node.yaml
+  # Y4 (minCoverage 1h)
+  - catalogue/27-chronic-loss-floor-hover.yaml
+  - catalogue/27-low-loss-under-floor.yaml
+  - catalogue/27-outage-not-chronic.yaml
+  # Y4: the short history was the chronic page (Fable evidence B2)
+  - node/flapping-cut-shrinks.yaml
+  - node/flapping-disarm-fall.yaml
+  # P16b (coordinator 11.12, gated with P30): ClusterNetworkDegraded and its hold record under vmalert's
+  # -external.label; both ERROR on the base (duplicate series)
+  - degraded/cluster-moderate-loss.yaml@extlabel
+  - degraded/cluster-chronic-tail.yaml@extlabel
+base:
+  # Card section 3 gives D2 the operators O5 (Y2 is the rollout of a new node), O8 (joins) and O10 (young
+  # data); the rest run on the D1, D3 and D4 lines.
+  - spec: degraded/new-node-early-loss.yaml
+    subject: n8
+    anchors: {pending: 30m, firing: 1h, tail: 1h30m}
+operators: [O5, O8, O10]
+readers: []
+mutants:
+  - id: coverage-off
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      count_over_time(kconmon:pair_loss:ratio_15m[24h:15m]) >= {{ div (add $ms 899999) 900000 }}
+    new: |-
+      count_over_time(kconmon:pair_loss:ratio_15m[24h:15m]) >= 1
+    cell: degraded/fresh-install-early-loss.yaml
+  - id: coverage-off-new-node
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      count_over_time(kconmon:pair_loss:ratio_15m[24h:15m]) >= {{ div (add $ms 899999) 900000 }}
+    new: |-
+      count_over_time(kconmon:pair_loss:ratio_15m[24h:15m]) >= 1
+    cell: degraded/new-node-early-loss.yaml
+  - id: p16b-hold-unaggregated
+    engine_errors:
+      vmalert: "duplicate time series on the left side of + on()"
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (max(min_over_time(kconmon:cluster_degraded:bool[%s]) == bool 1) or vector(0)) + on () (max(last_over_time(kconmon:cluster_degraded_hold:bool[%s]) == bool 2) or vector(0))
+    new: |-
+      (min_over_time(kconmon:cluster_degraded:bool[%s]) == bool 1 or vector(0)) + on () (last_over_time(kconmon:cluster_degraded_hold:bool[%s]) == bool 2 or vector(0))
+    cell: degraded/cluster-moderate-loss.yaml@extlabel
+  - id: p16b-latch-unaggregated
+    engine_errors:
+      vmalert: "result contains metrics with the same labelset during evaluation"
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (max(last_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}])) == 2 and on ()
+    new: |-
+      (last_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}]) == 2 and on ()
+    cell: degraded/cluster-moderate-loss.yaml@extlabel

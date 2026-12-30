@@ -1,0 +1,149 @@
+# Task P19 (card pmtu, M1: triage rows 50 and 51): a fixed full hole resolves within three passed probes,
+# and the quiet after NodeLost / NodeNetworkDown leaves the PMTU alerts. Cells are the card's P19 lines.
+family: pmtu
+card: cards/pmtu.md
+cells:
+  # R1 node hole fixed; R2 pair; R3 zones (zone-only: the zone-family arm); R4 short; R6 repeat (Amendment 1);
+  # the stray failure on the third probe after a fix (O12 within 5m of the fix). The stray 6m-22m after a fix
+  # is known: pair/pmtu-stray-after-fix.yaml, not a cell
+  - pair/pmtu-recover.yaml
+  - catalogue/29-pmtu-node.yaml
+  - node/pmtu-node-two-node-zone.yaml
+  - catalogue/29-pmtu-pair.yaml
+  - catalogue/29-pmtu-zones.yaml
+  - node/pmtu-zones-for-floor.yaml
+  # R5 fixed path by path
+  - node/pmtu-node-one-by-one.yaml
+  # E1 (1 of 2, 4, 8), E2 (ten in a row, then three pass)
+  - pair/pmtu-ecmp.yaml
+  # H1, H3 (the node of the hole hangs 10m, 40m); H2 (a peer hangs; the pair is blocked)
+  - node/pmtu-node-hang.yaml
+  - pair/pmtu-pair-peer-hang.yaml
+  - node/pmtu-pair-unreachable.yaml
+  # H4 no hole, PMTU checker on: none of the three names; H5 starvation and bursts
+  - catalogue/09-node-hang-1h.yaml
+  - catalogue/11-pod-net-down.yaml
+  - catalogue/13-ingress-cut.yaml
+  - catalogue/13-egress-cut.yaml
+  - catalogue/28-two-zones.yaml
+  - node/pmtu-starve-burst.yaml
+base:
+  - spec: pair/pmtu-recover.yaml
+    pmtu_repeat: true
+    subject: n5
+  - spec: catalogue/29-pmtu-zones.yaml
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+readers: []
+mutants:
+  - id: npmtu-agent-over
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- if $over }}{{ $npmtu = printf "%s unless on () (%s)" $npmtu $over }}{{ end }}
+    new: |-
+      {{- $npmtu = printf "%s %s" $npmtu (include "kconmon-ng.agent.over" (list $ "10m" .for)) }}
+    cell: node/pmtu-node-hang.yaml
+  - id: pmtu-down-destination
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- if $over }}{{ $e = printf "%s unless on () (%s)" $e $over }}{{ end }}
+    new: |-
+      {{- $e = printf "%s unless on (destination_node) label_replace(max_over_time(%s[10m:%s]) == 1, \"destination_node\", \"$1\", \"node\", \"(.*)\")" $e (include "kconmon-ng.rec" (list $ "kconmon:node_down:bool")) $pt.evaluationInterval }}
+      {{- if $over }}{{ $e = printf "%s unless on () (%s)" $e $over }}{{ end }}
+    cell: pair/pmtu-pair-peer-hang.yaml
+  - id: pmtu-down-source
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- if $over }}{{ $e = printf "%s unless on () (%s)" $e $over }}{{ end }}
+    new: |-
+      {{- $e = printf "%s unless on (source_node) label_replace(max_over_time(%s[10m:%s]) == 1, \"source_node\", \"$1\", \"node\", \"(.*)\")" $e (include "kconmon-ng.rec" (list $ "kconmon:node_down:bool")) $pt.evaluationInterval }}
+      {{- if $over }}{{ $e = printf "%s unless on () (%s)" $e $over }}{{ end }}
+    cell: pair/pmtu-pair-peer-hang.yaml@source
+  - id: no-clear
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      0 * ({{ $fixed }})
+      or
+      (
+      {{ $a1 }}
+    new: |-
+      (
+      {{ $a1 }}
+    cell: pair/pmtu-recover.yaml@pair
+  - id: clear-without-memory
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      "max_over_time(kconmon:pair_pmtu_blackhole:ratio[10m])" $long) -}}
+    new: |-
+      "" "") -}}
+    cell: pair/pmtu-ecmp.yaml@quarter
+  - id: memory-at-threshold
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{ $mem }} >= 0.95{{ if $long }}
+    new: |-
+      {{ $mem }} >= 0.5{{ if $long }}
+    cell: pair/pmtu-ecmp.yaml
+  - id: clear-on-two-probes
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $passes := 3 -}}
+    new: |-
+      {{- $passes := 2 -}}
+    cell: pair/pmtu-recover.yaml@stray
+  - id: clear-leaves-30m-arm
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      0 * ({{ $fixed }})
+      or
+      (
+      {{ $a1 }}
+      or
+      {{ $sus }}
+      unless on {{ $k }} {{ $healthy }}
+      )
+    new: |-
+      (
+      {{ $sus }}
+      unless on {{ $k }} {{ $healthy }}
+      or
+      0 * ({{ $fixed }})
+      or
+      {{ $a1 }}
+      )
+    cell: pair/pmtu-recover.yaml@pair
+  - id: cleared-writes-nothing
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      0 * ({{ $fixed }})
+      or
+      (
+      {{ $a1 }}
+      or
+      {{ $sus }}
+      unless on {{ $k }} {{ $healthy }}
+      )
+      unless on (source_node) label_replace({{ include "kconmon-ng.pmtu.gone" . }}, "source_node", "$1", "node", "(.*)")
+      unless on (destination_node) label_replace({{ include "kconmon-ng.pmtu.deleted" . }}, "destination_node", "$1", "node", "(.*)")
+      or
+      {{ $zero }}
+    new: |-
+      (
+      (
+      {{ $a1 }}
+      or
+      {{ $sus }}
+      unless on {{ $k }} {{ $healthy }}
+      )
+      unless on (source_node) label_replace({{ include "kconmon-ng.pmtu.gone" . }}, "source_node", "$1", "node", "(.*)")
+      unless on (destination_node) label_replace({{ include "kconmon-ng.pmtu.deleted" . }}, "destination_node", "$1", "node", "(.*)")
+      or
+      {{ $zero }}
+      ) unless on {{ $k }} ({{ $fixed }})
+    cell: node/pmtu-node-one-by-one.yaml
+  - id: zone-family-without-clear
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $z = printf "%s unless (%s)" $z $zfixed }}
+    new: |-
+      {{- $z = $z }}
+    cell: pair/pmtu-recover.yaml@zone-only

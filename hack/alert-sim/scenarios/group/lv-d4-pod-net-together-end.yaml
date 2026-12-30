@@ -1,0 +1,20 @@
+name: lv-d4-pod-net-together-end
+description: 'Levels card line D4 (L1): as pinned on ln e0af371. One event, two dead pod networks, one end: NodesUnreachable
+  only. When the pod networks are back the agents are scraped again and leave NodesUnreachable''s count at once, while their
+  inbound verdicts still age out of the fast window; a node the group took stays quiet through that tail and its NodeNetworkDown,
+  whose for held all along, never pages.'
+source: cards/levels.md section 2, line D4; alerting design 3.0, sections 2.1 and 2.4; P2 review circle 2 (B4)
+model: '3.0'
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: pod_net_down, node: n5, for: 20m}
+- {at: 0, event: pod_net_down, node: n6, for: 20m}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m, 9m]
+  to: [19m, 26m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+row: L1

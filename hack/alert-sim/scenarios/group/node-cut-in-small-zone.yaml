@@ -1,0 +1,13 @@
+# One node of a two-node zone is cut off from everything but the API server for 20 minutes.
+name: node-cut-in-small-zone
+description: >-
+  Half of zone-a's pairs into zone-b are down, and half of zone-b's into zone-a, but all from one
+  source or towards one destination: ZonePartition wants two of each, so this is n1's own
+  NodeNetworkDown (both ways).
+source: alerting design 3.0, section 3.5 (ZonePartition, two sources and destinations)
+model: "3.0"
+cluster: {nodes: 6, zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5, n6]}, controller: {nodes: [n2, n3]}, prometheus: n2, coredns: [n3, n4], duration: 30m}
+timeline:
+  - {at: 0, event: iptables, node: n1, direction: both, scope: probes, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n1, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}

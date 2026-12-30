@@ -1,0 +1,155 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-t43c-phase-two-dead-n7
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n7
+  for: 20m
+  restart_after: 60s
+profiles:
+  o5:
+    timeline:
+    - at: 5s
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 5s
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m
+      to:
+      - 20m
+      - 21m
+  o10:
+    timeline:
+    - at: 10s
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 10s
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m
+      to:
+      - 20m
+      - 21m
+  o15:
+    timeline:
+    - at: 15s
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 15s
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m
+      to:
+      - 20m
+      - 21m
+  o20:
+    timeline:
+    - at: 20s
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 20s
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m
+      to:
+      - 20m
+      - 21m
+  o25:
+    timeline:
+    - at: 25s
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 25s
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m
+      to:
+      - 20m30s
+      - 21m30s
+source: harvested from persist/probes/t43c-review/sc2/phase-two-dead-n7.yaml
+expect:
+- alert: NodesUnreachable
+  labels:
+    namespace: default
+    scope: nodes
+    severity: critical
+  from:
+  - 3m
+  - 4m
+  to:
+  - 20m
+  - 21m
+row: R-t43c

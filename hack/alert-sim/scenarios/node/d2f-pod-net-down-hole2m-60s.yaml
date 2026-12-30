@@ -1,0 +1,16 @@
+# D2F: the 60s rule-hole cell that keeps the read helpers under vmselect's query limit in the hole copy.
+name: d2f-pod-net-down-hole2m-60s
+description: 'D2F: catalogue/11-pod-net-down@60s with a 2m rule hole at firing (battery cell 11-pod-net-down.60s.O3-hole2m.firing of battery/node.yaml
+  at integ c34a45c). The alert group stalls with the writers, so the simulator
+  can omit read bridges here. The records-only hole in stand/vmalert-write-cut@60s exercises the query limit.'
+source: hack/alert-sim/battery.py (O3) of battery/node.yaml, kept as a D2F cell
+model: '3.0'
+cluster: {nodes: 7, scrape: 60s, dedup: 60s}
+timeline:
+- {at: 0, event: pod_net_down, node: n5, for: 20m}
+- {at: 11m, event: rule_hole, for: 2m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [4m30s, 11m]
+  to: [18m30s, 28m30s]

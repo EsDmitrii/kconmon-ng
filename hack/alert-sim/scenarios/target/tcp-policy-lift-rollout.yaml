@@ -1,0 +1,40 @@
+# A cluster-wide TCP policy lifted at once while the agents roll out: a helm upgrade that fixes the
+# policy and rolls the DaemonSet in one go.
+name: tcp-policy-lift-rollout
+description: >-
+  Every pair TCP-blocked 0..15m; an agent rollout (maxUnavailable 1) starts at the lift, a minute before
+  it in the early profiles. A destination whose agent restarts while the measured verdict still trails
+  the lift is not carried past the lift: its pairs answer again once the agent is back, so the page ends
+  within spec 2.4 of the lift, as it does without the rollout.
+source: kconmon-ng 3.0.0 triage, row 64 (P25 review, circle 2)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: tcp_block, for: 15m}
+  - {at: 15m, event: rollout, maxUnavailable: 1}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [15m, 21m]}
+  "early":
+    timeline:
+      - {at: 0, event: tcp_block, for: 15m}
+      - {at: 14m, event: rollout, maxUnavailable: 1}
+  "60s-early":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, for: 15m}
+      - {at: 14m, event: rollout, maxUnavailable: 1}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [15m, 21m]}
+  # A 60s image pull: each agent is down a minute, the first ones while the verdict still trails the lift.
+  "60s-pull60":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, for: 15m}
+      - {at: 15m, event: rollout, maxUnavailable: 1, pull: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [15m, 21m]}

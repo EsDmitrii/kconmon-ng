@@ -1,0 +1,26 @@
+# Two stalls of a node, then a 25-minute ingress cut; the slow group runs 7 minutes behind.
+name: flapping-own-episode-lag
+description: >-
+  The flapping hold never drops a firing NodeNetworkDown. Two stalls are two episodes, below the
+  threshold of three, so the cut pages after its 5 minutes; its own edge makes three only in the
+  episode count of the slow group, which lands minutes later, and the hold reads the count far enough
+  back that the episode under way never counts towards it.
+source: alerting design 3.0, section 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, duration: 1h}
+slow_lag: 7m
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 15m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 30m, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [35m, 37m], to: [55m, 57m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 15m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 30m, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [36m, 40m], to: [55m, 60m]}

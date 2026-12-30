@@ -1,0 +1,27 @@
+# One cordoned node and two others of seven hang together.
+name: cordoned-and-two-dead-n7
+description: >-
+  Three dead of seven is ClusterNetworkDown (raw shares: the cordoned node counts). NodesUnreachable
+  counts only the two that are not in maintenance, under the cluster floor; the cordoned node's agent is
+  lost, and a lost agent counts for the plausible floor, so the cluster event is plausible from the
+  start and NodesUnreachable waits for the D rule: one page, ClusterNetworkDown. With the controller's
+  lost state 15 s sooner at 60s, waiting for the cluster record alone paged NodesUnreachable first.
+source: alerting design 3.0, sections 3.4 (cluster by raw shares) and 3.5; T4.3c (the band)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: -10m, event: cordon, node: n7}
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n5, n6, n7"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

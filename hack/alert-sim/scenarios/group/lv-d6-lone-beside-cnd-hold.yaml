@@ -1,0 +1,36 @@
+name: lv-d6-lone-beside-cnd-hold
+description: 'Levels L3 (coordinator 12.12, beside line D6): D2''s cluster outage with one node left down (n12, held by
+  ClusterNetworkDown inside the cap); n01 dies alone at 20m for 10m. NodesUnreachable does not count n12 with it, so
+  n01 is its own trouble: NodeLost{n01} in its own window, ClusterNetworkDown to n12''s End, nothing else.'
+source: cards/levels.md section 2, line D6; task-L1-report.md "L3 (12.12)", open point 2 and its answer
+model: '3.0'
+row: L3
+cluster: {nodes: 12, duration: 45m}
+timeline:
+- {at: 0, event: node_hang, node: n08, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n09, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n10, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n11, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n12, for: 38m, restart_after: 60s}
+- {at: 20m, event: node_hang, node: n01, for: 10m, restart_after: 60s}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [38m, 39m30s]
+- alert: NodeLost
+  labels: {node: n01, scope: node, severity: warning}
+  from: [23m, 24m]
+  to: [30m, 31m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [38m, 42m]
+    - alert: NodeLost
+      labels: {node: n01, scope: node, severity: warning}
+      from: [23m30s, 25m30s]
+      to: [30m, 34m]

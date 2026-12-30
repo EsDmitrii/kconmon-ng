@@ -1,0 +1,14 @@
+# Every pair between n1-n3 and n5-n7 is blocked for 20 minutes; n4 reaches everyone.
+name: half-cut-mesh
+description: >-
+  Six nodes each lose exactly half of their pairs, and 43% of all pairs are down: no node is past
+  half of its inbound pairs (ClusterNetworkDown's nodes arm counts strictly more), the pairs arm wants
+  more than half, and no node has a majority of its pairs down. The spread arm takes it: at least 30%
+  of the pairs touching no counted node, from six sources. One ClusterNetworkDown.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown thresholds)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n4]}, prometheus: n4, coredns: [n4], duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: [n1, n2, n3], b: [n5, n6, n7], for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m]}

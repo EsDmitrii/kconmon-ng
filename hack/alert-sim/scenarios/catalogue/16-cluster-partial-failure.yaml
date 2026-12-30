@@ -1,0 +1,48 @@
+# Every node loses about a fifth of its packets, varying by the minute, for three and a half minutes.
+name: 16-cluster-partial-failure
+description: >-
+  Spec 4.1 #16. Packet loss of 18-24% on every node's link fails about 15-20% of all probes (pings
+  fail at the pair's loss, TCP only when the retransmitted SYN is lost too, UDP almost never); no
+  pair is down. At every source the failed share is past 10% and 20 times the clean 24h baseline:
+  one ClusterNetworkDegraded, nothing at node or pair level.
+source: alerting design 3.0, section 4.1, entry 16; a real partial cluster failure (3.5 minutes)
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, duration: 20m}
+timeline:
+  - {at: 0m, event: loss, node: n1, pct: 22, seed: 1, for: 60s}
+  - {at: 0m, event: loss, node: n2, pct: 22, seed: 1, for: 60s}
+  - {at: 0m, event: loss, node: n3, pct: 22, seed: 1, for: 60s}
+  - {at: 0m, event: loss, node: n4, pct: 22, seed: 1, for: 60s}
+  - {at: 0m, event: loss, node: n5, pct: 22, seed: 1, for: 60s}
+  - {at: 0m, event: loss, node: n6, pct: 22, seed: 1, for: 60s}
+  - {at: 0m, event: loss, node: n7, pct: 22, seed: 1, for: 60s}
+  - {at: 1m, event: loss, node: n1, pct: 18, seed: 2, for: 60s}
+  - {at: 1m, event: loss, node: n2, pct: 18, seed: 2, for: 60s}
+  - {at: 1m, event: loss, node: n3, pct: 18, seed: 2, for: 60s}
+  - {at: 1m, event: loss, node: n4, pct: 18, seed: 2, for: 60s}
+  - {at: 1m, event: loss, node: n5, pct: 18, seed: 2, for: 60s}
+  - {at: 1m, event: loss, node: n6, pct: 18, seed: 2, for: 60s}
+  - {at: 1m, event: loss, node: n7, pct: 18, seed: 2, for: 60s}
+  - {at: 2m, event: loss, node: n1, pct: 24, seed: 3, for: 60s}
+  - {at: 2m, event: loss, node: n2, pct: 24, seed: 3, for: 60s}
+  - {at: 2m, event: loss, node: n3, pct: 24, seed: 3, for: 60s}
+  - {at: 2m, event: loss, node: n4, pct: 24, seed: 3, for: 60s}
+  - {at: 2m, event: loss, node: n5, pct: 24, seed: 3, for: 60s}
+  - {at: 2m, event: loss, node: n6, pct: 24, seed: 3, for: 60s}
+  - {at: 2m, event: loss, node: n7, pct: 24, seed: 3, for: 60s}
+  - {at: 3m, event: loss, node: n1, pct: 20, seed: 4, for: 30s}
+  - {at: 3m, event: loss, node: n2, pct: 20, seed: 4, for: 30s}
+  - {at: 3m, event: loss, node: n3, pct: 20, seed: 4, for: 30s}
+  - {at: 3m, event: loss, node: n4, pct: 20, seed: 4, for: 30s}
+  - {at: 3m, event: loss, node: n5, pct: 20, seed: 4, for: 30s}
+  - {at: 3m, event: loss, node: n6, pct: 20, seed: 4, for: 30s}
+  - {at: 3m, event: loss, node: n7, pct: 20, seed: 4, for: 30s}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [2m, 3m30s], to: [3m30s, 5m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [4m, 5m], to: [5m, 6m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [5m30s, 6m30s], to: [6m30s, 7m30s], engine: vmalert}

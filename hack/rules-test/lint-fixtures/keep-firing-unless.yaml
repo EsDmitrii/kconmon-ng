@@ -1,0 +1,9 @@
+# 2.5 layout (no kconmon-verdicts group): keep_firing_for on an alert with unless
+groups:
+  - name: kconmon-ng
+    rules:
+      - alert: PairWentSilent
+        expr: 'kconmon_ng_pair_up == 0 unless on (source_node) kconmon_ng_node_down == 1'
+        for: 5m
+        keep_firing_for: 2m
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pairwentsilent"}

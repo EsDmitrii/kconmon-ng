@@ -1,0 +1,32 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+# DG5, cards/degraded.md:745-748 A3.2. The keep extends the last loss through recovery.
+name: rv-p16-pr-one-3pct
+description: probe control, one node loses 3% for 30m
+model: '3.0'
+row: [E-engines]
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: 0
+  event: loss
+  node: n5
+  pct: 3
+  seed: 5
+  for: 30m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    # A2: about 1.5x the floor, at the entry bar
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 16m30s, to: 35m, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 16m30s, to: 36m, engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-one-3pct.yaml
+# A2: about 1.5x the floor, at the entry bar (90-probe steps at 15s)
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 18m30s, to: 32m, engine: vmalert}

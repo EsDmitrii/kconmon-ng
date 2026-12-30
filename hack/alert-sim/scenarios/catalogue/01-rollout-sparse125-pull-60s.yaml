@@ -1,0 +1,14 @@
+# The agent DaemonSet of a 125-node sparse mesh rolls out 10% at a time with a 60s image pull.
+name: 01-rollout-sparse125-pull-60s
+description: >-
+  Spec 4.1 #1: 13 agents at a time depart, wait a minute for the image and register again; nothing
+  pages, the agent alerts included. 60s scrape with dedup, the production profile.
+source: alerting design 3.0, section 4.1, entry 1
+model: "3.0"
+row: [H-promtool-cap]
+tags: [slow]
+cluster: {nodes: 125, topology: sparse, scrape: 60s, dedup: 60s, duration: 30m}
+timeline:
+  - {at: 0, event: rollout, maxUnavailable: 10%, pull: 60s}
+# TCPChecksFailing is the kept 2.5.2 pair rule: a 60s pull fails a pair's TCP for a minute (T4.4b).
+expect_silent: true

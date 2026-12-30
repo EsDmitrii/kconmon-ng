@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "@tanstack/react-query";
+import { CopyReportButton } from "@/components/copy-report-button";
 import { TraceDetail } from "@/components/mtr-hop-table";
 import { isTerminalRunStatus, type RunPairRow, useRun } from "@/hooks/use-run";
 import { ApiError, cancelRun, listAllMTRSnapshots } from "@/lib/api";
@@ -564,12 +565,15 @@ function PairTrace({
   /** A pair row's latest probe: when it was recorded, and whether it failed. */
   pairRecordedAt,
   pairFailed = false,
+  reportText,
 }: {
   source: string;
   destination: string;
   probe?: PairSamples["samples"][number];
   pairRecordedAt?: string;
   pairFailed?: boolean;
+  /** An episode run's report, copied as the MTR page copies it. */
+  reportText?: string;
 }) {
   const t = useT(runDetailDict);
   const { locale } = useLocale();
@@ -671,6 +675,7 @@ function PairTrace({
           <TraceDetail snapshot={chosen} />
         </>
       ) : null}
+      {reportText ? <CopyReportButton text={reportText} /> : null}
       {/* The way OUT of this page and into the one that exists for paths. */}
       <a
         href={explorerHref}
@@ -878,6 +883,7 @@ function PairTable({ pairs: arrived, isMTR, runId }: { pairs: RunPairRow[]; isMT
                       destination={p.destination}
                       pairRecordedAt={p.recordedAt}
                       pairFailed={p.success === false}
+                      reportText={p.reportText}
                     />
                   ) : (
                     <PairDetail pair={p} />

@@ -158,8 +158,16 @@ func TestSetLeaderDemotionDropsRegistry(t *testing.T) {
 	if c.registry.Count() != 2 {
 		t.Fatalf("setup: registry holds %d agents, want 2", c.registry.Count())
 	}
+	c.publishDegraded("")
+	c.metrics.ControllerStateStoreErrors.WithLabelValues("read")
 
 	c.SetLeader(false)
+	// At once, not only when the term has stopped: a scrape in between must not see the leader's view.
+	for _, f := range leaderOnlyFamilies {
+		if got := exportedSeries(t, c, f); len(got) != 0 {
+			t.Errorf("%s still exported once leadership is gone: %v", f, got)
+		}
+	}
 
 	if got := c.registry.Count(); got != 0 {
 		t.Errorf("registry holds %d agents after demotion, want 0", got)

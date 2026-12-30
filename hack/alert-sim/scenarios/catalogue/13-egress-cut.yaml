@@ -1,0 +1,19 @@
+# A stateful egress filter on one node for 20 minutes, on every port.
+name: 13-egress-cut
+description: >-
+  Spec 4.1 #13. Flows out of the node are dropped: its own probes fail and so would new connections
+  to the controller, but the stream it already has and the scrapes Prometheus opens keep working, so
+  it stays registered and scraped. The node is up and most of its pairs fail on the network:
+  NodeNetworkDown, the direction in the annotation.
+source: alerting design 3.0, section 4.1, entry 13
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: egress, scope: all, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m], annotations: {direction: "egress: it cannot reach its peers"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m], annotations: {direction: "egress: it cannot reach its peers"}}

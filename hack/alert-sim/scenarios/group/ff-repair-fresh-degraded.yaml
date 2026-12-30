@@ -1,0 +1,14 @@
+# DG5, cards/degraded.md:703-712 and spec 2.1: recovery must not start a second incident.
+# Guard for REPAIR: the node arms of ClusterNetworkDegraded stay quiet for the tail of the zone split, both engines.
+# Reduced from group/cluster-down-with-loss@zones.
+name: ff-repair-fresh-degraded
+description: A zone split with 22% loss on three nodes; ClusterNetworkDegraded must not return after the repair.
+model: "3.0"
+cluster: {nodes: 6, zones: {a: [n1, n2, n3, n4], b: [n5, n6]}, duration: 28m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [a, b], for: 20m}
+  - {at: 0, event: loss, node: n1, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n2, pct: 22, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n3, pct: 22, seed: 1, for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 21m30s]}

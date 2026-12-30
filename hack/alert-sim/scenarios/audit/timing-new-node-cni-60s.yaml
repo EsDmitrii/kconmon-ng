@@ -1,0 +1,13 @@
+# New node n7, pod datapath to it programmed 60s after the agent starts.
+name: timing-new-node-cni-60s
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: TCPChecksFailing x4 at 6m30s, after healing. 3.0 target: nothing (catalogue 4).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_add, node: n7, pull: 60s, cni_delay: 60s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n7, destination_zone: auto, source_node: [n2, n4, n5, n6], source_zone: auto}, from: 6m30s, to: 6m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n7, destination_zone: auto, source_node: n3, source_zone: auto}, from: 7m, to: 7m, engine: vmalert}

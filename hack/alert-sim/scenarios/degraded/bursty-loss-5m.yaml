@@ -1,0 +1,36 @@
+# Fable review of the degraded block, B1 (task-review-degraded.md): the 15s side of bursty-loss. n5 loses 8% for
+# 5m every 9m; at 15s the 1m fast window and the 15m median let the node out of the record in each 4m pause,
+# and integ 2cd2b44 paged NodeNetworkDegraded once per burst, most pages one evaluation long. DG5: one page,
+# and the price of the keep on a plain recovery (steady, steady-60s: End = recovery + the keep).
+name: bursty-loss-5m
+description: >-
+  n5 loses 8% for 5m every 9m (0, 9m, 18m, 27m, 36m): one NodeNetworkDegraded{n5} per engine, from the second
+  burst to the keep after the last (41m + about 5m30s). 60s: the same bursts, one page. steady, steady-60s: 8%
+  for 20m, one page that ends about 5m (15s) and 7m30s-9m (60s) after the loss.
+source: Fable review of the degraded block (task-review-degraded.md, B1); DG5
+model: "3.0"
+cluster: {nodes: 7, duration: 60m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 5m}
+  - {at: 9m, event: loss, node: n5, pct: 8, seed: 6, for: 5m}
+  - {at: 18m, event: loss, node: n5, pct: 8, seed: 7, for: 5m}
+  - {at: 27m, event: loss, node: n5, pct: 8, seed: 8, for: 5m}
+  - {at: 36m, event: loss, node: n5, pct: 8, seed: 9, for: 5m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [14m30s, 17m], to: [46m, 48m]}
+profiles:
+  "60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 60m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [13m30s, 16m30s], to: [48m, 51m]}
+  # The price (owner's ruling, coordinator 12.12): a plain recovery ends the page a keep later.
+  "steady":
+    cluster: {nodes: 7, duration: 40m}
+    timeline: [{at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 20m}]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [9m30s, 12m], to: [24m30s, 26m30s]}
+  "steady-60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline: [{at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 20m}]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 13m], to: [26m30s, 30m]}

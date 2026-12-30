@@ -1,0 +1,48 @@
+name: lv-u4-hang-beside-a-stall
+description: 'Levels card line U4 (L1): another node stalls 90s inside a pending NodeLost: NodeLost{n6} only, onset inside
+  NL at both resolutions (at 60s the window holds once L5 is in).'
+source: cards/levels.md section 2, line U4
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+- {at: 70s, event: node_hang, node: n3, for: 90s, recover: resume}
+expect: &id001
+- alert: NodeLost
+  labels: {node: n6, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [20m, 21m30s]
+profiles:
+  s40:
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 40s, event: node_hang, node: n3, for: 90s, recover: resume}
+    expect: *id001
+  s100:
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 100s, event: node_hang, node: n3, for: 90s, recover: resume}
+    expect: *id001
+  stand-s100:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 100s, event: node_hang, node: n3, for: 90s, recover: resume}
+    expect: *id001
+  60s:
+    cluster: &id002 {scrape: 60s, dedup: 60s}
+    expect: &id003
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [3m30s, 5m30s]
+      to: [20m, 24m]
+  60s-s100:
+    cluster: *id002
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    - {at: 100s, event: node_hang, node: n3, for: 90s, recover: resume}
+    expect: *id003

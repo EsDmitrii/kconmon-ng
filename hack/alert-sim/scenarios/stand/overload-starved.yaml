@@ -1,0 +1,27 @@
+name: stand-overload-starved
+description: >-
+  One PID remains registered under CPU quota. Its own probes fail but peers
+  can reach it. No restart, crash loop or destination outage is injected.
+  Only the sustained CPU starvation of n3 should page.
+source: stand overload-1 single PID, design section 4.1 case 25
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 33m
+  duration: 35m
+  eval_phase: {kconmon-alerts: 5s, kconmon-verdicts: 19s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, for: 20m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 11m], to: [20m30s, 21m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 12m], to: [22m30s, 25m30s]}

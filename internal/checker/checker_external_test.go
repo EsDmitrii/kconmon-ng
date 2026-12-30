@@ -73,7 +73,7 @@ func TestUDPExternalProbesTheRequestedPort(t *testing.T) {
 	host, portStr, _ := net.SplitHostPort(pc.LocalAddr().String())
 	port, _ := strconv.Atoi(portStr)
 	// Configured with a DIFFERENT port, which is what the peer path would use.
-	c := NewUDPChecker(time.Second, 3, port+1)
+	c := NewUDPChecker(time.Second, 0, 3, port+1)
 
 	external := c.Check(context.Background(), Target{PodIP: host, Port: port, External: true})
 	if !external.Success {

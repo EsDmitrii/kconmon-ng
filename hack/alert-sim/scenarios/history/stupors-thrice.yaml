@@ -1,0 +1,23 @@
+# Replay: one node of a 7-node cluster stalls three times inside a week (gaps compressed to an hour).
+name: stupors-thrice
+description: >-
+  Spec 4.2: no stall pages; the third raises NodeNetworkFlapping{n2}. Inputs from the 2.5.2
+  backtest: each stall failed the node's probes to and from every peer for about a minute (the
+  second only into the node, the third two to three minutes with DNS), which the 5%/5m pair rule
+  turns from stalls of 30-90 s; the order is by footprint: 60 s, 30 s, 90 s. The node resumes, its
+  boot time stays, so each stall is an episode. Prometheus runs on another node: the backtest has
+  samples through every stall. All three lie inside one 7d window, so the gaps are compressed.
+  At 60s with dedup episodes this short are not visible (spec 3.4) and nothing fires.
+source: alerting design 3.0, section 4.2; inputs from the 2.5.2 backtest of the real stalls
+model: "3.0"
+cluster: {nodes: 7, prometheus: n6, duration: 2h30m}
+timeline:
+  - {at: 0, event: node_hang, node: n2, for: 60s, recover: resume}
+  - {at: 1h, event: node_hang, node: n2, for: 30s, recover: resume}
+  - {at: 2h, event: node_hang, node: n2, for: 90s, recover: resume}
+expect:
+  - {alert: NodeNetworkFlapping, labels: {node: n2, scope: node, severity: warning}, from: [2h, 2h10m], to: end}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect_silent: true

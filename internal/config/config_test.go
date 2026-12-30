@@ -45,7 +45,8 @@ checkers:
   udp:
     enabled: true
     interval: 3s
-    timeout: 500ms
+    probeTimeout: 500ms
+    packetGap: 10ms
     packets: 10
 `
 
@@ -83,6 +84,10 @@ checkers:
 	}
 	if cfg.Checkers.UDP.Packets != 10 {
 		t.Errorf("expected 10 UDP packets, got %d", cfg.Checkers.UDP.Packets)
+	}
+	if cfg.Checkers.UDP.ProbeTimeout != 500*time.Millisecond || cfg.Checkers.UDP.PacketGap != 10*time.Millisecond {
+		t.Errorf("expected UDP probeTimeout 500ms and packetGap 10ms, got %v and %v",
+			cfg.Checkers.UDP.ProbeTimeout, cfg.Checkers.UDP.PacketGap)
 	}
 }
 

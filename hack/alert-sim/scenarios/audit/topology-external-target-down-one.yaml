@@ -1,0 +1,11 @@
+# External target api-gw unreachable from n003 only.
+name: topology-external-target-down-one
+description: >-
+  Audit of 2.5.2 (audit-topology.md): ok. 3.0 target: ExternalChecksFailing{n003} (catalogue 31).
+source: "audit-topology.md"
+model: "2.5.2"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n003]}
+expect:
+  - {alert: ExternalChecksFailing, labels: {check_type: tcp, source_node: n003, source_zone: auto, target: api-gw, target_kind: host}, from: 6m, to: end}

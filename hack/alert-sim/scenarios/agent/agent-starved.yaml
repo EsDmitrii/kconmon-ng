@@ -1,0 +1,107 @@
+# n3's agent starves on CPU for 20 minutes (PSI 90%, p99 scheduling latency 200ms).
+name: agent-starved
+description: >-
+  Spec 4.1 #25 and 3.5: a source starving on CPU for 10m is one KconmonAgentStarved{node="n3"}; its
+  own failing probes are left out of every pair verdict, so nothing else fires. The condition is any
+  gauge above its threshold within the fast window, so it pages for after the first starving sample
+  and resolves a fast window after the last.
+source: alerting design 3.0, section 4.1, entry 25
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, for: 20m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 11m], to: [20m30s, 21m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 12m], to: [22m30s, 25m30s]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: agent_starve, node: n3, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m15s, 11m15s], to: [20m45s, 21m45s]}
+  # for at its floor (1m + fast + evaluation): a starvation under a minute pages nothing.
+  "for-floor":
+    values: {prometheusRule.kconmonAgentStarved.for: 2m30s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 55s}
+      - {at: 10m, event: agent_starve, node: n3, for: 10m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [12m30s, 13m30s], to: [20m30s, 21m30s]}
+  "60s-for-floor":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonAgentStarved.for: 5m30s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 55s}
+      - {at: 10m, event: agent_starve, node: n3, for: 10m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [15m30s, 17m30s], to: [22m30s, 25m30s]}
+  # PSI hovering at the threshold, 40s above and 20s below for 15 minutes: one page, no flapping.
+  "hover":
+    timeline:
+      - {at: 0m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 1m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 2m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 3m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 4m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 5m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 6m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 7m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 8m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 9m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 10m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 11m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 12m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 13m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 14m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 11m], to: [15m, 16m]}
+  "60s-hover":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 1m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 2m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 3m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 4m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 5m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 6m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 7m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 8m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 9m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 10m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 11m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 12m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 13m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+      - {at: 14m, event: agent_starve, node: n3, for: 40s, psi: 0.55, sched: 0.0004, throttled: 0}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 12m], to: [18m, 20m30s]}
+  # n3 reboots for 16m (planned, graceful Deregister) and its agent starts starved for under a minute:
+  # silent, as without the reboot. The node's own hole in its counted record must not count it early
+  # (P22 review circle 3 B4).
+  "reboot-start":
+    timeline:
+      - {at: 0, event: reboot, node: n3, for: 16m}
+      - {at: 16m20s, event: agent_starve, node: n3, for: 40s}
+    expect_silent: true
+  "reboot-start-drained":
+    timeline:
+      - {at: -2m, event: drain, node: n3, for: 20m}
+      - {at: 0, event: reboot, node: n3, for: 16m}
+      - {at: 16m20s, event: agent_starve, node: n3, for: 40s}
+    expect_silent: true
+  "60s-reboot-start":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: reboot, node: n3, for: 16m}
+      - {at: 16m20s, event: agent_starve, node: n3, for: 55s}
+    expect_silent: true
+  "60s-reboot-start-drained":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -2m, event: drain, node: n3, for: 20m}
+      - {at: 0, event: reboot, node: n3, for: 16m}
+      - {at: 16m20s, event: agent_starve, node: n3, for: 55s}
+    expect_silent: true

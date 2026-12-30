@@ -1,0 +1,15 @@
+# Three nodes at 60s resolution; n3's probes are cut both ways for 10 minutes, its control traffic is not.
+name: three-nodes-probe-cut
+description: >-
+  At three nodes a source has two pairs, so one bad pair is its median. After the cut, n1's and n2's
+  pairs to n3 keep failing in the 4-minute window for a while with no pair verdict down any more; the
+  slow verdict covers that tail, and ClusterNetworkDegraded stays quiet. The cut itself is n3's
+  NodeNetworkDown (both peers are its checkers at N=3): four of the six pairs are down, more than half,
+  but they are one node's, and ClusterNetworkDown's pairs arm wants two nodes down.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded)
+model: "3.0"
+cluster: {nodes: 3, prometheus: n1, scrape: 60s, dedup: 60s, duration: 30m}
+timeline:
+  - {at: 0, event: iptables, node: n3, direction: both, scope: probes, for: 10m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [10m, 13m]}

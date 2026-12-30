@@ -1,0 +1,58 @@
+name: stand-overload-inbound
+description: >-
+  The quota also delays replies to peers. The first loss median can form
+  before the fleet count includes the starving agent. All scrapes succeed.
+source: STT cilium overload-1 20261220T112344Z, STV inbound loss
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 3m
+  duration: 30m
+  eval_phase: {kconmon-alerts: 17s, kconmon-records: 13s, kconmon-verdicts: 9s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-records: 6s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n3, pct: 30, protocols: [udp], seed: 1, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n3, pct: 30, protocols: [udp], seed: 2, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n3, pct: 30, protocols: [udp], seed: 3, for: 20m}
+  - {at: 0, event: loss, src: n5, dst: n3, pct: 30, protocols: [udp], seed: 4, for: 20m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m30s, 11m], to: [21m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m30s, 11m30s], to: [23m, 25m]}
+  # Replies start dropping before the agent reports sustained CPU pressure.
+  # At the first loss median, n3 is already starving but is not yet counted
+  # by the fleet. Only the agent alert may fire in this episode.
+  loss-first:
+    timeline:
+      - {at: 0, event: loss, src: n1, dst: n3, pct: 30, protocols: [udp], seed: 1, for: 20m}
+      - {at: 0, event: loss, src: n2, dst: n3, pct: 30, protocols: [udp], seed: 2, for: 20m}
+      - {at: 0, event: loss, src: n4, dst: n3, pct: 30, protocols: [udp], seed: 3, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 30, protocols: [udp], seed: 4, for: 20m}
+      - {at: 3m, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [13m30s, 14m], to: [24m, 25m]}
+  # Cilium overload-1, 2026-12-21. The first minute-scale CPU samples
+  # arrive after inbound UDP replies have already started dropping.
+  60s-loss-first:
+    cluster:
+      warmup: 5m
+      scrape: 60s
+      dedup: 60s
+      vmalert_phase: {kconmon-alerts: 3s, kconmon-records: 6s, kconmon-slow: 9s, kconmon-verdicts: 19s}
+    timeline:
+      - {at: 0, event: loss, src: n1, dst: n3, pct: 15, protocols: [udp], seed: 1, for: 20m}
+      - {at: 0, event: loss, src: n2, dst: n3, pct: 15, protocols: [udp], seed: 2, for: 20m}
+      - {at: 0, event: loss, src: n4, dst: n3, pct: 15, protocols: [udp], seed: 3, for: 20m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 15, protocols: [udp], seed: 4, for: 20m}
+      - {at: 3m, event: agent_starve, node: n3, probe_fail: 0.9, for: 17m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [11m30s, 14m], to: [23m, 25m]}

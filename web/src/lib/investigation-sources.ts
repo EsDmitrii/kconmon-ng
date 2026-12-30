@@ -392,7 +392,7 @@ export const PIN_NOTE_MAX = 512;
 export type PinKind = PinnedRef["kind"];
 
 /**
- * PIN_KIND_BY_TIMELINE_KIND maps a timeline row's class onto that closed set; three of the nine are
+ * PIN_KIND_BY_TIMELINE_KIND maps a timeline row's class onto that closed set; three of the ten are
  * deliberately UNPINNABLE.
  */
 export const PIN_KIND_BY_TIMELINE_KIND: Record<TimelineKind, PinKind | null> = {
@@ -401,6 +401,9 @@ export const PIN_KIND_BY_TIMELINE_KIND: Record<TimelineKind, PinKind | null> = {
   annotation: "annotation",
   "path-change": "snapshot",
   run: "run",
+  // An episode trace is a check_runs row, so it pins as a run. The run source leaves episode runs
+  // out, so a ("run", id) pin finds its row in the Traces source and nowhere else.
+  trace: "run",
   k8s: "k8s",
   maintenance: null,
   threshold: null,
@@ -875,6 +878,65 @@ export function runEntries(runs: RunDetail[], t: T = enT): TimelineEntry[] {
         by: str(r.initiatorKind) === "" && str(r.initiatorId) === "" ? DASH : `${str(r.initiatorKind)}:${str(r.initiatorId)}`,
       }),
       ref: { kind: "run", id: r.id },
+    });
+  }
+  return out;
+}
+
+/** episodeEnds reads an episode run's two ends off its spec (checks.EpisodeSpec): the node that
+ *  traced and the label of what it traced (a node, an anchor, "gateway"). */
+export function episodeEnds(spec: unknown): { source: string; destination: string } | null {
+  if (typeof spec !== "object" || spec === null) return null;
+  const s = spec as { Sources?: unknown; Destinations?: unknown };
+  const first = (v: unknown): string => (Array.isArray(v) && typeof v[0] === "string" ? v[0] : "");
+  const source = first(s.Sources);
+  if (source === "") return null;
+  return { source, destination: first(s.Destinations) };
+}
+
+/** traceTouchesScope is the Traces source's filter (uplink card 4.4): an episode run whose source or
+ *  destination is in scope. A reverse trace names the traced node as its destination, so it is
+ *  listed under both nodes. Node and pair scopes only; the source is not asked for the others. */
+export function traceTouchesScope(spec: unknown, scope: InvestigationScope): boolean {
+  const ends = episodeEnds(spec);
+  if (ends === null) return false;
+  const nodes = scope.kind === "node" ? [scope.a] : scope.kind === "pair" ? [scope.a, scope.b] : [];
+  // Older specs only have the two label lists.
+  const kind = (spec as { Episode?: { destination?: { kind?: string } } }).Episode?.destination?.kind;
+  return nodes.includes(ends.source) || ((kind === undefined || kind === "peer") && nodes.includes(ends.destination));
+}
+
+/** traceEntries: the traces agents took on their own during a loss episode. Weight 0, as a run: the
+ *  trace was fired by the problem, it did not start it. Its headline is the report's own trigger
+ *  line, the words the console rendered for the provider. */
+export function traceEntries(runs: RunDetail[], t: T = enT): TimelineEntry[] {
+  const out: TimelineEntry[] = [];
+  for (const r of runs) {
+    const at = validAt(r.createdAt);
+    const ends = episodeEnds(r.spec);
+    if (!at || ends === null) continue;
+    const res = r.results?.[0];
+    const text = str(res?.reportText);
+    const triggerLine = text.split("\n").find((l) => l.startsWith("Trigger: "));
+    const report = (res?.result as { report?: { id?: unknown; cycles?: unknown; hops?: unknown } } | undefined)?.report;
+    const hops = Array.isArray(report?.hops) ? (report.hops as { lossRatio?: unknown }[]) : [];
+    const lastLoss = hops.length > 0 ? hops[hops.length - 1]?.lossRatio : undefined;
+    const loss = typeof lastLoss === "number" && Number.isFinite(lastLoss) ? lastLoss : null;
+    out.push({
+      at,
+      kind: "trace",
+      severity: r.status === "failed" ? "error" : loss !== null && loss >= 0.02 ? "warn" : "info",
+      title: t("entry.trace.title", {
+        source: ends.source,
+        destination: ends.destination || DASH,
+        trigger: triggerLine === undefined ? DASH : triggerLine.slice("Trigger: ".length),
+      }),
+      detail: t("entry.trace.detail", {
+        loss: loss === null ? DASH : `${(loss * 100).toFixed(1)}%`,
+        cycles: num(report?.cycles),
+        id: str(report?.id) || DASH,
+      }),
+      ref: { kind: "trace", id: r.id },
     });
   }
   return out;

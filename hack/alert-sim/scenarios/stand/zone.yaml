@@ -1,0 +1,54 @@
+# An eleven-minute split on the asymmetric five-node stand.
+name: stand-zone
+description: >-
+  SF3 tracks late zone onset and recovery under 60s deduplication.
+  Keep the two-zone timing contract even when the observer can scrape
+  only two nodes. The same split on the host network must page just once.
+source: kconmon-stand zone, catalogue/28-two-zones
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 45m
+  duration: 20m
+  eval_phase: {kconmon-alerts: 23s, kconmon-verdicts: 24s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 5s, n2: 10s, n4: 10s, n5: 10s}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 11m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [11m, 13m]}
+profiles:
+  "60s":
+    row: P13
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n2: 45s, n3: 35s, n4: 20s, n5: 50s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [11m, 14m]}
+  host-60s:
+    row: P13
+    cluster: {hostNetwork: true, scrape: 60s, dedup: 60s, scrape_phase: {n1: 40s, n2: 30s, n3: 35s, n4: 20s, n5: 25s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [11m, 14m]}
+  calico-60s:
+    row: P13
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n2: 45s, n3: 15s, n4: 10s, n5: 10s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [11m, 14m]}
+  calico-host-60s:
+    row: P13
+    cluster: {hostNetwork: true, scrape: 60s, dedup: 60s, scrape_phase: {n1: 20s, n3: 20s, n4: 35s, n5: 45s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [11m, 14m]}
+  # Compare file order at the same target phases.
+  verdicts-first-60s:
+    row: P13
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      vmalert_phase: 0s
+      scrape_phase: {n2: 45s, n3: 35s, n4: 20s, n5: 50s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [11m, 14m]}

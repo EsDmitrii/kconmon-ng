@@ -1,0 +1,19 @@
+# Link n3<->n6 down 10m.
+name: timing-link-10m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): duplicate: UDPLossHigh x2, TCPChecksFailing x2, ZoneChecksFailing x2. 3.0 target: PairNetworkDown x2 (catalogue 20, 21).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+expect:
+  - {alert: UDPLossHigh, labels: {destination_node: n6, destination_zone: auto, instance: '10.244.2.1:9091', job: kconmon-ng-agent, pod: agent-n3, source_node: n3, source_zone: auto}, from: 5m, to: 9m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 5m30s, to: 14m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n3, destination_zone: auto, source_node: n6, source_zone: auto}, from: 5m30s, to: 14m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: n3, destination_zone: auto, instance: '10.244.5.1:9091', job: kconmon-ng-agent, pod: agent-n6, source_node: n6, source_zone: auto}, from: 5m30s, to: 10m}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 6m, to: 15m, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 8m, to: 11m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z2}, from: 8m, to: 11m30s, engine: prometheus}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z2}, from: 9m, to: 12m, engine: vmalert}

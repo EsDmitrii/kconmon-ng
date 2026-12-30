@@ -1,0 +1,67 @@
+# n5's link loses 10% of its packets for 12 minutes.
+name: 26-node-link-loss
+description: >-
+  Spec 4.1 #26. Every pair of n5, both ways, loses about a tenth of its UDP echoes; no pair is down
+  and no other node's pairs lose anything but the one to n5. More than half of n5's pairs hold their
+  median 15m loss over the 2% floor (the baseline is clean), so NodeNetworkDegraded{n5} pages once the
+  median has turned, about 8 minutes in, plus its for, and resolves within the fast window and a record
+  read of the loss stopping. The other nodes have one lossy pair of six each: nothing.
+source: alerting design 3.0, section 4.1, entry 26
+model: "3.0"
+row: [T41]
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 12m}
+expect:
+  # At the stand's Prometheus phase both engines page 11m30s..14m (Prometheus was 10m..13m at phase 0).
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 11m30s, to: [17m, 18m30s]}
+profiles:
+  shift:
+    timeline:
+      - {at: 15s, event: loss, node: n5, pct: 10, seed: 7, for: 12m}
+    expect:
+      # At the stand's Prometheus phase both engines page as vmalert did.
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [11m30s, 12m], to: [17m30s, 19m]}
+  for0:
+    values: {prometheusRule.nodeNetworkDegraded.for: 0s}
+    expect:
+      # At the stand's Prometheus phase both engines page 9m30s..14m (Prometheus was 8m..13m).
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 9m30s, to: [17m, 18m30s]}
+  lost15:
+    cluster: {lost_grace: 15s}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 20m}
+    expect:
+      # Degraded card L2 (row 42, Amendment 2): for 1m at a 1m resolution, a minute earlier than with 2m
+      # (Prometheus 12m, vmalert 13m30s); on the A2 scratch form Prometheus 11m..24m, vmalert 12m30s..25m.
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [11m, 13m], to: [27m, 30m30s]}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodeNetworkDegraded.for: 0s}
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 20m}
+    expect:
+      # At the stand's Prometheus phase: Prometheus from 10m to 24m (was 8m-9m..23m), vmalert 10m30s-11m30s..25m.
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 11m30s], to: [27m, 30m30s]}
+  # n5 already loses 0.5% all the time (NodeNetworkLossChronic, its 24h loss covered at minCoverage 1h);
+  # the link then loses 10% for 20 minutes: well above twice its own 24h loss, so NodeNetworkDegraded pages
+  # beside the chronic page (degraded card C2).
+  chronic:
+    values: {prometheusRule.nodeNetworkLossChronic.minCoverage: 1h, prometheusRule.nodeNetworkLossChronic.for: 0s}
+    timeline:
+      - {at: -70m, event: loss, node: n5, pct: 0.5, seed: 3}
+      - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 20m}
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n5, scope: node, severity: warning}, from: -2m, to: end}
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [9m30s, 12m], to: [28m, 30m]}
+  chronic-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodeNetworkLossChronic.minCoverage: 1h, prometheusRule.nodeNetworkLossChronic.for: 0s}
+    timeline:
+      - {at: -70m, event: loss, node: n5, pct: 0.5, seed: 3}
+      - {at: 0, event: loss, node: n5, pct: 10, seed: 7, for: 20m}
+    expect:
+      - {alert: NodeNetworkLossChronic, labels: {node: n5, scope: node, severity: warning}, from: -2m, to: end}
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 14m], to: [28m, 31m30s]}

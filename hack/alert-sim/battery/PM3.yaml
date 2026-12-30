@@ -1,0 +1,84 @@
+# Task PM3 (card pmtu, the Fable review of the PMTU block): B1, the size arm misses a node that alone makes
+# zoneShare of a zone pair's pairs (a missed page); and NodePathMTUBlackHole holds about 30m after its source
+# is drained and removed (review non-blocking 1, a false page, taken into 3.0 by the coordinator 12.12). A
+# hung source keeps its verdict (H1, H3). From the pair-identity outside review (13.12): B1, the identity join
+# of PathMTUBlackHole forgets a hung source's pair after gapBridge and pages it twice (H2 @source); B2, PO2's
+# bridge finishes a pending PairNetworkDown on one positive sample inside a data gap.
+family: pmtu
+card: pmtu
+cells:
+  # B1: one of the two nodes of a zone (S1, S2, 15s and 60s), a node of a single-zone cluster of 4 or 3 reduced
+  # both ways (15s and 60s at 4); controls three-node zone, n4-out, n6-both (page), both nodes of the two-node
+  # zone and two one-node sites (silent)
+  - pair/pmtu-node-small-zone.yaml
+  # the removed source: NPMTU ends gapBridge after the departure (15s, 60s), the size arm, a pair hole's
+  # source; a hung source under a degraded controller keeps its verdict
+  - node/pmtu-node-removed.yaml
+  # H1 (15s, 60s), H3 (long, long-60s): a hung source keeps its verdict
+  - node/pmtu-node-hang.yaml
+  # every other PMTU cell, both changes beside them: the size arm's S1-S8 and the zone pair exclusion (S3,
+  # S4), the pair record's cells without results (H2, a blocked pair, R5), R1-R6, E1, E2, the stray, H5
+  - pair/pmtu-node-smaller-mtu.yaml
+  - node/pmtu-node-two-node-zone.yaml
+  - node/pmtu-zones-for-floor.yaml
+  - pair/pmtu-pair-peer-hang.yaml
+  - node/pmtu-pair-unreachable.yaml
+  - node/pmtu-node-one-by-one.yaml
+  - pair/pmtu-recover.yaml
+  - pair/pmtu-ecmp.yaml
+  - pair/pmtu-stray-after-fix.yaml
+  - node/pmtu-starve-burst.yaml
+  - catalogue/29-pmtu-node.yaml
+  - catalogue/29-pmtu-pair.yaml
+  - catalogue/29-pmtu-zones.yaml
+  # B2 (and its @scrape): 60s of loss, then Prometheus down or every scrape missed for 5m: silent. B1 is
+  # pmtu-pair-peer-hang.yaml@source above: one PathMTUBlackHole through the source's hang
+  - pair/short-loss-then-gap.yaml
+base:
+  - spec: node/pmtu-node-removed.yaml
+    subject: n5
+  - spec: pair/pmtu-node-small-zone.yaml
+    subject: n001
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+override:
+  pmtu-node-removed.O4-crash-subject.tail: {skip: "n/a: n5 is drained and removed at 15m, so the tail has no agent pod on n5 to crash"}
+  pmtu-node-removed.60s.O4-crash-subject.tail: {skip: "as pmtu-node-removed.O4-crash-subject.tail"}
+readers: []
+mutants:
+  - id: b1-one-source-excludes
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $y := printf "(%s unless on (source_zone, destination_zone) (avg by (source_zone, destination_zone) (%s) >= %v and count by (source_zone, destination_zone) (avg by (source_zone, destination_zone, source_node) (%s) > 0.5) >= 2))" $x $x (float64 $b.zoneShare) $x -}}
+    new: |-
+      {{- $y := printf "(%s unless on (source_zone, destination_zone) avg by (source_zone, destination_zone) (%s) >= %v)" $x $x (float64 $b.zoneShare) -}}
+    cell: pair/pmtu-node-small-zone.yaml@
+  - id: removed-source-kept
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      unless on (source_node) label_replace({{ include "kconmon-ng.pmtu.gone" . }}, "source_node", "$1", "node", "(.*)")
+    new: ""
+    cell: node/pmtu-node-removed.yaml@
+  - id: hung-source-cut
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      state=~"registered|lost"
+    new: |-
+      state="registered"
+    cell: node/pmtu-node-hang.yaml@
+  - id: degraded-controller-cuts
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: 'and on () group(last_over_time({{ $seen }}[{{ $t.gapBridge }}]))'
+    new: ""
+    cell: node/pmtu-node-removed.yaml@hang-degraded
+  # B1: the pair identity read over gapBridge, not the verdict's 30m: the pair drops out of the hang
+  - id: pmtu-canon-gap-bridge
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '(list $ $e "node" "30m")'
+    new: '(list $ $e "node")'
+    cell: pair/pmtu-pair-peer-hang.yaml@source
+  # B2: the absent fast verdict bridged on its last value alone, as PO2 had it
+  - id: pnd-bridge-ungated
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- $pdHeld := printf "(%s or (last_over_time(kconmon:pair_down:bool[%s]) and max_over_time(%s[%s:%s]) >= %d))" $pd $pt.gapBridge $observed $pt.gapBridge $pt.evaluationInterval $samples }}'
+    new: '{{- $pdHeld := include "kconmon-ng.recHeld" (list $ "kconmon:pair_down:bool") }}'
+    cell: pair/short-loss-then-gap.yaml@scrape

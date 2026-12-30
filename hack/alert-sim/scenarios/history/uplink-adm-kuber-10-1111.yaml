@@ -1,0 +1,85 @@
+# Replay: adm-kuber-10's own uplink loses about 4% both ways for 17 minutes (11.11.2026).
+name: uplink-adm-kuber-10-1111
+description: >-
+  uplink-trace card A2 (was U1). The 11.11 episode, 13:29-13:46 UTC: pinged from n10, 5.5% lost to n08,
+  3.5% to n09, 4% to its own gateway 138.199.240.1, 3.7% to 1.1.1.1, 2.3% to 8.8.8.8, 1% to 185.12.64.1;
+  the pair n08-n09 clean. n08 and n09 sit behind one gateway (FSN1-DC21), n10 alone behind another
+  (FSN1-DC24). The card's shape: n10's port loses 4% for its gateway, its anchors and every pair of n10.
+  The pairs carry the uplink's loss, so NodeNetworkDegraded{n10} takes it and names the locus `uplink
+  of n10`; NodeUplinkDegraded fires at no evaluation (pairsCarry). Profiles: U5 (the loss on n10's pairs
+  only: past n10's uplink, no peer in its segment), U10 (the gateway address of n10 changes mid-episode),
+  U12 (uplink checker off, no anchors, hostNetwork). The pages besides the locus are the base's, recorded
+  with gen.py observe on integ 5181e49.
+source: >-
+  uplink-trace card sections 2 (U1, U5, U10, U12) and A.3 (A2);
+  docs/memory/flux-adm-kuber/incidents/2026-11-11-потери-пакетов-на-аплинке-adm-kuber-10.md
+model: "3.0"
+row: [UT6a, UT6b]
+cluster:
+  nodes: [n08, n09, n10]
+  segments: {s1: {nodes: [n08, n09], gateway: 88.198.126.65}, s2: {nodes: [n10], gateway: 138.199.240.1}}
+  anchors: {cloudflare: 1.1.1.1, google: 8.8.8.8, hetzner: 185.12.64.1}
+timeline:
+  - {at: 0, event: uplink_loss, node: n10, pct: 4, for: 17m, seed: 11}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [12m, 16m], to: [18m, 19m], annotations: {locus: uplink of n10}}
+profiles:
+  # 60s and pairs-only: the End is the node record's member keep (DG5); the starts are the uplink card's.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      # P17c (NodeNetworkDegraded's entry band at threshold 0.5 under the cluster band): vmalert enters at 17m30s (UT6b).
+      - {alert: NodeNetworkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [12m30s, 18m], to: [19m30s, 22m30s], annotations: {locus: uplink of n10}}
+  # A single lossy peer on each healthy node must not turn a returning
+  # recording sample into a cluster page. Only n10 loses both paths.
+  "60s-rule-gap":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: uplink_loss, node: n10, pct: 4, for: 17m, seed: 11}
+      - {at: 11m30s, event: rule_hole, for: 5m}
+    expect:
+      - alert: NodeNetworkDegraded
+        labels: {node: n10, scope: node, severity: warning}
+        from: [11m, 19m30s]
+        to: [19m30s, 29m]
+        annotations: {locus: uplink of n10}
+  # U5: the same loss on n10's pairs only; gateway and anchors clean, and n10 has no peer behind its gateway.
+  "pairs-only":
+    timeline:
+      - {at: 0, event: loss, node: n10, pct: 5, for: 15m, seed: 12}
+    expect:
+      # P17c, as @60s: Prometheus enters at 14m (UT6b).
+      - {alert: NodeNetworkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [11m30s, 14m30s], to: [19m30s, 20m30s], annotations: {locus: "past n10's uplink, no peer in its segment"}}
+  # U10: a route change moves n10's gateway in the middle of the episode; the locus has no gap.
+  "gw-change":
+    timeline:
+      - {at: 0, event: uplink_loss, node: n10, pct: 4, for: 17m, seed: 11}
+      - {at: 8m, event: gateway_change, segment: s2, address: 138.199.240.129}
+  # U12: the render and the agents without the uplink checker (no locus annotations rendered); without
+  # anchors (codes from the gateway only); under hostNetwork (the gateway from the route table).
+  "uplink-off":
+    cluster: {checkers: {uplink: false}}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [12m, 16m], to: [18m, 19m]}
+  "no-anchors":
+    cluster: {anchors: []}
+  "host":
+    cluster: {hostNetwork: true}
+  # The pair rule and the 15m bound (card section 8): TCP from n08 to n10 blocked during the episode, where
+  # n08's far bucket holds n10 (code 3) and n10's uplink is code 1, so the pair reads n10's side; blocked
+  # again 28m after the episode, when no code is left inside the annotation's 15m.
+  "tcf":
+    timeline:
+      - {at: 0, event: uplink_loss, node: n10, pct: 4, for: 17m, seed: 11}
+      - {at: 2m, event: tcp_block, src: n08, dst: n10, reason: timeout, for: 14m}
+      - {at: 45m, event: tcp_block, src: n08, dst: n10, reason: timeout, for: 10m}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n08, destination_node: n10}, from: [5m30s, 6m30s], to: [16m30s, 17m30s], annotations: {locus: uplink of n10, trace: kubectl kconmon traces --node n10}}
+      - {alert: TCPChecksFailing, labels: {source_node: n08, destination_node: n10}, from: [48m30s, 49m30s], to: [55m30s, 56m30s], annotations: {locus: "", trace: ""}}
+      - {alert: NodeNetworkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [12m, 16m], to: [18m, 19m], annotations: {locus: uplink of n10, trace: kubectl kconmon traces --node n10}}
+  # O14: a console URL (prometheusRule.consoleURL's default, console.webhooks.externalURL), so trace is the
+  # console.s link.
+  "console-url":
+    values: {console.webhooks.externalURL: "https://kconmon.example.net"}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n10, scope: node, severity: warning}, from: [12m, 16m], to: [18m, 19m], annotations: {locus: uplink of n10, trace: "https://kconmon.example.net/investigate?kind=node&scope=n10"}}

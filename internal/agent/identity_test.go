@@ -24,6 +24,7 @@ func clearPodEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("KCONMON_NG_POD_NAME", "")
 	t.Setenv("KCONMON_NG_POD_IP", "")
+	t.Setenv("KCONMON_NG_POD_UID", "")
 }
 
 // A bare host has no Downward API: nodeName and podName fall back to the
@@ -61,6 +62,9 @@ func TestResolveIdentityBareHostFallsBackToHostname(t *testing.T) {
 	if info.Labels[model.LabelExternal] != "true" {
 		t.Errorf("labels = %v, want %s=true on an agent without a pod name", info.Labels, model.LabelExternal)
 	}
+	if info.PodUID != "" {
+		t.Errorf("PodUID = %q on a bare host, want empty", info.PodUID)
+	}
 }
 
 // In-cluster nothing may change: the Downward API env keeps filling the pod
@@ -68,6 +72,7 @@ func TestResolveIdentityBareHostFallsBackToHostname(t *testing.T) {
 func TestResolveIdentityInClusterKeepsPodIdentity(t *testing.T) {
 	t.Setenv("KCONMON_NG_POD_NAME", "kconmon-ng-agent-x7c9k")
 	t.Setenv("KCONMON_NG_POD_IP", "10.42.0.17")
+	t.Setenv("KCONMON_NG_POD_UID", "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55")
 	t.Setenv("KCONMON_NG_HOST_NETWORK", "")
 	cfg := config.DefaultConfig()
 	cfg.Agent.NodeName = "worker-3" // the loader put KCONMON_NG_NODE_NAME here
@@ -89,11 +94,34 @@ func TestResolveIdentityInClusterKeepsPodIdentity(t *testing.T) {
 	if info.PodIP != "10.42.0.17" {
 		t.Errorf("PodIP = %q, want the Downward API pod IP", info.PodIP)
 	}
+	if info.PodUID != "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55" {
+		t.Errorf("PodUID = %q, want the Downward API pod UID", info.PodUID)
+	}
 	if _, marked := info.Labels[model.LabelExternal]; marked {
 		t.Errorf("an in-pod agent must not carry the external marker, got labels %v", info.Labels)
 	}
 	if _, marked := info.Labels[model.LabelHostNetwork]; marked {
 		t.Errorf("a pod-network agent must not carry the host-network marker, got labels %v", info.Labels)
+	}
+}
+
+// The UID names the Pod that KCONMON_NG_POD_NAME names, so an agent without a pod name is external
+// and asserts no pod, whatever its environment carries.
+func TestResolveIdentityDropsAPodUIDWithoutAPodName(t *testing.T) {
+	clearPodEnv(t)
+	t.Setenv("KCONMON_NG_POD_UID", "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55")
+	cfg := config.DefaultConfig()
+	cfg.Agent.AdvertiseAddress = "192.0.2.10"
+
+	info, err := resolveIdentity(cfg)
+	if err != nil {
+		t.Fatalf("resolveIdentity: %v", err)
+	}
+	if info.Labels[model.LabelExternal] != "true" {
+		t.Fatalf("labels = %v, want the external marker without a pod name", info.Labels)
+	}
+	if info.PodUID != "" {
+		t.Errorf("PodUID = %q on an external agent, want empty", info.PodUID)
 	}
 }
 

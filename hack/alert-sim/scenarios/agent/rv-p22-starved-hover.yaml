@@ -1,0 +1,35 @@
+name: rv-p22-starved-hover
+description: Only n3 through n5 starve continuously. Recovery of n6 must prevent fleet aggregation.
+source: 'harvested from persist/probes/p22-review/c1/tree/hack/alert-sim/scenarios/zp22rev/starved-hover.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, duration: 45m}
+timeline:
+- {at: 0, event: agent_starve, node: n3, for: 40m}
+- {at: 0, event: agent_starve, node: n4, for: 40m}
+- {at: 0, event: agent_starve, node: n5, for: 40m}
+- {at: 2m, event: agent_starve, node: n6, for: 3m}
+- {at: 8m, event: agent_starve, node: n6, for: 3m}
+- {at: 14m, event: agent_starve, node: n6, for: 3m}
+- {at: 20m, event: agent_starve, node: n6, for: 3m}
+- {at: 26m, event: agent_starve, node: n6, for: 3m}
+- {at: 32m, event: agent_starve, node: n6, for: 3m}
+row: P22
+expect:
+- alert: KconmonAgentStarved
+  labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}
+  from: 11m
+  to: 41m
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: KconmonAgentStarved
+      engine: prometheus
+      labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}
+      from: 11m
+      to: 43m
+    - alert: KconmonAgentStarved
+      engine: vmalert
+      labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}
+      from: 11m30s
+      to: 44m

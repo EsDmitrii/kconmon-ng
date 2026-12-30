@@ -1,0 +1,32 @@
+# n5's uplink loses 5% for 30 minutes in a cluster whose nodes talk over a private network.
+name: uplink-private-net
+description: >-
+  uplink-trace card A3: S7 (n1-n4 behind one gateway, n5-n7 behind another), the pairs on a private
+  network (`pairs: false`), so n5's pairs stay clean while its gateway and both anchors lose 5%:
+  NodeUplinkDegraded{n5} once. @mixed: the pairs lose 1.2% beside an uplink 8%, under pairsShare, so the
+  uplink still pages. A node needs 24 half-hour steps (12h) of uplink history before its base replaces
+  youngFloor (6%), which 5% does not pass, hence 13h of clean history. A 7-node mesh over 13h at 15s is
+  about 3.3M samples, past vmalert-tool's input limit, so the seed runs at 60s; the 15s cell is T6b's
+  call (a smaller cluster or a shorter history).
+source: uplink-trace card A.3 (A3)
+model: "3.0"
+row: [UT6b]
+tags: [slow]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 13h, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 5, pairs: false, for: 30m, seed: 3}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 14m], to: [32m, 36m]}
+profiles:
+  mixed:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 8, pairs: false, for: 30m, seed: 3}
+      - {at: 0, event: loss, node: n5, pct: 1.2, for: 30m, seed: 4}
+  # The pairs carry the uplink's loss under NodeNetworkDegraded's floor (UT6b, mutant no-pairs-carry):
+  # uplink 3% past the 2.4% entry bar, pairs 1.8%, at least half of it and under lossFloor 2%, so
+  # NodeNetworkDegraded and its pending form stay quiet. pairsCarry alone keeps NodeUplinkDegraded out.
+  carry:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 3, pairs: false, for: 30m, seed: 3}
+      - {at: 0, event: loss, node: n5, pct: 1.8, for: 30m, seed: 4}
+    expect_silent: true

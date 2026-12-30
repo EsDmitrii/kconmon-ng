@@ -47,6 +47,7 @@ about to scrape anyway.
 | `/api/v1/topology`    | GET  | JSON snapshot of all registered agents and cluster nodes with zone info (leader only) |
 | `/api/v1/version`     | GET  | Build info plus capability flags; see below                              |
 | `/api/v1/diagnostics` | POST | Run a one-shot connectivity check between two nodes (leader only)        |
+| `/api/v1/traces`, `/api/v1/traces/{id}` | GET | List or retrieve episode trace reports (leader only) |
 | `/api/v1/external-checks` | PUT  | Replace the fleet's continuous external-check assignment (leader only) |
 | `/api/v1/prometheus/sd` | GET  | Prometheus HTTP SD body listing external agents as scrape targets (leader only; also served on `metricsPort`) |
 
@@ -56,15 +57,15 @@ about to scrape anyway.
 {
   "version": "…",
   "commit": "…",
-  "capabilities": ["events"],
+  "capabilities": ["events", "traces"],
   "externalAllowedCidrs": ["10.0.0.0/8"]
 }
 ```
 
 `capabilities` advertises what this build *serves*, and the Console
-feature-detects on it instead of version-sniffing. The set a controller can
-advertise today is exactly one flag: `events`, present when
-`controller.events.enabled` is on. `external-checks` is a different animal:
+feature-detects on it instead of version-sniffing. The controller advertises
+`events` and `traces` together when `controller.events.enabled` is on.
+`external-checks` is a different animal:
 an **agent** capability, asserted at registration and visible per agent in
 the topology snapshot, never on this endpoint. `externalAllowedCidrs` echoes
 the agent-side allowlist (`config.checkers.external.allowedCidrs`), published
@@ -146,7 +147,8 @@ agents, but the value is always "the address peers probe"). `capabilities`
 lists what each agent build advertised at registration; a pre-v1.6.0 agent
 sends none. Since 2.4.0 the list also carries `plane:<protocol>` entries
 naming the probe planes the agent runs (one per enabled checker, `plane:mtr`
-always; `plane:pmtu` since 2.5.0): an agent with no `plane:` entry at all is
+always; `plane:pmtu` since 2.5.0, and since 3.0.0 only on Linux and macOS,
+where the probe has its socket code): an agent with no `plane:` entry at all is
 older than 2.4.0 and must be read as running every plane, never as running
 none. The Console applies
 exactly that fail-open rule.
@@ -211,6 +213,41 @@ outlive an eviction. The rules:
   image older than 2.4.0 never sees it. The trust consequences are in
   [SECURITY.md](https://github.com/EsDmitrii/kconmon-ng/blob/main/SECURITY.md).
 
+### `GET /api/v1/traces`
+
+The leader returns `{"traces": [...]}` oldest first. Filter by `node`
+(source), `target` (destination name or address) and `since` (inclusive
+RFC 3339 start). Fetch `/api/v1/traces/{id}` for one JSON report or add
+`?format=text` for the report with its three header lines. A standby
+answers 503 and an unknown report ID returns 404.
+
+```bash
+kubectl kconmon traces --node worker-a --since 2h
+kubectl kconmon traces --since 2h --text
+kubectl kconmon traces -o json
+```
+
+The table gives start, source, destination, probe and network mode,
+trigger, destination loss (`unreached` if silent) and ID. Text output
+separates reports by ID. For a reverse trace filter by the other source.
+
+Each agent keeps its last 32 reports for up to 24h. It retries
+`ReportTrace` with 1s to 30s backoff until acknowledged and offers
+the reports again after reconnect. Older controllers leave reports
+on the agent. The leader checks registration, caller binding and
+source node and keeps up to 2,000 reports or 8 MiB in memory.
+After restart or failover reconnects refill the store. A new ID emits
+`TraceCompleted` on `WatchEvents` with source, destination and report JSON.
+
+Agents send `AgentMeta.host_ip` (13) and `uplink_gateway` (14) at
+registration and `HeartbeatRequest.uplink_gateway` (3) thereafter.
+Invalid addresses are discarded. Gateway changes refresh peer lists
+without a topology event. For gateway or anchor triggers the leader
+tries up to three agents in node name order in other segments for
+the reverse path. It uses the registered host IP before Node addresses
+and requests the same probe shape. A refusal lets it try the next
+candidate. One accepted reverse per node per 15m is allowed.
+
 ### `POST /api/v1/diagnostics`
 
 Runs a single on-demand check from a source node's agent to a destination node
@@ -233,14 +270,21 @@ Request body:
 | `plane`              | string | no       | Traffic plane; only `pod`, the default, is accepted |
 | `destinationKind`    | string | no       | `node` (default) or `external` |
 | `destinationAddress` | string | *        | Required for `destinationKind=external`; the address to probe |
+| `cycles` | integer | no | MTR only, 1-100. Zero or omitted uses 10 |
 
 An optional `?timeout=<seconds>` query parameter caps the dispatch wait. It
 defaults to `60` and is capped at `120`; invalid values fall back to `60`.
 
+Allow one second per MTR cycle plus 3s. More than 57 cycles needs
+a longer timeout. Invalid type, count or budget returns 400.
+`kubectl kconmon mtr worker-a worker-b --cycles 100` raises the default
+wait to 105s (cycles plus 5s when over 60s). Explicit `--timeout` wins.
+Older agents ignore `TaskRequest.mtr_cycles` (7) and use ten cycles.
+
 The negotiated timeout also governs the **response**: this endpoint extends
 its own connection write deadline to cover it. Every other route on the
 controller's HTTP server keeps the short server-wide 10s write budget, which
-is why an `mtr` trace that spends 30s on silent TTLs still gets its answer
+is why a long `mtr` trace still gets its answer
 delivered here and nowhere else. A client must therefore be prepared to wait
 the full negotiated timeout for the first response byte, and must not impose a
 shorter whole-request timeout of its own.
@@ -284,7 +328,8 @@ Every check also needs a source agent that runs that probe type. An agent
 that lists its planes without `plane:<type>` gets a `501` instead of a task
 it would refuse, for peer and external destinations alike: `agent on node
 <source> does not run <type> probes (checkers.<type>.enabled=false)`. For
-`pmtu` the reason reads `older than 2.5.0 or checkers.pmtu.enabled=false`;
+`pmtu` the reason reads
+`older than 2.5.0, checkers.pmtu.enabled=false, or an OS without pmtu support`;
 `http` is off in the default chart, so an `http` check on a default install
 gets this `501`. An agent that lists no planes at all is dispatched as
 before. The `501` is counted as `result="unsupported"`, a Console run or a
@@ -338,6 +383,11 @@ ICMP example (`{"source":"node-1","destination":"node-2","type":"icmp"}`):
 }
 ```
 
+MTR `details` includes `mode`, `cycles` and `size`. Each hop can
+include `sent`, `received`, `others` (alternate ECMP addresses),
+`last`, `best`, `worst` and `stdev`. Times are nanoseconds and `rtt`
+is the mean across cycles. Older agents omit the added fields.
+
 MTR example (`{"source":"node-1","destination":"node-2","type":"mtr"}`):
 
 ```json
@@ -348,9 +398,10 @@ MTR example (`{"source":"node-1","destination":"node-2","type":"mtr"}`):
   "destination": "node-2",
   "sourceZone": "us-east-1a",
   "destZone": "us-east-1b",
-  "duration": 8300000,
+  "duration": 11000000000,
   "details": {
     "target": "10.244.0.12",
+    "mode": "icmp", "cycles": 10, "size": 1000,
     "hops": [
       { "number": 1, "ip": "10.244.0.1", "rtt": 480000, "lossRatio": 0 },
       { "number": 2, "ip": "", "rtt": 0, "lossRatio": 1 },
@@ -421,6 +472,12 @@ IDs the registry did not know, whether or not their specs were stored.
 
 ## Console run planning (`POST /api/v1/runs`)
 
+MTR takes `cycles` from 1 to 100. Up to 87 fit the 90s minimum.
+For 88-100 set `timeoutNs` to at least cycles plus 3s, up to 120s,
+in nanoseconds. An invalid budget, count or other check type with
+cycles returns 422. Episode traces have their own 200-cycle default.
+
+
 Diagnostics *runs* (many pairs, optionally repeated over a duration) are a
 **Console** endpoint, documented in the
 [Console API reference](reference/console-api.md) with the object model in
@@ -433,7 +490,7 @@ duration (`duration / 500`, floored at 5s). That base cadence is not a field
 an operator can set, so a check type too slow to keep it is re-planned, never
 refused: the effective interval is the base cadence stretched to one round's
 floor. Only `mtr` and `pmtu` stretch, and both are planned around their
-per-pair timeout: a traceroute walks up to 30 hops in sequence (90s floor),
+per-pair timeout: MTR budgets at least 90s per pair,
 and a `pmtu` probe of a black-holed pair waits out a datagram timeout per lost
 datagram, up to about 10s (15s floor). Every other type is planned as if it
 answered in milliseconds, its per-pair timeout only bounding a probe that has

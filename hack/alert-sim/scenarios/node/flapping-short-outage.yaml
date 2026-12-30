@@ -1,0 +1,61 @@
+# A node with three stalls behind it loses its ingress for 12 minutes, later for 25.
+name: flapping-short-outage
+description: >-
+  Spec 3.5, NodeNetworkDown: on a flapping node (nodeNetworkFlapping.episodes fast episodes in 7d)
+  an episode shorter than forWhenFlapping (15m) does not page. Three 60s stalls make n5 flapping;
+  the 12-minute ingress cut after them pages nothing, the 25-minute one pages about 15 minutes in.
+  The 7d window cannot tell the compressed half hour between the stalls from days.
+source: alerting design 3.0, section 3.5 (NodeNetworkDown)
+model: "3.0"
+row: P1
+cluster: {nodes: 7, duration: 1h50m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 15m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 30m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 45m, event: iptables, node: n5, direction: ingress, scope: all, for: 12m}
+  - {at: 1h10m, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+expect:
+  - {alert: NodeNetworkDown, labels: &down {node: n5, scope: node, severity: critical}, engine: prometheus, from: 1h26m30s, to: 1h36m}
+  - {alert: NodeNetworkDown, labels: *down, engine: vmalert, from: 1h25m30s, to: 1h36m}
+  - {alert: NodeNetworkFlapping, labels: &flap {node: n5, scope: node, severity: warning}, from: 33m}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 15m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 30m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 45m, event: iptables, node: n5, direction: ingress, scope: all, for: 12m}
+      - {at: 1h10m, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: *down, engine: prometheus, from: 1h28m30s, to: 1h37m30s}
+      - {alert: NodeNetworkDown, labels: *down, engine: vmalert, from: 1h28m, to: 1h37m30s}
+      - {alert: NodeNetworkFlapping, labels: *flap, engine: prometheus, from: 37m30s}
+      - {alert: NodeNetworkFlapping, labels: *flap, engine: vmalert, from: 36m30s}
+  vm30:
+    cluster: {scrape: 30s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 15m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 30m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 45m, event: iptables, node: n5, direction: ingress, scope: all, for: 12m}
+      - {at: 1h10m, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [1h26m, 1h31m], to: [1h35m, 1h40m]}
+      - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [36m30s, 37m30s]}
+  e60:
+    cluster: {scrape: 60s, dedup: 60s, eval: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 15m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 30m, event: node_hang, node: n5, for: 150s, recover: resume}
+      - {at: 45m, event: iptables, node: n5, direction: ingress, scope: all, for: 12m}
+      - {at: 1h10m, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [1h26m, 1h32m], to: [1h35m, 1h41m]}
+      - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [37m, 39m]}
+  flapping-off:
+    values: {prometheusRule.nodeNetworkFlapping.enabled: false}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [1h25m, 1h28m], to: [1h35m, 1h37m]}

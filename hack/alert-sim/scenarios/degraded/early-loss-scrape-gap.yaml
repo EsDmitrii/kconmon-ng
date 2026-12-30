@@ -1,0 +1,30 @@
+name: early-loss-scrape-gap
+description: >-
+  During startup a failed scrape alone cannot explain sustained outbound
+  packet loss. Keep the node warning even when the inbound guard applies.
+source: STT startup regression
+model: "3.0"
+cluster: {nodes: 7, warmup: 3m, duration: 22m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 10, seed: 11, for: 10m}
+  - {at: 5m, event: scrape_gap, targets: [n5], for: 1m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [7m, 10m], to: [14m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [8m, 12m], to: [16m, 21m]}
+  # With only inbound loss, a missed scrape during the first median
+  # disqualifies the destination until that scrape leaves the fact window.
+  # Continued loss must then page. Ignoring the stall pages at 9m–10m30s.
+  "inbound-60s":
+    cluster: {nodes: 5, duration: 30m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, src: n1, dst: n3, pct: 10, protocols: [udp], seed: 1, for: 16m}
+      - {at: 0, event: loss, src: n2, dst: n3, pct: 10, protocols: [udp], seed: 2, for: 16m}
+      - {at: 0, event: loss, src: n4, dst: n3, pct: 10, protocols: [udp], seed: 4, for: 16m}
+      - {at: 0, event: loss, src: n5, dst: n3, pct: 10, protocols: [udp], seed: 5, for: 16m}
+      - {at: 5m, event: scrape_gap, targets: [n3], for: 1m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n3}, from: [13m30s, 14m30s], to: [24m, 24m]}

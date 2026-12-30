@@ -1,0 +1,31 @@
+family: node
+card: cards/node-terms.md
+cells:
+- stand/cordon-after-hang.yaml
+- node/cordon-then-hang.yaml
+- node/cordoned-maintenance.yaml
+- node/rv-fable-fb-hang-then-cordon.yaml
+- node/rv-fable-fb-two-dead-cordon-both.yaml
+- history/planned-reboot-cordoned-no-deregister.yaml
+- node/cordon-after-hang-cap.yaml
+readers:
+- group_nu
+- pair
+- agent
+- target
+mutants:
+- id: late-cordon
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: and %s == 0 unless %s))"
+  new: and %s == 0 unless (%s == 1)))"
+  cell: stand/cordon-after-hang.yaml
+- id: ignore-maintenance
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: '(%s == 1 or (%s == 0 and %s == 0 unless %s))'
+  new: '(%s > 1 or (%s == 0 and %s == 0 unless %s))'
+  cell: node/cordon-then-hang.yaml
+- id: late-cordon-at-cap
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: and %s == 0 unless %s))"
+  new: and %s == 0 unless (%s == 1)))"
+  cell: node/cordon-after-hang-cap.yaml

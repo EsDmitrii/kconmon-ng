@@ -58,6 +58,82 @@ Called from every entrypoint template (the include is free when the values are a
 {{- if hasKey .Values "pdb" -}}
 {{- fail "pdb.* moved to controller.pdb.* — it only ever rendered the CONTROLLER's PodDisruptionBudget, and the console's has always been console.pdb.*." -}}
 {{- end -}}
+{{- /* config.checkers.udp.timeout changed meaning, not just its name: it was the wait per packet, and
+       3.0.0 waits once for the whole burst under probeTimeout. A tuned value carried over would be
+       dropped in silence and the agents would run on the 1s default. The 2.5.2 default says nothing
+       the operator chose, so it passes and stays out of config.yaml. */ -}}
+{{- $udp := dig "checkers" "udp" dict (.Values.config | default dict) -}}
+{{- if and (hasKey $udp "timeout") (not (empty $udp.timeout)) (ne (include "kconmon-ng.durationNanos" $udp.timeout | float64) 250000000.0) -}}
+{{- fail (printf "config.checkers.udp.timeout (%v) is removed in 3.0.0: it was the wait per packet, and a probe now sends its packets config.checkers.udp.packetGap apart (default 20ms) against one deadline for the whole burst, config.checkers.udp.probeTimeout (default 1s). Set config.checkers.udp.probeTimeout and delete config.checkers.udp.timeout; only the old default, 250ms, is accepted and ignored." $udp.timeout) -}}
+{{- end -}}
+{{- /* config.checkers.mtr.cooldown changed meaning: it was the gap per pair of the 2.x reactive trace,
+       and 3.0.0 spaces episode traces per target under targetCooldown (15m). A tuned value carried
+       over would be dropped in silence; the 2.5.2 default, 60s, says nothing the operator chose. */ -}}
+{{- $mtr := dig "checkers" "mtr" dict (.Values.config | default dict) | default dict -}}
+{{- if and (hasKey $mtr "cooldown") (not (kindIs "invalid" $mtr.cooldown)) (or (not (regexMatch "^(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$" (toString $mtr.cooldown))) (ne (include "kconmon-ng.durationNanos" $mtr.cooldown | float64) 60000000000.0)) -}}
+{{- fail (printf "config.checkers.mtr.cooldown (%v) is removed in 3.0.0: it was the gap between two traces of one pair, and 3.0.0 traces a lossy target (a peer's node address, an anchor) at most once per config.checkers.mtr.targetCooldown (default 15m), under config.checkers.mtr.maxConcurrent and maxPerHour per node. Set config.checkers.mtr.targetCooldown and delete config.checkers.mtr.cooldown; only the old default, 60s, is accepted and ignored." $mtr.cooldown) -}}
+{{- end -}}
+{{- /* topology.sparse.ringDegree and zoneChords shaped the 2.x plan (a ring by node name plus zone
+       chords); 3.0.0 sizes its plan by probersPerNode and reads neither, in any mode. A tuned value
+       carried over would be dropped in silence; the 2.5.2 default says nothing the operator chose. */ -}}
+{{- $sparse := dig "sparse" dict (.Values.topology | default dict) -}}
+{{- range $key := list "ringDegree" "zoneChords" -}}
+{{- $v := get $sparse $key -}}
+{{- if and (hasKey $sparse $key) (not (kindIs "invalid" $v)) (ne (int $v) 2) -}}
+{{- fail (printf "topology.sparse.%s (%v) is removed in 3.0.0: the sparse plan is no longer a ring by node name plus zone chords; every node probes topology.sparse.probersPerNode nodes (default 4) picked by hashing the node names, and is probed by as many. Set topology.sparse.probersPerNode and delete topology.sparse.%s; only the old default, 2, is accepted and ignored." $key $v $key) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The 2.x rules 3.0.0 replaced. A tuned block carried over would be dropped in silence, and the
+       alerts that replace each rule have their own blocks; the 2.5.2 defaults say nothing the operator
+       chose, so a block equal to them passes, whatever its spelling, and is ignored. */ -}}
+{{- $removedRules := list
+      (dict "key" "nodeUnreachable" "alert" "NodeUnreachable"
+            "defaults" (dict "enabled" true "threshold" 0.5 "minPeers" 2 "for" "5m" "severity" "critical")
+            "successors" "NodeLost (the node is dead or cut off whole, warning) and NodeNetworkDown (the node is up and its network is not, critical)"
+            "keys" "prometheusRule.nodeLost.* and prometheusRule.nodeNetworkDown.*")
+      (dict "key" "nodeIsolated" "alert" "NodeIsolated"
+            "defaults" (dict "enabled" true "threshold" 0.5 "minPeers" 2 "for" "5m" "severity" "critical")
+            "successors" "NodeNetworkDown (the node is up and its network is not, in either direction, critical)"
+            "keys" "prometheusRule.nodeNetworkDown.*")
+      (dict "key" "pairWentSilent" "alert" "PairWentSilent"
+            "defaults" (dict "enabled" true "for" "10m" "severity" "warning")
+            "successors" "PairNetworkDown (a pair whose probes fail on the network) and KconmonAgentsMissing (an agent that stopped while its node lives)"
+            "keys" "prometheusRule.pairNetworkDown.* and prometheusRule.kconmonAgentsMissing.*")
+      (dict "key" "zoneChecksFailing" "alert" "ZoneChecksFailing"
+            "defaults" (dict "enabled" true "threshold" 0.05 "for" "5m" "severity" "warning")
+            "successors" "ZonePartition (most pairs between two zones down, critical)"
+            "keys" "prometheusRule.zonePartition.*")
+      (dict "key" "zoneLossHigh" "alert" "ZoneLossHigh"
+            "defaults" (dict "enabled" true "threshold" 0.1 "for" "5m" "severity" "warning")
+            "successors" "ZonePartition (most pairs between two zones down, critical) and NodeNetworkDegraded (a node's loss well above its zone pair's baseline)"
+            "keys" "prometheusRule.zonePartition.* and prometheusRule.nodeNetworkDegraded.*") -}}
+{{- $rulesValues := .Values.prometheusRule | default dict -}}
+{{- range $rule := $removedRules -}}
+{{- $block := get $rulesValues $rule.key -}}
+{{- if kindIs "map" $block -}}
+{{- $changed := list -}}
+{{- range $k, $v := $block -}}
+{{- $d := get $rule.defaults $k -}}
+{{- if kindIs "invalid" $v -}}
+{{- else if not (hasKey $rule.defaults $k) -}}
+{{- $changed = append $changed (printf "%s %v" $k $v) -}}
+{{- else if eq $k "for" -}}
+{{- if not (and (regexMatch "^([0-9]+(ms|s|m|h|d|w|y))+$" (toString $v)) (eq (include "kconmon-ng.rules.ms" (list "" $v)) (include "kconmon-ng.rules.ms" (list "" $d)))) -}}
+{{- $changed = append $changed (printf "%s %v" $k $v) -}}
+{{- end -}}
+{{- else if eq $k "threshold" -}}
+{{- if not (and (regexMatch "^[0-9]+(\\.[0-9]*)?$" (toString $v)) (eq (float64 $v) (float64 $d))) -}}
+{{- $changed = append $changed (printf "%s %v" $k $v) -}}
+{{- end -}}
+{{- else if ne (toString $v) (toString $d) -}}
+{{- $changed = append $changed (printf "%s %v" $k $v) -}}
+{{- end -}}
+{{- end -}}
+{{- if $changed -}}
+{{- fail (printf "prometheusRule.%s is removed in 3.0.0 with the %s alert, and this block differs from its 2.5.2 defaults (%s), a choice that would be dropped in silence. %s is replaced by %s: tune %s instead and delete prometheusRule.%s; a block equal to the 2.5.2 defaults is accepted and ignored. See https://esdmitrii.github.io/kconmon-ng/reference/alerts/#%s" .key .alert (join ", " $changed) .alert .successors .keys .key (lower .alert)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- /* `helm upgrade --reuse-values` renders these templates over the OLD release's values, so a block
        every template reads unguarded is simply missing and the render dies on a nil pointer. */}}
 {{- if not (hasKey (.Values.controller | default dict) "externalGateway") -}}

@@ -1,0 +1,18 @@
+# 3.0 layout: an alert reads a record no rule of the render records (gated on fewer toggles than its
+# readers), so its term is always empty.
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: max_over_time(kconmon_ng_tcp_up[1m:30s]) == bool 0
+  - name: kconmon-alerts
+    interval: 30s
+    rules:
+      - alert: KconmonAgentsMissing
+        expr: |
+          max by (node) (max_over_time(kconmon_ng_node_agent{state="lost"}[10m])) == 1
+          unless on (node) max_over_time(kconmon:node_down:bool[10m:30s]) == 1
+        for: 1m
+        labels: {severity: warning, scope: agent}
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonagentsmissing"}

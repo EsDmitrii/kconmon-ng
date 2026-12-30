@@ -1,0 +1,44 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H10.
+# Every node at 20-30%: DFCW one, no DCF at any time.
+name: rv-p24-t6-cluster-mid-60s
+description: probe
+source: 'harvested from persist/probes/p24-review/c3/sc/t6-cluster-mid-60s.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 50m}
+timeline:
+- at: 0
+  event: dns_fail
+  node: [n1, n2, n3, n4, n5, n6, n7]
+  ratio: 0.3
+  for: 30m
+expect:
+- alert: DNSFailingClusterWide
+  labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [8m, 9m]
+  to: [30m, 37m30s]
+profiles:
+  r20:
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.2
+      for: 30m
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [8m, 9m]
+      to: [30m, 37m30s]
+  15s:
+    cluster: {nodes: 7, scrape: 15s, dedup: 0s, duration: 40m}
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.3
+      for: 25m
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 4m30s]
+      to: [25m, 31m30s]

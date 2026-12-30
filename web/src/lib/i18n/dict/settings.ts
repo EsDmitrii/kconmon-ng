@@ -77,6 +77,7 @@ const en = {
   "webhooks.form.create": "New endpoint",
   "webhooks.form.name": "Name",
   "webhooks.form.url": "URL",
+  "webhooks.form.urlKeep": "Shown without its path and query, which can hold the credential. Leave it to keep the stored URL; a full URL replaces it.",
   "webhooks.form.events": "Events",
   "webhooks.form.enabled": "Enabled",
   "webhooks.form.secret": "Secret",
@@ -93,6 +94,27 @@ const en = {
   "webhooks.form.urlRequired": "A URL is required.",
   "webhooks.form.urlScheme": "The URL must start with http:// or https://.",
   "webhooks.form.eventsRequired": "Pick at least one event; an endpoint that listens for nothing is never called.",
+  /* The format option values are wire ids and stay English in the payload; the labels are prose. */
+  "webhooks.form.format": "Format",
+  "webhooks.form.format.generic": "Generic (kconmon-ng JSON)",
+  "webhooks.form.format.slack": "Slack",
+  "webhooks.form.format.telegram": "Telegram",
+  "webhooks.form.format.alertmanager": "Alertmanager",
+  "webhooks.form.formatHint.generic":
+    "kconmon-ng's own JSON, signed with X-Kconmon-Signature: for a receiver written against the delivery contract.",
+  "webhooks.form.formatHint.slack":
+    "A Slack incoming webhook (Mattermost and Rocket.Chat accept it too): one line with the state, the object and a console link. " +
+    "Slack does not check the signature, but the secret is still required.",
+  "webhooks.form.formatHint.telegram":
+    "A Telegram bot: the URL is https://api.telegram.org/bot<token>/sendMessage and the chat ID is the chat the bot posts to. " +
+    "The secret is still required.",
+  "webhooks.form.formatHint.alertmanager":
+    "The Alertmanager webhook payload (version 4), one alert per delivery, for tools that already read Alertmanager webhooks.",
+  "webhooks.form.chatId": "Chat ID",
+  "webhooks.form.chatIdRequired":
+    "A chat ID is required for Telegram: the numeric chat id (negative for groups and channels) or @channelusername.",
+  "webhooks.form.chatIdFormat":
+    "The chat ID is a number (negative for groups and channels) or an @username of 4-32 letters, digits and _.",
   "webhooks.form.save": "Save endpoint",
   "webhooks.form.createButton": "Create endpoint",
   "webhooks.form.discard": "Discard changes",
@@ -328,6 +350,7 @@ export const settingsDict: Dictionary<SettingsKey> = defineDict(en, {
   "webhooks.form.create": "Новая точка",
   "webhooks.form.name": "Имя",
   "webhooks.form.url": "URL",
+  "webhooks.form.urlKeep": "Показан без пути и параметров: в них бывает ключ доступа. Оставьте как есть, и сохранённый URL останется; полный URL его заменит.",
   "webhooks.form.events": "События",
   "webhooks.form.enabled": "Включено",
   "webhooks.form.secret": "Секрет",
@@ -340,6 +363,26 @@ export const settingsDict: Dictionary<SettingsKey> = defineDict(en, {
   "webhooks.form.urlRequired": "URL обязателен.",
   "webhooks.form.urlScheme": "URL должен начинаться с http:// или https://.",
   "webhooks.form.eventsRequired": "Выберите хотя бы одно событие: точка, которая ничего не слушает, никогда не вызывается.",
+  "webhooks.form.format": "Формат",
+  "webhooks.form.format.generic": "Generic (JSON kconmon-ng)",
+  "webhooks.form.format.slack": "Slack",
+  "webhooks.form.format.telegram": "Telegram",
+  "webhooks.form.format.alertmanager": "Alertmanager",
+  "webhooks.form.formatHint.generic":
+    "Собственный JSON kconmon-ng с подписью X-Kconmon-Signature: для приёмника, написанного под контракт доставки.",
+  "webhooks.form.formatHint.slack":
+    "Входящий вебхук Slack (Mattermost и Rocket.Chat тоже его принимают): одна строка с состоянием, объектом и ссылкой в консоль. " +
+    "Slack подпись не проверяет, но секрет всё равно обязателен.",
+  "webhooks.form.formatHint.telegram":
+    "Бот Telegram: URL вида https://api.telegram.org/bot<token>/sendMessage, а ID чата указывает, куда пишет бот. " +
+    "Секрет всё равно обязателен.",
+  "webhooks.form.formatHint.alertmanager":
+    "Нагрузка вебхука Alertmanager (версия 4), по одному алерту на доставку: для инструментов, которые уже читают вебхуки Alertmanager.",
+  "webhooks.form.chatId": "ID чата",
+  "webhooks.form.chatIdRequired":
+    "Для Telegram нужен ID чата: числовой id (у групп и каналов отрицательный) или @имя_канала.",
+  "webhooks.form.chatIdFormat":
+    "ID чата: число (у групп и каналов отрицательное) или @username из 4-32 латинских букв, цифр и _.",
   "webhooks.form.save": "Сохранить точку",
   "webhooks.form.createButton": "Создать точку",
   "webhooks.form.discard": "Отменить изменения",

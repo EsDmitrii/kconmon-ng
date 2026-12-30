@@ -1,0 +1,18 @@
+# Two zones split for 20 minutes; Prometheus restarts for a minute in the middle.
+name: prometheus-restart-during-zone-partition
+description: >-
+  A Prometheus restart during a split: no samples for a minute, then the verdict records come back
+  one evaluation at a time. The last pair verdicts hold meanwhile, so it stays one ZonePartition.
+source: alerting design 3.0, sections 2.2 and 3.4
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+  - {at: 8m, event: prometheus_down, for: 60s}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
@@ -229,7 +230,8 @@ func TestEventsRouteRecordedWithBoundedCardinality(t *testing.T) {
 	srv := newEventsServer(t, lister)
 	_ = do(t, srv, http.MethodGet, "/api/v1/events", "")
 
-	rec := do(t, srv, http.MethodGet, "/metrics", "")
+	rec := httptest.NewRecorder()
+	srv.MetricsHandler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", http.NoBody))
 	body := rec.Body.String()
 	if !strings.Contains(body, "kconmon_ng_console_http_requests_total{") || !strings.Contains(body, `path="/api/v1/events"`) {
 		t.Errorf("metrics missing bounded-cardinality path=/api/v1/events label:\n%s", body)

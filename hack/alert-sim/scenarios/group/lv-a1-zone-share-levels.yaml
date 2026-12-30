@@ -1,0 +1,136 @@
+name: lv-a1-zone-share-levels
+description: 'Levels card line A1 (O13) (L4): a zone split with the within-zone share steady at 25, 42, 50, 58 and 100%
+  of the split zones'' pairs: ZonePartition at 50% and under, ClusterNetworkDown over it from the onset; stepping 50 ->
+  58% or 58 -> 50% after the first alert fired changes nothing: one alert to the End.'
+source: cards/levels.md section 2, line A1 (O13)
+model: '3.0'
+row: L4
+cluster:
+  nodes: 9
+  zones:
+    zone-a: [n1, n2, n3, n4]
+    zone-b: [n5, n6, n7, n8]
+    zone-c: [n9]
+  controller:
+    nodes: [n9]
+  prometheus: n9
+  coredns: [n9]
+  duration: 30m
+timeline:
+- &id001
+  at: 0
+  event: zone_partition
+  zones: [zone-a, zone-b]
+  for: 20m
+- {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+- {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+- {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+expect: &id002
+- alert: ZonePartition
+  labels: {scope: zones, severity: critical}
+  from: [2m, 4m]
+  to: [20m, 21m30s]
+profiles:
+  s42:
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    expect: *id002
+  s50:
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    expect: *id002
+  s58:
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    - {at: 0, event: pair_block, a: n2, b: n4, for: 20m}
+    expect: &id003
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [2m, 4m]
+      to: [20m, 21m30s]
+  s100:
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n2, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n2, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n8, for: 20m}
+    - {at: 0, event: pair_block, a: n6, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n6, b: n8, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    expect: *id003
+  s50-60s:
+    cluster: &id004 {scrape: 60s, dedup: 60s}
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]
+  s58-60s:
+    cluster: *id004
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    - {at: 0, event: pair_block, a: n2, b: n4, for: 20m}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]
+  step-up:
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    - {at: 6m, event: pair_block, a: n2, b: n4, for: 14m}
+    expect: *id002
+  step-down:
+    timeline:
+    - *id001
+    - {at: 0, event: pair_block, a: n1, b: n2, for: 20m}
+    - {at: 0, event: pair_block, a: n1, b: n3, for: 20m}
+    - {at: 0, event: pair_block, a: n3, b: n4, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+    - {at: 0, event: pair_block, a: n5, b: n7, for: 20m}
+    - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+    - {at: 0, event: pair_block, a: n2, b: n4, for: 6m}
+    expect: *id003

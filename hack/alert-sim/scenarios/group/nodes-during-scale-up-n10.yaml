@@ -1,0 +1,20 @@
+# A node joins a cluster of ten with a 4-minute datapath lag; two established nodes hang at once.
+name: nodes-during-scale-up-n10
+description: >-
+  The joining node meets the NodeNetworkDown condition while its pod network lags, but it is new:
+  NodesUnreachable counts the two dead established nodes alone, under the cluster floor, and pages
+  after its plain for while the join is still new.
+source: alerting design 3.0, sections 2.2 and 3.5; T4.3c (the new-node set as a record)
+model: "3.0"
+cluster: {nodes: 10, duration: 30m}
+timeline:
+  - {at: 0, event: node_add, node: n10, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_hang, node: n08, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n09, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "2 nodes unreachable: n08, n09"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [20m, 24m]}

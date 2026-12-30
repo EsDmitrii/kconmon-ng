@@ -77,6 +77,10 @@ type exportWebhook struct {
 	// endpoint could sign its deliveries; it is always true for a stored row (the store refuses an
 	// empty secret).
 	HasSecret bool `json:"hasSecret"`
+	// Format is absent from a bundle exported before 3.0.0, and every endpoint in one was generic.
+	// Generic is exported as absent too, so a 2.x console still imports a bundle of generic endpoints.
+	Format string `json:"format,omitempty"`
+	ChatID string `json:"chatId,omitempty"`
 }
 
 // exportAlertRule is an alert rule as a bundle carries it: the BUILDER half of store.AlertRule and
@@ -459,9 +463,14 @@ func exportWebhookFrom(h *store.Webhook) exportWebhook {
 	if events == nil {
 		events = []string{}
 	}
+	format := store.WebhookFormatOrGeneric(h.Format)
+	if format == store.WebhookFormatGeneric {
+		format = ""
+	}
 	return exportWebhook{
-		ID: h.ID, Name: h.Name, URL: h.URL, Events: events,
+		ID: h.ID, Name: h.Name, URL: store.WebhookURLForDisplay(h.URL), Events: events,
 		Enabled: h.Enabled, HasSecret: len(h.SecretEnc) > 0,
+		Format: format, ChatID: h.ChatID,
 	}
 }
 
@@ -1487,16 +1496,19 @@ func (i *importer) importWebhooks(items []exportWebhook, res *importCollectionRe
 			res.warn(item.Name, webhookImportNoSecretReason)
 			continue
 		}
-		// The STORED ciphertext is carried through untouched.
+		// The STORED ciphertext is carried through untouched, and so is the stored URL when the
+		// bundle has the redacted form an export writes for it.
 		in := store.WebhookInput{
-			Name: item.Name, URL: item.URL, Events: item.Events,
+			Name: item.Name, URL: store.KeepWebhookURL(&cur, item.URL), Events: item.Events,
 			SecretEnc: cur.SecretEnc, Enabled: item.Enabled,
+			Format: store.WebhookFormatOrGeneric(item.Format), ChatID: item.ChatID,
 		}
 		if err := in.Validate(); err != nil {
 			res.fail(item.Name, importItemDetail(err))
 			continue
 		}
-		if cur.URL == in.URL && cur.Enabled == in.Enabled && sameStringSet(cur.Events, in.Events) {
+		if cur.URL == in.URL && cur.Enabled == in.Enabled && sameStringSet(cur.Events, in.Events) &&
+			store.WebhookFormatOrGeneric(cur.Format) == in.Format && cur.ChatID == in.ChatID {
 			res.Unchanged++
 			continue
 		}

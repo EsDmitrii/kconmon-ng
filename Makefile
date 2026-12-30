@@ -12,7 +12,7 @@ BIN_DIR := bin
 
 .PHONY: all build build-agent build-controller build-console test test-race test-cover test-fuzz lint print-golangci-lint-version fmt proto sqlc openapi clean help \
 	dashboards-check helm-deps schema-lint helm-lint helm-template helm-package docker-build \
-	local-up local-down local-status local-smoke local-urls docs-serve docs-build
+	local-up local-down local-status local-smoke local-urls docs-serve docs-build e2e-stand e2e-chaos e2e-stand-down
 
 all: lint test build
 
@@ -47,6 +47,14 @@ FUZZTIME ?= 30s
 test-fuzz:
 	go test ./internal/checker/ -run '^$$' -fuzz='^FuzzParseUDPPacket$$' -fuzztime=$(FUZZTIME)
 	go test ./internal/checker/ -run '^$$' -fuzz='^FuzzAllowlist$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/checker/trace/ -run '^$$' -fuzz='^FuzzEpisodeReport$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/checker/trace/ -run '^$$' -fuzz='^FuzzMTRText$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/checker/trace/ -run '^$$' -fuzz='^FuzzReverseShape$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/console/checks/ -run '^$$' -fuzz='^FuzzMTRResult$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/controller/ -run '^$$' -fuzz='^FuzzTraceReportJSON$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/controller/ -run '^$$' -fuzz='^FuzzReverseTask$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/config/ -run '^$$' -fuzz='^FuzzUplinkConfig$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/console/httpapi/ -run '^$$' -fuzz='^FuzzRunAndTraceBody$$' -fuzztime=$(FUZZTIME)
 
 ## Lint
 
@@ -80,7 +88,7 @@ sqlc:
 
 ## OpenAPI
 
-# CI runs this and fails on a diff, so a spec edit without a regenerate cannot land; api-types.ts is committed.
+# Run npm ci --prefix web/tools/openapi first. CI checks the committed api-types.ts for drift.
 
 openapi:
 	cd web && npm run gen:api
@@ -162,6 +170,21 @@ local-smoke:
 local-urls:
 	hack/local-test.sh urls
 
+## Rules stand on kind (e2e/stand/stand.sh): CNI=cilium|calico METRICS=prometheus|vm|both
+
+CNI ?= cilium
+METRICS ?= prometheus
+SCENARIOS ?= hang-1 hang-2 hang-3 zone
+
+e2e-stand:
+	e2e/stand/stand.sh run $(CNI) $(METRICS)
+
+e2e-chaos:
+	e2e/stand/stand.sh chaos $(SCENARIOS)
+
+e2e-stand-down:
+	e2e/stand/stand.sh down
+
 ## Help
 
 help:
@@ -175,7 +198,7 @@ help:
 	@echo "  fmt              - Format code"
 	@echo "  proto            - Generate protobuf code"
 	@echo "  sqlc             - Generate database query code"
-	@echo "  openapi          - Generate TS API types from docs/console-api.yaml (needs Node + web deps)"
+	@echo "  openapi          - Generate TS API types from docs/console-api.yaml (needs OpenAPI generator deps)"
 	@echo "  helm-lint        - Lint Helm chart"
 	@echo "  helm-template    - Render Helm templates"
 	@echo "  helm-package     - Package Helm chart"
@@ -188,3 +211,6 @@ help:
 	@echo "  local-status     - Show cluster and pod status"
 	@echo "  local-smoke      - Run smoke tests against running cluster"
 	@echo "  local-urls       - Show access URLs"
+	@echo "  e2e-stand        - kind rules stand: up, smoke, down (CNI=cilium|calico METRICS=prometheus|vm|both)"
+	@echo "  e2e-chaos        - fault scenarios on the stand that is up (SCENARIOS=\"hang-1*3 zone\")"
+	@echo "  e2e-stand-down   - Delete the rules stand's kind cluster"

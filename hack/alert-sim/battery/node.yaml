@@ -1,0 +1,15 @@
+# Family battery of the node alerts (NodeLost, NodeNetworkDown): the base scenarios the operators of
+# process-redesign.md 2.4 perturb. The base matrix of integ is this battery run on integ (matrix.py).
+# A task's own battery (battery/<task>.yaml) adds its card table, mutants and reader families.
+family: node
+base:
+  - spec: catalogue/09-node-hang-1h.yaml
+    subject: n5
+  - spec: catalogue/11-pod-net-down.yaml
+  - spec: catalogue/13-ingress-cut.yaml
+  - spec: node/ingress-and-egress-cut.yaml
+    subject: n2
+    # After failover n3 cannot register through its egress cut. Its failed
+    # probes no longer count against n2, leaving two of three required peers.
+    lost_checker_on_failover: n3
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12]

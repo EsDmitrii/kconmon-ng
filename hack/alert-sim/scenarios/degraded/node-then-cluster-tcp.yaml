@@ -1,0 +1,58 @@
+# n1 loses 10% from 0; every node fails 15% of TCP and ICMP from 8m for 20m.
+name: node-then-cluster-tcp
+description: >-
+  The short hold of the degraded card (M7): n1's own loss crosses NodeNetworkDegraded's for about when a
+  cluster-wide TCP and ICMP failure crosses ClusterNetworkDegraded's sources arm. A node that does not page
+  yet stays quiet while the cluster condition held over min(both for), so the cluster alert takes the event
+  and holds n1 to its recovery: one page. Swept from 7m30s to 9m30s by 30s, 8m is the start where the
+  short hold decides (without it vmalert pages NodeNetworkDegraded{n1} beside the cluster alert).
+source: degraded card M7
+model: "3.0"
+row: [T40]
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 30m}
+  - {at: 8m, event: loss, node: n1, pct: 15, seed: 21, protocols: [tcp, icmp], for: 20m}
+  - {at: 8m, event: loss, node: n2, pct: 15, seed: 22, protocols: [tcp, icmp], for: 20m}
+  - {at: 8m, event: loss, node: n3, pct: 15, seed: 23, protocols: [tcp, icmp], for: 20m}
+  - {at: 8m, event: loss, node: n4, pct: 15, seed: 24, protocols: [tcp, icmp], for: 20m}
+  - {at: 8m, event: loss, node: n5, pct: 15, seed: 25, protocols: [tcp, icmp], for: 20m}
+  - {at: 8m, event: loss, node: n6, pct: 15, seed: 26, protocols: [tcp, icmp], for: 20m}
+  - {at: 8m, event: loss, node: n7, pct: 15, seed: 27, protocols: [tcp, icmp], for: 20m}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [11m, 12m], to: [34m30s, 36m]}
+profiles:
+  # n1 pages its own loss; at 16m every node fails TCP and ICMP for 1m30s, so the cluster condition holds
+  # three evaluations, one short of the arming. Nothing is armed: n1 keeps its page and the cluster alert
+  # stays quiet (arming from the record of the for before alone, without the condition now, arms in vmalert
+  # at the evaluation after such a run).
+  burst-1m30s:
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 30m}
+      - {at: 16m, event: loss, node: n1, pct: 15, seed: 21, protocols: [tcp, icmp], for: 1m30s}
+      - {at: 16m, event: loss, node: n2, pct: 15, seed: 22, protocols: [tcp, icmp], for: 1m30s}
+      - {at: 16m, event: loss, node: n3, pct: 15, seed: 23, protocols: [tcp, icmp], for: 1m30s}
+      - {at: 16m, event: loss, node: n4, pct: 15, seed: 24, protocols: [tcp, icmp], for: 1m30s}
+      - {at: 16m, event: loss, node: n5, pct: 15, seed: 25, protocols: [tcp, icmp], for: 1m30s}
+      - {at: 16m, event: loss, node: n6, pct: 15, seed: 26, protocols: [tcp, icmp], for: 1m30s}
+      - {at: 16m, event: loss, node: n7, pct: 15, seed: 27, protocols: [tcp, icmp], for: 1m30s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: 11m30s, to: [34m30s, 36m]}
+  # As burst-1m30s with a 2m failure: the condition holds four evaluations and drops at the one after the
+  # arming, where only the armed bridge keeps ClusterNetworkDegraded's for running. It takes n1 and holds it to
+  # its recovery, the node page handing over at the next evaluation.
+  burst-2m:
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 30m}
+      - {at: 16m, event: loss, node: n1, pct: 15, seed: 21, protocols: [tcp, icmp], for: 2m}
+      - {at: 16m, event: loss, node: n2, pct: 15, seed: 22, protocols: [tcp, icmp], for: 2m}
+      - {at: 16m, event: loss, node: n3, pct: 15, seed: 23, protocols: [tcp, icmp], for: 2m}
+      - {at: 16m, event: loss, node: n4, pct: 15, seed: 24, protocols: [tcp, icmp], for: 2m}
+      - {at: 16m, event: loss, node: n5, pct: 15, seed: 25, protocols: [tcp, icmp], for: 2m}
+      - {at: 16m, event: loss, node: n6, pct: 15, seed: 26, protocols: [tcp, icmp], for: 2m}
+      - {at: 16m, event: loss, node: n7, pct: 15, seed: 27, protocols: [tcp, icmp], for: 2m}
+    handover:
+      - {from: NodeNetworkDegraded, to: ClusterNetworkDegraded, max_gap: 1e}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: 11m30s, to: 19m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 19m30s, to: [34m30s, 36m]}

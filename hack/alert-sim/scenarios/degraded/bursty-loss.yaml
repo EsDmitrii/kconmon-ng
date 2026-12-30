@@ -1,0 +1,22 @@
+# Fable review of the degraded block, B1 (task-review-degraded.md, the lead from P32b): n5's uplink loses 8% in
+# bursts every 9m, one ongoing trouble. At 60s the 4m fast window smears each burst, the 15m median rides
+# across the entry band and "now" clears in the pause, so integ 2cd2b44 paged NodeNetworkDegraded once per
+# burst in both engines (five pages each). DG5: a node that has paged keeps its record value while most of
+# its pairs lost past the floor on average over gapBridge + E (7m30s at 60s), so the pauses join into one page.
+name: bursty-loss
+description: >-
+  n5 loses 8% for 3m30s every 9m (0, 9m, 18m, 27m, 36m, 45m) at 60s: one NodeNetworkDegraded{n5} per engine,
+  from the second burst to the keep after the last one (48m30s + about 8m). The same bursts at 15s sit on
+  the entry band's 50% edge and are not asserted here (bursty-loss-5m has the 15s cells).
+source: Fable review of the degraded block (task-review-degraded.md, B1); DG5
+model: "3.0"
+cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 65m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+  - {at: 9m, event: loss, node: n5, pct: 8, seed: 6, for: 3m30s}
+  - {at: 18m, event: loss, node: n5, pct: 8, seed: 7, for: 3m30s}
+  - {at: 27m, event: loss, node: n5, pct: 8, seed: 8, for: 3m30s}
+  - {at: 36m, event: loss, node: n5, pct: 8, seed: 9, for: 3m30s}
+  - {at: 45m, event: loss, node: n5, pct: 8, seed: 10, for: 3m30s}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [14m30s, 17m30s], to: [55m, 58m30s]}

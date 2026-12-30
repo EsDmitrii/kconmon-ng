@@ -1,0 +1,19 @@
+family: agent
+card: cards/agent-self.md
+cells:
+  - stand/overload-1.yaml
+  - catalogue/24-agent-overload.yaml
+  - agent/overload-liveness-restarts.yaml
+  - agent/overload-to-crashloop.yaml
+  - agent/agent-starved.yaml
+base:
+  - spec: stand/overload-1.yaml
+    subject: n3
+    anchors: {firing: 20m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+mutants:
+  - id: SF4-ignore-pod-arm
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: 'group by (node) (%s or %s) %s" $podArm $lostArm'
+    new: 'group by (node) ((%s > 1) or %s) %s" $podArm $lostArm'
+    cell: stand/overload-1.yaml

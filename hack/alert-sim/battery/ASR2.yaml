@@ -1,0 +1,68 @@
+# The AS2 controls and operator axes, plus the two independent outages and P28.
+family: self
+card: cards/degraded.md
+cells:
+  - self/records-missing-no-plan.yaml
+  - agent/pair-disabled-not-reporting.yaml
+  - agent/rv-p28-nnd-one.yaml
+  - agent/rv-p28-nnd-three.yaml
+  - agent/crashloop-long-runs.yaml
+  - agent/overload-liveness-restarts.yaml
+  - agent/overload-to-crashloop.yaml
+  - stand/overload-1.yaml
+  - degraded/young-node-loss.yaml
+  - degraded/strong-loss-recovery.yaml
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  - self/records-missing-starved-fleet.yaml
+  - self/records-missing-cnd-off.yaml
+  - agent/pair-blip-not-reporting.yaml
+  - agent/pair-cut-not-reporting.yaml
+  - agent/pmtu-pair-unreachable-kanr.yaml
+  - self/records-missing-verdicts.yaml
+  - self/records-missing-hole.yaml
+  - self/records-missing-quiet.yaml
+base:
+  - spec: self/records-missing-verdicts.yaml
+    anchors: {firing: 10m}
+  - spec: agent/reboot-then-pending.yaml
+    subject: n6
+    # As in AS2, 9m of the 15m window is still Pending after 6m healthy.
+    pending_repeat_for: 1m
+    anchors: {firing: 20m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+override:
+  records-missing-verdicts.O10-young6m: {permanent: self/records-missing-verdicts.yaml@young-6m}
+  records-missing-verdicts.60s.O10-young6m: {permanent: self/records-missing-verdicts.yaml@60s-young-6m}
+  records-missing-verdicts.O1-gap5m.firing: {permanent: self/records-missing-verdicts.yaml@gap-5m}
+  records-missing-verdicts.60s.O1-gap5m.firing: {permanent: self/records-missing-verdicts.yaml@60s-gap-5m}
+  records-missing-verdicts.O1-gap1m30s.firing: {permanent: self/records-missing-verdicts.yaml@gap-90s}
+  records-missing-verdicts.60s.O1-gap1m30s.firing: {permanent: self/records-missing-verdicts.yaml@60s-gap-90s}
+  records-missing-verdicts.O2-promdown5m.firing: {permanent: self/records-missing-verdicts.yaml@evaluator-outage}
+  records-missing-verdicts.60s.O2-promdown5m.firing: {permanent: self/records-missing-verdicts.yaml@60s-evaluator-outage}
+# Deadman and degradation changes are alert-local. The scrape condition feeds
+# its own node and fleet series, both covered in the agent controls.
+readers: [degraded]
+mutants:
+  - id: targets-without-plan
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'and max(count_over_time(%s_probe_intended[%s]))>1'
+    new: 'unless max(count_over_time(%s_probe_intended[%s]))<0'
+    cell: self/records-missing-no-plan.yaml
+  - id: suppress-when-pair-off
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '{{- if (include "kconmon-ng.pair.on" . | fromJson).pnd -}}'
+    new: '{{- if true -}}'
+    cell: agent/pair-disabled-not-reporting.yaml
+  - id: require-sampled-backoff
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '$restarting $repeated'
+    new: '$restarting $restarting'
+    cell: agent/rv-p28-nnd-one.yaml
+  # F6. agents read now, not over W
+  - id: F6-agents-now
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'min_over_time((sum((%s) unless on (node) %s) or vector(0))[%s:%s])>1" (include "kconmon-ng.agent.up" .) $starved $w $t.evaluationInterval'
+    new: 'sum((%s) unless on (node) %s)>1" (include "kconmon-ng.agent.up" .) $starved'
+    cell: self/records-missing-quiet.yaml@gap-before-verdicts

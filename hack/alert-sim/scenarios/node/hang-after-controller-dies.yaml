@@ -1,0 +1,59 @@
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 66m
+source: node-terms T15/T18/T22
+timeline:
+- at: 0
+  event: controller_down
+  for: 20m
+- at: 5m
+  event: node_hang
+  node: n5
+  for: 20m
+expect:
+- alert: NodeLost
+  labels:
+    scope: node
+    node: n5
+  from:
+  - 8m
+  - 10m
+  to:
+  - 25m
+  - 27m
+- alert: KconmonControllerDown
+  labels:
+    scope: self
+  from:
+  - 5m30s
+  - 7m
+  to:
+  - 20m
+  - 22m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeLost
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 8m
+      - 12m
+      to:
+      - 25m
+      - 27m
+    - alert: KconmonControllerDown
+      labels:
+        scope: self
+      from:
+      - 5m30s
+      - 7m
+      to:
+      - 20m
+      - 22m
+name: hang-after-controller-dies

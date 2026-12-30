@@ -1,0 +1,46 @@
+# n5's egress is cut 0..15m and its agent restarts at 10m; when the cut ends, n5 still cannot reach the controller nodes (n1, n2) until 40m.
+name: egress-cut-then-controller-block
+description: >-
+  The egress restart hold (kconmon:node_down_restart:bool) keeps NodeNetworkDown only for an agent
+  that restarted inside the condition and cannot register since: with the restart, one page while
+  the registration fails (here 25 minutes past the cut, by design: nothing tells a stuck
+  registration from the cut); with the cut ending clean, it resolves with the cut. Without a
+  restart, a block towards the controller right after the cut is no NodeNetworkDown: the cut's page
+  resolves and the block pages as what it is, n5's DNS through CoreDNS on n1 and n2 and its agent
+  lost while the node answers (catalogue 23).
+source: alerting design 3.0, sections 2.1, 3.5 (NodeNetworkDown, KconmonAgentsMissing) and 4.1 #13, #23
+model: "3.0"
+cluster: {nodes: 7, duration: 50m, prometheus: n3}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+  - {at: 10m, event: agent_crash, node: n5, restart_after: 10s}
+  - {at: 15m, event: pair_block, a: n5, b: [n1, n2], for: 25m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [39m30s, 41m30s]}
+profiles:
+  "60s":
+    cluster: {nodes: 7, duration: 50m, prometheus: n3, scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [40m, 42m]}
+  "no-crash":
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+      - {at: 15m, event: pair_block, a: n5, b: [n1, n2], for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [15m, 17m]}
+      # P32b, cards/target.md:362-377 T2 and docs-delta/P32b.md:8-17. DNS must outlast the fast-loss bound.
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [23m, 23m30s], to: [40m, 41m30s]}
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [26m30s, 28m30s], to: [39m, 41m]}
+  "cut-ends-clean":
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+      - {at: 10m, event: agent_crash, node: n5, restart_after: 10s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [14m30s, 16m30s]}
+  "cut-ends-clean-60s":
+    cluster: {nodes: 7, duration: 50m, prometheus: n3, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+      - {at: 10m, event: agent_crash, node: n5, restart_after: 10s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [15m, 17m30s]}

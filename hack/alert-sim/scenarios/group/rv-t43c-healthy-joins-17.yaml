@@ -1,0 +1,59 @@
+# Windows from lv-a4-healthy-joins-beside-three-dead, at the same scrape interval.
+# Levels A4, triage row 6. Three of ten established nodes are down.
+# Four joining nodes cannot reclassify the active outage. Expect one cluster
+# episode and no NodesUnreachable. The A4 h12m controls cover a later outage.
+name: rv-t43c-healthy-joins-17
+model: '3.0'
+cluster: {nodes: 14, duration: 30m}
+timeline:
+- {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+- {at: 0, event: node_hang, node: n04, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n07, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]
+  60s-lost15:
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]
+  lost15:
+    cluster: {lost_grace: 15s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [2m, 4m]
+      to: [20m, 21m30s]
+  60s-lost15-h2m:
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    timeline:
+    - {at: 0, event: node_add, node: n11, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n12, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n13, pull: 30s, cni_delay: 0s}
+    - {at: 0, event: node_add, node: n14, pull: 30s, cni_delay: 0s}
+    - {at: 2m, event: node_hang, node: n04, for: 20m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n07, for: 20m, restart_after: 60s}
+    - {at: 2m, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [5m, 9m]
+      to: [22m, 26m]
+source: harvested from persist/probes/t43c-review/sc3/healthy-joins-17.yaml
+expect:
+- alert: ClusterNetworkDown
+  labels: {namespace: default, scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [20m, 21m30s]
+row: R-t43c

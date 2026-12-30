@@ -1,0 +1,184 @@
+name: rv-p25-tail-crashloop-outlives
+description: >-
+  The n7 block lasts 70m. A restart preserves the measured tail. A 17m
+  crash loop exceeds its evidence window, so the missing agent must page
+  until it returns, then the remaining single target must page individually.
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 80m
+timeline:
+- at: 0
+  event: tcp_block
+  dst: n1
+  for: 15m
+- at: 0
+  event: tcp_block
+  dst: n2
+  for: 18m
+- at: 0
+  event: tcp_block
+  dst: n3
+  for: 21m
+- at: 0
+  event: tcp_block
+  dst: n4
+  for: 24m
+- at: 0
+  event: tcp_block
+  dst: n5
+  for: 27m
+- at: 0
+  event: tcp_block
+  dst: n6
+  for: 30m
+- at: 0
+  event: tcp_block
+  dst: n7
+  for: 70m
+- at: 38m
+  event: agent_crashloop
+  node: n7
+  for: 17m
+expect:
+- alert: TCPProbesFailingClusterWide
+  labels:
+    scope: target
+    severity: warning
+  from:
+  - 2m
+  - 6m
+  to:
+  - 47m
+  - 49m
+- alert: KconmonAgentsMissing
+  labels:
+    node: n7
+    scope: agent
+    severity: warning
+  from:
+  - 46m
+  - 49m
+  to:
+  - 55m
+  - 65m
+- alert: KconmonAgentUnresponsive
+  labels: {node: n7, scope: agent, severity: warning}
+  from: [64m, 66m]
+  to: [70m, 72m]
+handover:
+- {from: TCPProbesFailingClusterWide, to: KconmonAgentsMissing, max_gap: 1e, max_overlap: 5m}
+- {from: KconmonAgentsMissing, to: KconmonAgentUnresponsive, max_gap: 4m}
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 3m
+      - 8m
+      to:
+      - 51m
+      - 54m
+    - alert: KconmonAgentsMissing
+      labels:
+        node: n7
+        scope: agent
+        severity: warning
+      from:
+      - 46m
+      - 51m
+      to:
+      - 55m
+      - 67m
+    - alert: KconmonAgentUnresponsive
+      labels: {node: n7, scope: agent, severity: warning}
+      from: [64m, 66m]
+      to: [70m, 76m]
+  short:
+    handover: []
+    timeline:
+    - at: 0
+      event: tcp_block
+      dst: n1
+      for: 15m
+    - at: 0
+      event: tcp_block
+      dst: n2
+      for: 18m
+    - at: 0
+      event: tcp_block
+      dst: n3
+      for: 21m
+    - at: 0
+      event: tcp_block
+      dst: n4
+      for: 24m
+    - at: 0
+      event: tcp_block
+      dst: n5
+      for: 27m
+    - at: 0
+      event: tcp_block
+      dst: n6
+      for: 30m
+    - at: 0
+      event: tcp_block
+      dst: n7
+      for: 70m
+    - at: 38m
+      event: agent_crash
+      node: n7
+      restart_after: 20s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels: {scope: target, severity: warning}
+      from: [2m, 6m]
+      to: [70m, 72m]
+  60s-short:
+    cluster: {scrape: 60s, dedup: 60s}
+    handover: []
+    timeline:
+    - at: 0
+      event: tcp_block
+      dst: n1
+      for: 15m
+    - at: 0
+      event: tcp_block
+      dst: n2
+      for: 18m
+    - at: 0
+      event: tcp_block
+      dst: n3
+      for: 21m
+    - at: 0
+      event: tcp_block
+      dst: n4
+      for: 24m
+    - at: 0
+      event: tcp_block
+      dst: n5
+      for: 27m
+    - at: 0
+      event: tcp_block
+      dst: n6
+      for: 30m
+    - at: 0
+      event: tcp_block
+      dst: n7
+      for: 70m
+    - at: 38m
+      event: agent_crash
+      node: n7
+      restart_after: 20s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels: {scope: target, severity: warning}
+      from: [3m, 8m]
+      to: [70m, 76m]
+source: harvested from persist/probes/p25-review/c2/tree/hack/alert-sim/scenarios/zp25c/tail-crashloop-outlives.yaml

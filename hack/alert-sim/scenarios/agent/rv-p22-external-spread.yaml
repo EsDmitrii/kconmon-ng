@@ -1,0 +1,38 @@
+# P22 review guard. The episode oracle allows one evaluation on each boundary.
+name: rv-p22-external-spread
+description: >-
+  When ext3 stays lost, the third of five agents moves the two individual pages to one fleet series.
+source: 'harvested from persist/probes/p22-review/c1/tree/hack/alert-sim/scenarios/zp22rev/external-spread.yaml
+  (was: review)'
+model: '3.0'
+cluster:
+  nodes: 4
+  external_agents:
+  - ext1
+  - ext2
+  - ext3
+  - ext4
+  - ext5
+  duration: 35m
+timeline:
+- at: 0
+  event: external_agent_down
+  agent: ext1
+  for: 30m
+- at: 0
+  event: external_agent_down
+  agent: ext2
+  for: 30m
+- at: 4m
+  event: external_agent_down
+  agent: ext3
+  for: 26m
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {namespace: default, node: [ext1, ext2], scope: self, severity: warning}, from: 6m30s, to: 9m}
+  - {alert: KconmonExternalAgentDown, labels: {namespace: default, scope: self, severity: warning}, from: 10m30s, to: 30m30s}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {namespace: default, node: [ext1, ext2], scope: self, severity: warning}, from: 7m, to: 9m30s}
+      - {alert: KconmonExternalAgentDown, labels: {namespace: default, scope: self, severity: warning}, from: 11m, to: [30m30s, 31m30s]}

@@ -1,0 +1,42 @@
+# One node's resolver fails every query for 10 minutes; the rest of the cluster resolves.
+name: 30-node-resolver
+description: >-
+  Spec 4.1 #30, second case. DNSChecksFailing for that node only: one node is far below the cluster
+  share, so DNSFailingClusterWide stays silent. The value is the node's failure ratio.
+source: alerting design 3.0, section 4.1, entry 30
+model: "3.0"
+cluster: {nodes: 7, zones: 2}
+timeline:
+  - {at: 0, event: dns_fail, node: n4, for: 10m}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  "shift":
+    timeline:
+      - {at: 15s, event: dns_fail, node: n4, for: 10m}
+  "60s-shift":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 60s, event: dns_fail, node: n4, for: 10m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [7m, 11m], to: [11m, 16m]}
+  "for0":
+    values: {prometheusRule.dnsChecksFailing.for: 0s, prometheusRule.dnsFailingClusterWide.for: 0s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [2m, 4m], to: [10m, 12m]}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.dnsChecksFailing.for: 0s, prometheusRule.dnsFailingClusterWide.for: 0s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  # Half the queries fail (one of two resolvers dead for this node): still one page.
+  "half":
+    # Not a full outage: it ends 5m to 6m30s after its last failed lookup (target card part II, owner call 4).
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.5, for: 10m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [14m, 15m30s]}

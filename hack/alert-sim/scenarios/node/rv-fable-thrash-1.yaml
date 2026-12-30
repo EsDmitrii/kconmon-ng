@@ -1,0 +1,53 @@
+# Reviewer probe (fable-evidence), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-thrash-1
+description: probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+  evict_grace: 0s
+  node_grace: 50s
+timeline:
+- at: 0
+  event: kubelet_down
+  node: n5
+  for: 20m
+- at: 0
+  event: agent_hang
+  node: n5
+  for: 20m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeLost
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 4m
+      - 4m30s
+      to:
+      - 19m30s
+      - 20m
+source: harvested from persist/probes/fable-evidence/sc/thrash-1.yaml
+expect:
+- alert: NodeLost
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 3m30s
+  - 4m
+  to:
+  - 19m30s
+  - 20m

@@ -1,0 +1,74 @@
+# NodeNetworkDown off: n5's inbound probes are cut for 20 minutes, its agent registered and scraped.
+name: ingress-cut-nnd-off
+description: >-
+  Spec 2.1: an upper alert silences the lower ones it explains, and a disabled one explains nothing.
+  With NodeNetworkDown off, n5 still meets its condition (NodesUnreachable counts it), but the six
+  cut pairs page as PairNetworkDown on the fast verdict, in spec 2.4's 3-5 minutes. The profiles turn
+  the trouble into the other shapes of that condition: a cut of every inbound flow (the agent is not
+  scraped either, KconmonAgentNotReporting), an egress cut (n5's DNS fails, DNSChecksFailing) and a
+  dead pod network (the agent is lost on a Ready node, KconmonAgentsMissing); each pages on its own.
+source: alerting design 3.0, sections 2.1 and 2.4; triage row 37
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 30m}
+values: {prometheusRule.nodeNetworkDown.enabled: false}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+profiles:
+  "stand":
+    cluster: {eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [4m30s, 8m], to: [20m, 24m]}
+  "ingress-all":
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5}, from: [10m30s, 12m30s], to: [19m, 22m]}
+  "ingress-all-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [4m30s, 8m], to: [20m, 24m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5}, from: [10m, 13m], to: [19m, 22m]}
+  "egress":
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, scope: all, for: 30m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3, n4, n6, n7], scope: pair, severity: warning}, from: [3m, 5m], to: [30m, 32m]}
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system}, from: [3m, 5m], to: [30m, 32m]}
+  "egress-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, scope: all, for: 30m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3, n4, n6, n7], scope: pair, severity: warning}, from: [5m, 10m30s], to: [30m, 34m]}
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system}, from: [5m, 10m30s], to: [30m, 35m]}
+  "pod-net-down":
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: pod_net_down, node: n5, for: 30m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5}, from: [11m, 13m30s], to: [30m, 32m]}
+  "pod-net-down-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: pod_net_down, node: n5, for: 30m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5}, from: [11m, 15m], to: [30m, 34m]}
+  # The recent outage must not stretch a single stray into a new degradation.
+  stray-60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 26m, event: iptables, node: n5, direction: ingress, scope: probes, for: 30s}
+    expect:
+      - alert: PairNetworkDown
+        labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}
+        from: [4m30s, 8m]
+        to: [20m, 24m]

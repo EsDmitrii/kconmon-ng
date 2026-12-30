@@ -1,0 +1,90 @@
+name: lv-a5-zone-then-cluster
+description: 'Levels card line A5 (L4): a three-zone split turns cluster-wide at 10m (every within-zone pair cut too): ZonePartition
+  until ClusterNetworkDown''s first firing, CND from the growth to the End. Prometheus, the controller and CoreDNS sit
+  in a fourth zone outside the split, as in the A1-A3 files.'
+source: cards/levels.md section 2, line A5
+model: '3.0'
+row: L4
+cluster:
+  nodes: 13
+  zones:
+    zone-a: [n01, n02, n03, n04]
+    zone-b: [n05, n06, n07, n08]
+    zone-c: [n09, n10, n11, n12]
+    zone-d: [n13]
+  controller:
+    nodes: [n13]
+  prometheus: n13
+  coredns: [n13]
+  duration: 32m
+timeline:
+- at: 0
+  event: zone_partition
+  zones: [zone-a, zone-b, zone-c]
+  for: 25m
+- at: 10m
+  event: pair_block
+  a: n01
+  b: [n02, n03, n04]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n02
+  b: [n03, n04]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n03
+  b: [n04]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n05
+  b: [n06, n07, n08]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n06
+  b: [n07, n08]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n07
+  b: [n08]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n09
+  b: [n10, n11, n12]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n10
+  b: [n11, n12]
+  for: 15m
+- at: 10m
+  event: pair_block
+  a: n11
+  b: [n12]
+  for: 15m
+expect:
+- alert: ZonePartition
+  labels: {scope: zones, severity: critical}
+  from: [2m, 4m]
+  to: [12m, 15m30s]
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [12m, 14m]
+  to: [25m, 26m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones, severity: critical}
+      from: [3m, 7m]
+      to: [13m, 20m30s]
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [13m, 17m]
+      to: [25m, 29m]

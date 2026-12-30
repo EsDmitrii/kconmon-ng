@@ -1,0 +1,43 @@
+# Two stalls of n5, then a cut of four of its six pairs for 7 minutes that stays at three of six for 8 more.
+name: flapping-disarm-fall
+description: >-
+  Spec 3.5: the third episode pages NodeNetworkFlapping. The seven-minute majority cut pages
+  NodeNetworkDown and arms its hysteresis; at three of six, above holdThreshold and no majority, the
+  node stays in the NodeNetworkDown condition until the arm runs out, gapBridge after the episode, and
+  the condition ends with it, while the alert holds through its band to the end of the cut. The episode
+  ends with the condition and counts: the fall marker gates its node_down reads on the arm over
+  gapBridge plus the read's own window, so the read that still holds node_down's last 1 keeps its gate.
+  The control ends the cut at once, released while armed.
+source: alerting design 3.0, sections 2.4 and 3.5; T4.11 review B1
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], warmup: 70m, duration: 30m}
+timeline:
+  - {at: -60m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: -45m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 15m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m30s, 6m30s], to: [15m30s, 17m]}
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [13m30s, 14m30s]}
+profiles:
+  # At 60s a 60 s stall is under the episode length: two earlier 3-minute cuts of the same four pairs, and
+  # the three-of-six tail outlasts the longer gapBridge.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -60m, event: pair_block, a: n5, b: [n1, n2, n3, n4], for: 3m}
+      - {at: -45m, event: pair_block, a: n5, b: [n1, n2, n3, n4], for: 3m}
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 18m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [7m, 9m], to: [19m, 22m]}
+      - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [16m30s, 18m30s]}
+  "control":
+    timeline:
+      - {at: -60m, event: node_hang, node: n5, for: 60s, recover: resume}
+      - {at: -45m, event: node_hang, node: n5, for: 60s, recover: resume}
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3, n4], for: 7m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m30s, 6m30s], to: [7m30s, 8m]}
+      # The stand's Prometheus phase reads the third episode an evaluation later: from 10m there.
+      - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [9m, 10m]}

@@ -1,0 +1,25 @@
+# Same inputs as half-cut-after-lost@podnet-then-half.
+# Apply the T4.12 contract to this review probe. See also half-cut-controls.
+name: rv-t412-probe-podnet-then-half
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 40m
+timeline:
+- {at: 0, event: pod_net_down, node: n5, for: 8m}
+- at: 8m
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 25m
+source: harvested from persist/probes/t412-review/c2/sc/probe-podnet-then-half.yaml
+expect:
+- alert: NodeNetworkDown
+  labels: {namespace: default, node: n5, scope: node, severity: critical}
+  from: [6m, 6m30s]
+  to: [33m30s, 35m]
+row: P6

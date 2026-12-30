@@ -18,6 +18,12 @@ spec:
     - port: metrics
       path: /metrics
       interval: {{ .Values.serviceMonitor.interval }}
+      {{- /* node ties an agent's up and series to its node without the controller, which the rules
+             need when the controller is what is gone. Agent only: the controller's node_* series
+             carry their own node, and a target label would rename it to exported_node. */}}
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
       {{- with include "kconmon-ng.agent.metricRelabelings" . }}
       {{- . | nindent 6 }}
       {{- end }}

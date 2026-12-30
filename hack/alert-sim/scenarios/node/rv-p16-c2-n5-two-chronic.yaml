@@ -1,0 +1,18 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-c2-n5-two-chronic
+description: probe
+source: 'harvested from persist/probes/p16-review/c2/scen/c2-n5-two-chronic.yaml (was: review P16 c2)'
+model: '3.0'
+cluster: {nodes: 5, duration: 55m}
+timeline:
+- {at: 0, event: loss, node: n4, pct: 10, seed: 14, for: 50m}
+- {at: 0, event: loss, node: n5, pct: 10, seed: 15, for: 50m}
+- {at: 20m, event: loss, node: n1, pct: 16, seed: 5, for: 6m}
+- {at: 20m, event: loss, node: n2, pct: 16, seed: 5, for: 6m}
+- {at: 20m, event: loss, node: n3, pct: 16, seed: 5, for: 6m}
+# Same input and contract as degraded/c2-n5-two-chronic.yaml (degraded card, DG5 recovery).
+expect:
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: [n4, n5], scope: node, severity: warning}, from: [9m30s, 11m30s], to: [22m, 23m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: [n4, n5], scope: node, severity: warning}, from: [11m, 11m30s], to: [22m30s, 23m30s], engine: vmalert}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [22m30s, 23m30s], to: [49m30s, 51m30s]}
+row: P16

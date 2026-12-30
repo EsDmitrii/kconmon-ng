@@ -1,0 +1,38 @@
+name: degraded-onset-peer-reboot
+description: >-
+  Four sources lose traffic. A healthy peer reboots as the fourth source approaches the
+  median threshold. If only three sources qualify, all three must page until the cluster
+  takes over. The rebooting peer must never page. Require continuous coverage on both engines.
+source: degraded card M2 handover during O7 (20m reboot while pending)
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - &a {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+  - &b {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 20m}
+  - &c {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 20m}
+  - &d {at: 90s, event: loss, node: n4, pct: 10, seed: 4, for: 20m}
+  - &cordon {at: 9m, event: cordon, node: n7, for: 23m}
+  - &restart {at: 10m, event: reboot, node: n7, for: 20m}
+handover:
+  - {from: NodeNetworkDegraded, to: ClusterNetworkDegraded, max_gap: 1e, max_overlap: 1e}
+expect:
+  - &nodes {alert: NodeNetworkDegraded, labels: {node: [n1, n2, n3], scope: node, severity: warning}, from: [11m, 11m30s], to: 23m, engine: prometheus}
+  - &fleet {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 23m30s, to: 25m30s, engine: prometheus}
+  - {<<: *fleet, from: 12m30s, to: 27m30s, engine: vmalert}
+expect_records:
+  - &share {record: "kconmon:cluster_degraded:bool", max_over: [12m, 20m], value: 0, engine: prometheus}
+  - {<<: *share, value: 1, engine: vmalert}
+profiles:
+  60s:
+    cluster: {duration: 40m30s, scrape: 60s, dedup: 60s}
+    timeline: [*a, *b, *c, *d, {<<: *cordon, at: 9m30s}, {<<: *restart, at: 10m30s}]
+    handover:
+      - {from: NodeNetworkDegraded, to: ClusterNetworkDegraded, max_gap: 1e, max_overlap: 2e}
+    expect:
+      - {<<: *fleet, from: 13m, to: 30m}
+      - {<<: *nodes, from: 13m, to: 28m, engine: vmalert}
+      - {<<: *fleet, from: 27m30s, to: 30m, engine: vmalert}
+    expect_records:
+      - {<<: *share, value: 1}
+      - {<<: *share, engine: vmalert}

@@ -15,11 +15,16 @@ const offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.protot
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 600 });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 900 });
+  // @tanstack/virtual-core 3.19 sizes the viewport from client*, older releases from offset*.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
 });
 
 afterAll(() => {
   if (offsetHeightDescriptor) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeightDescriptor);
   if (offsetWidthDescriptor) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
 });
 
 const json = (body: unknown) =>
@@ -119,11 +124,12 @@ describe("mergeFeedRows", () => {
 
 interface RenderOpts {
   events?: LiveEvent[];
+  permissions?: string[];
   annotations?: Annotation[];
 }
 
 function renderPage(opts: RenderOpts = {}) {
-  const { events = [], annotations = [] } = opts;
+  const { events = [], annotations = [], permissions = ["events:read", "annotations:read"] } = opts;
   const annotationQueries: URLSearchParams[] = [];
   const fetchMock = vi.fn((url: string) => {
     const href = String(url);
@@ -133,12 +139,13 @@ function renderPage(opts: RenderOpts = {}) {
     }
     if (href.startsWith("/api/v1/events")) return Promise.resolve(json({ events, nextCursor: "" }));
     if (href.includes("/api/v1/auth/me")) {
-      return Promise.resolve(json({ subject: { kind: "user", id: "u1" }, permissions: ["annotations:read"] }));
+      return Promise.resolve(json({ subject: { kind: "user", id: "u1" }, permissions }));
     }
     return Promise.resolve(json({}));
   });
   vi.stubGlobal("fetch", fetchMock);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["me"], { subject: { kind: "user", id: "u1" }, permissions });
   qc.setQueryData(["version"], { version: "1.7.0", commit: "abc", capabilities: ["events"] });
   qc.setQueryData(["config"], {
     auth: { mode: "anonymous", role: "admin", loginPath: "" },
@@ -154,7 +161,7 @@ function renderPage(opts: RenderOpts = {}) {
       </TimeMachineProvider>
     </QueryClientProvider>,
   );
-  return { ...utils, annotationQueries };
+  return { ...utils, annotationQueries, fetchMock };
 }
 
 beforeEach(() => {
@@ -198,6 +205,15 @@ describe("LivePage annotations", () => {
     renderPage({ annotations: [ann({ endAt: "2026-08-01T12:05:00Z" })] });
     const row = (await screen.findAllByTestId("annotation-feed-row"))[0];
     expect(row.textContent).toContain("Annotation (span)");
+  });
+
+  it("shows readable annotations without fetching events or opening a socket", async () => {
+    const { fetchMock } = renderPage({ annotations: [ann()], permissions: ["annotations:read"] });
+    expect(await screen.findByText("rolled the gateway")).toBeInTheDocument();
+    expect(screen.getByText("Requires the events:read permission")).toBeInTheDocument();
+    expect(screen.queryByText("Connecting…")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => url.startsWith("/api/v1/events"))).toBe(false);
+    expect(FakeSocket.instances.length).toBe(0);
   });
 
   it("does not count as an event in the counts line", async () => {

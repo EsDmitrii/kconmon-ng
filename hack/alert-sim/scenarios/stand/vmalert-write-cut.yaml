@@ -1,0 +1,46 @@
+# The writer fails for five minutes while the node stays cut.
+name: stand-vmalert-write-cut
+description: >-
+  SF2 tracks the interrupted record stream and the alerts-first control.
+  The ingress policy still allows scrapes. Only recording output disappears.
+  Keep one page throughout the gap, including the first evaluations after writes resume.
+source: kconmon-stand vmalert-write-cut, catalogue/13-ingress-cut and the five-minute gap contract
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 30m
+  duration: 30m
+  eval_phase: {kconmon-alerts: 27s, kconmon-verdicts: 13s}
+  scrape_phase: {n2: 10s, n3: 5s, n4: 10s, n5: 10s}
+timeline:
+  - {at: 0, event: iptables, node: n3, direction: ingress, scope: probes, for: 20m}
+  - {at: 12m, event: rule_hole, groups: all, mode: records, for: 5m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 20s, n2: 10s, n3: 30s, n4: 10s, n5: 40s}}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}
+
+  # The stand starts its alert group before the verdict group. The
+  # simulator deduplicates records at write time, unlike a live TSDB.
+  alerts-first-60s:
+    cluster: {vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}, scrape: 60s, dedup: 60s, scrape_phase: {n1: 20s, n2: 10s, n3: 30s, n4: 10s, n5: 40s}}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}
+  # Isolate the ordering effect with uninterrupted writes.
+  alerts-first-control-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+      scrape_phase: {n1: 20s, n2: 10s, n3: 30s, n4: 10s, n5: 40s}
+    timeline:
+      - {at: 0, event: iptables, node: n3, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

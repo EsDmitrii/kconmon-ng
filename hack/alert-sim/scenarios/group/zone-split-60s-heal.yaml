@@ -1,0 +1,26 @@
+# zone-a and zone-b split for 60 seconds; Prometheus sits in zone-a, so zone-b's agents are not scraped
+# while it lasts and their counters land at once after the heal.
+name: zone-split-60s-heal
+description: >-
+  Spec 2.4: a break of up to 60 seconds pages nothing. On the stand (T5.2a finding 5) the far zone's
+  counters jump at the first scrape after the heal and ClusterNetworkDown and NodesUnreachable went
+  pending after it: nothing may fire, at 15s or 60s. The hang profiles take a 90-second stall of one
+  node, whose in-flight probes and counters come back the same way: nothing may fire either.
+source: alerting design 3.0, section 2.4; triage row 17 (T5.2a finding 5)
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 20m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 60s}
+expect_silent: true
+profiles:
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "hang-90s":
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 90s, recover: resume}
+  "hang-90s-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 90s, recover: resume}

@@ -1,0 +1,12 @@
+# n001, one of the two nodes of zone z2, loses full-size packets on every path for 25 minutes.
+name: pmtu-node-two-node-zone
+description: >-
+  One node's hole is the node's even where it is half its zone: a zone verdict needs two failing
+  sources, so NodePathMTUBlackHole{n001} pages once and no zone or pair alert does.
+source: alerting design 3.0, section 3.5 (ZonePathMTUBlackHole)
+model: "3.0"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, duration: 40m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n001, mtu: 1400, for: 25m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n001, scope: node, severity: warning}, from: [8m, 10m], to: [28m, 30m]}

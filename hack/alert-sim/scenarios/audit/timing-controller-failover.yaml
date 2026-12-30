@@ -1,0 +1,10 @@
+# Controller leader crashes, the standby takes the lease.
+name: timing-controller-failover
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2, controller: {nodes: [n1, n1]}}
+timeline:
+  - {at: 0, event: controller_crash, replica: leader, restart_after: end}
+expect_silent: true

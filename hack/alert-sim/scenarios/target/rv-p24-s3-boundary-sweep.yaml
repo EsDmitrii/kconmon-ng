@@ -1,0 +1,81 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H5.
+# 18-26% (60s: 6.5-8%) on three nodes: one page for each.
+name: rv-p24-s3-boundary-sweep
+description: probe
+source: 'harvested from persist/probes/p24-review/c2/sc/s3-boundary-sweep.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: dns_fail, node: n1, ratio: 0.18, for: 25m}
+- {at: 0, event: dns_fail, node: n2, ratio: 0.22, for: 25m}
+- {at: 0, event: dns_fail, node: n4, ratio: 0.26, for: 25m}
+expect:
+- alert: DNSChecksFailing
+  labels: {node: n1, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 12m]
+  to: [25m, 31m30s]
+- alert: DNSChecksFailing
+  labels: {node: n2, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 12m]
+  to: [25m, 31m30s]
+- alert: DNSChecksFailing
+  labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [3m, 12m]
+  to: [25m, 31m30s]
+profiles:
+  b:
+    timeline:
+    - {at: 0, event: dns_fail, node: n5, ratio: 0.18, for: 25m}
+    - {at: 0, event: dns_fail, node: n6, ratio: 0.22, for: 25m}
+    - {at: 0, event: dns_fail, node: n7, ratio: 0.2, for: 25m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 12m]
+      to: [25m, 31m30s]
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 12m]
+      to: [25m, 31m30s]
+    - alert: DNSChecksFailing
+      labels: {node: n7, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 12m]
+      to: [25m, 31m30s]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n1, ratio: 0.065, for: 30m}
+    - {at: 0, event: dns_fail, node: n2, ratio: 0.07, for: 30m}
+    - {at: 0, event: dns_fail, node: n4, ratio: 0.075, for: 30m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n1, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [6m, 16m]
+      to: [30m, 37m30s]
+    - alert: DNSChecksFailing
+      labels: {node: n2, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [6m, 16m]
+      to: [30m, 37m30s]
+    - alert: DNSChecksFailing
+      labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [6m, 16m]
+      to: [30m, 37m30s]
+  60s-b:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+    - {at: 0, event: dns_fail, node: n5, ratio: 0.065, for: 30m}
+    - {at: 0, event: dns_fail, node: n6, ratio: 0.07, for: 30m}
+    - {at: 0, event: dns_fail, node: n7, ratio: 0.08, for: 30m}
+    expect:
+    - alert: DNSChecksFailing
+      labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [6m, 16m]
+      to: [30m, 37m30s]
+    - alert: DNSChecksFailing
+      labels: {node: n6, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [6m, 16m]
+      to: [30m, 37m30s]
+    - alert: DNSChecksFailing
+      labels: {node: n7, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [6m, 16m]
+      to: [30m, 37m30s]

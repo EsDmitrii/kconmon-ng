@@ -1,0 +1,22 @@
+# An external target is lost from every node, the nodes recover one at a time over 3 minutes.
+name: external-nodes-recover-one-by-one
+description: >-
+  Hysteresis of ExternalTargetDown: once the share has held, the cluster series stays while any source
+  still fails, up to the latch (the node hold, the fast window and an evaluation after the share last
+  held), so sources recovering one at a time page nothing per node; the cluster series ends with the last
+  of them. The latch reads the cluster count's earlier evaluations (OPT1e's kconmon:external_cluster:count).
+source: card target.md (X3), OPT1e
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n1, n2, n3, n4], for: 8m}
+  - {at: 0, event: external_down, target: api-gw, nodes: [n5], for: 9m}
+  - {at: 0, event: external_down, target: api-gw, nodes: [n6], for: 10m}
+  - {at: 0, event: external_down, target: api-gw, nodes: [n7], for: 11m}
+expect:
+  - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [11m, 14m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: [2m, 8m], to: [11m, 17m]}

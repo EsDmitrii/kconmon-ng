@@ -65,6 +65,10 @@ type AlertWatcherDeps struct {
 	Metrics *metrics.Metrics
 	// Interval is the poll cadence; non-positive is repaired to DefaultAlertPollInterval.
 	Interval time.Duration
+	// State, when set, keeps the firing set in the database and runs each poll under its advisory
+	// lock (AlertStateStore). nil keeps it in process memory: every replica then delivers every
+	// edge, and a restart takes a fresh baseline.
+	State AlertStateStore
 }
 
 // MaintenanceSource reads maintenance windows; *store.DB satisfies it. nil holds nothing back.
@@ -89,6 +93,12 @@ type AlertWatcher struct {
 	maintenance MaintenanceSource
 	metrics     *metrics.Metrics
 	interval    time.Duration
+
+	// state is the AlertStateStore or nil. persisted is the row as last read or written, and dirty
+	// says the last write failed, so memory is ahead of it.
+	state     AlertStateStore
+	persisted []byte
+	dirty     bool
 
 	// firing is the last GOOD observation, keyed by fingerprint. It is only
 	// ever replaced wholesale by a successful poll, which is what makes "freeze
@@ -139,6 +149,7 @@ func NewAlertWatcher(d AlertWatcherDeps) (*AlertWatcher, error) { //nolint:gocri
 		maintenance: d.Maintenance,
 		metrics:     d.Metrics,
 		interval:    interval,
+		state:       d.State,
 		firing:      map[string]Alert{},
 		suppressed:  map[string]struct{}{},
 		unchecked:   map[string]struct{}{},
@@ -340,7 +351,7 @@ func (w *AlertWatcher) countSuppressed(event string) {
 // after, so a console that just started takes its baseline now rather than one interval from now.
 func (w *AlertWatcher) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		w.poll(ctx)
+		w.tick(ctx)
 		if !w.sleep(ctx, w.interval) {
 			return
 		}

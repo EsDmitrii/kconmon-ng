@@ -1,0 +1,24 @@
+# The same two-zone split three times within an hour.
+name: 28-zone-partition-thrice
+description: >-
+  Spec 4.1 #28 three times against spec 2.1. ZonePartition takes each split; every node then has
+  three episodes, which the zone explains, so NodeNetworkFlapping stays silent on all of them.
+source: alerting design 3.0, section 4.1, entry 28; an inter-site link that drops three times
+model: "3.0"
+row: [T103]
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 75m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+  - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+  - {at: 40m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 4m30s], to: [6m30s, 7m30s]}
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [23m, 24m30s], to: [26m30s, 27m30s]}
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [43m, 44m30s], to: [46m30s, 47m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 75m}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [4m30s, 5m30s], to: [6m30s, 8m]}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [24m30s, 25m30s], to: [26m30s, 28m]}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [44m30s, 45m30s], to: [46m30s, 48m]}

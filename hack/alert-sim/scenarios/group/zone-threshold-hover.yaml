@@ -1,0 +1,30 @@
+# Zone-a loses two of zone-b's five nodes for 25 minutes and a third one 3 minutes on, 90 seconds off.
+name: zone-threshold-hover
+description: >-
+  Hysteresis of ZonePartition: the cross-zone pairs down go 60% (a split) and 40% (not) in turn, both
+  ways, measured from both sides (Prometheus and the controller in zone-c). Once armed, the zone pair
+  holds while 40% (holdThreshold) stays down: one window, not five, released about two fast windows
+  after the last 60% (the latch). No node loses a majority of its pairs.
+source: alerting design 3.0, section 2.4 (no flapping around the threshold)
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster: {nodes: 10, zones: {zone-a: [n01, n02, n03, n04], zone-b: [n05, n06, n07, n08, n09], zone-c: [n10]}, controller: {nodes: [n10]}, prometheus: n10, coredns: [n10], duration: 35m}
+timeline:
+  - {at: 0, event: pair_block, a: [n01, n02, n03, n04], b: [n08, n09], for: 25m}
+  - {at: 0m, event: pair_block, a: [n01, n02, n03, n04], b: n07, for: 3m}
+  - {at: 4m30s, event: pair_block, a: [n01, n02, n03, n04], b: n07, for: 3m}
+  - {at: 9m, event: pair_block, a: [n01, n02, n03, n04], b: n07, for: 3m}
+  - {at: 13m30s, event: pair_block, a: [n01, n02, n03, n04], b: n07, for: 3m}
+  - {at: 18m, event: pair_block, a: [n01, n02, n03, n04], b: n07, for: 3m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [24m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [24m, 28m]}

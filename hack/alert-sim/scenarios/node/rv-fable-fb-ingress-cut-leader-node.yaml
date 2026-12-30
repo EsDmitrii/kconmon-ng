@@ -1,0 +1,93 @@
+name: rv-fable-fb-ingress-cut-leader-node
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 35m
+timeline:
+- at: 0
+  event: iptables
+  node: n1
+  direction: ingress
+  for: 30m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: KconmonControllerNotScraped
+      labels:
+        namespace: default
+        scope: self
+        severity: warning
+      from:
+      - 6m30s
+      - 7m
+      to:
+      - 29m30s
+      - 30m
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n1
+        scope: node
+        severity: critical
+      from:
+      - 5m
+      - 10m
+      to:
+      - 30m
+      - 32m
+  standby:
+    timeline:
+    - at: 0
+      event: controller_crash
+      replica: leader
+      restart_after: 10s
+    - at: 10m
+      event: iptables
+      node: n1
+      direction: ingress
+      for: 30m
+    cluster:
+      nodes: 7
+      duration: 45m
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n1
+        scope: node
+        severity: critical
+      from:
+      - 16m
+      - 16m30s
+      to:
+      - 40m30s
+      - 41m
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-ingress-cut-leader-node.yaml
+expect:
+- alert: KconmonControllerNotScraped
+  labels:
+    namespace: default
+    scope: self
+    severity: warning
+  from:
+  - 6m
+  - 6m30s
+  to:
+  - 29m30s
+  - 30m
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n1
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 8m
+  to:
+  - 30m
+  - 32m

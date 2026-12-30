@@ -62,8 +62,8 @@ kubectl cordon kconmon-stand-worker10
 ```
 
 Then install the chart into `kconmon-ng` with every checker on (TCP, UDP,
-ICMP, DNS, HTTP, MTR, external checks), `controller.leaderElection: true` (the
-zone resolver runs only with leader election on), an agent affinity that keeps
+ICMP, DNS, HTTP, MTR, external checks), `controller.leaderElection: true`, an
+agent affinity that keeps
 the DaemonSet off `worker10`, and the external gateway on NodePort 30443.
 [Install in 15 minutes](../getting-started/install-15-min.md) covers the
 chart, and [External agents](../external-agents.md) covers the gateway and the
@@ -225,23 +225,17 @@ kconmon_ng_icmp_packet_loss_ratio{source_node="kconmon-stand-worker2",destinatio
 
 ### Reactive MTR fires automatically
 
-A full UDP blackhole means `lossRatio = 1.0`, so the check fails hard, and a
-failed TCP/UDP/ICMP check auto-triggers an MTR trace for that pair (rate-limited
-to once per 60s per pair). No operator action:
+Full UDP loss can open an episode. Check whether the agent selected
+this peer, subject to its 15m target cooldown and per-node budget.
 
 ```promql
 kconmon_ng_mtr_triggered_total{source_node="kconmon-stand-worker2",destination_node="kconmon-stand-worker6"}
 kconmon_ng_mtr_hop_rtt_seconds{source_node="kconmon-stand-worker2",destination_node="kconmon-stand-worker6"}
 ```
 
-The counter is cumulative, and on this stand it already read 61 from earlier
-breaks. It ticked to 62 by 12:24:49 and reached 67 when the rule came out at
-12:30:20: six traces in 5 minutes 43 seconds, one a minute, which is the
-cooldown doing its job. `kconmon_ng_mtr_hops` for the pair reads 3, and the hop
-series puts hop 3 on `10.244.2.2`, the target agent, at 0.12 ms. The route
-itself is intact, which is exactly the hint you want: this is a filter on one
-protocol, not a broken path. The failing path was captured the moment it
-broke, not after you SSH in to investigate.
+The counter is cumulative. Check the report with
+`kubectl kconmon traces --since 1h --text`. A good route to the peer's
+node can coexist with a UDP filter on the pod path.
 
 ### The alert
 

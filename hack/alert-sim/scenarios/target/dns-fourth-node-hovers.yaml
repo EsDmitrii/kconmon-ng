@@ -1,0 +1,34 @@
+# Three of seven nodes fail DNS for 20 minutes; a fourth fails on and off, so the count hovers at the share.
+name: dns-fourth-node-hovers
+description: >-
+  The per-node alerts stand aside only for the cluster alert's own condition: while the count reaches the
+  share for less than its hold, DNSFailingClusterWide stays silent and the three failing nodes page each.
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: dns_fail, node: [n1, n2, n3], for: 20m}
+  - {at: 0s, event: dns_fail, node: n4, for: 60s}
+  - {at: 135s, event: dns_fail, node: n4, for: 60s}
+  - {at: 270s, event: dns_fail, node: n4, for: 60s}
+  - {at: 405s, event: dns_fail, node: n4, for: 60s}
+  - {at: 540s, event: dns_fail, node: n4, for: 60s}
+  - {at: 675s, event: dns_fail, node: n4, for: 60s}
+  - {at: 810s, event: dns_fail, node: n4, for: 60s}
+  - {at: 945s, event: dns_fail, node: n4, for: 60s}
+  - {at: 1080s, event: dns_fail, node: n4, for: 60s}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: [n1, n2, n3], host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: dns_fail, node: [n1, n2, n3], for: 30m}
+      - {at: 0s, event: dns_fail, node: n4, for: 60s}
+      - {at: 330s, event: dns_fail, node: n4, for: 60s}
+      - {at: 660s, event: dns_fail, node: n4, for: 60s}
+      - {at: 990s, event: dns_fail, node: n4, for: 60s}
+      - {at: 1320s, event: dns_fail, node: n4, for: 60s}
+      - {at: 1650s, event: dns_fail, node: n4, for: 60s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: [n1, n2, n3], host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 10m], to: [30m, 35m]}

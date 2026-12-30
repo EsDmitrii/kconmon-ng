@@ -1,0 +1,14 @@
+# One anchor answers no node for an hour.
+name: uplink-anchor-down
+description: >-
+  uplink-trace card A9 and U6: anchor a1 is down for every node; the anchors' loss is the second highest
+  of two, so it stays 0 and nothing pages, no locus. A guard now: no rule reads the uplink series yet.
+source: uplink-trace card section 2 (U6) and A.3 (A9)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: anchor_down, anchor: a1, for: 1h}
+expect_silent: true
+# U6: the anchors' loss is the second-highest, so one dead anchor localizes nothing.
+expect_records:
+  - {record: "kconmon:uplink_locus:code", labels: {node: [n1, n2, n3, n4, n5, n6, n7]}, value: absent}

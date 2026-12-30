@@ -1,0 +1,20 @@
+# n6 -> n3 loses every packet for 60s, then Prometheus is down (or every scrape is missed) for 5 minutes.
+name: short-loss-then-gap
+description: >-
+  A pair verdict that is still pending when the data stops: 60s of loss is far below PairNetworkDown's for,
+  and the missing data after it is no evidence that the loss went on. Bridging the absent fast verdict with
+  its last value lets that one positive sample run the timer out inside the gap and page about 4m30s..6m.
+  The bridge keeps a page through a gap (PO2), it does not finish one that was pending. Profile scrape: the
+  evaluator keeps running and only the scrapes are missed.
+source: alerting design 3.0, sections 2.2 and 2.4 (outside review of the pair-identity block, B2)
+model: "3.0"
+cluster: {nodes: 7, zones: 2, duration: 30m}
+timeline:
+  - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 60s}
+  - {at: 60s, event: prometheus_down, for: 5m}
+expect_silent: true
+profiles:
+  scrape:
+    timeline:
+      - {at: 0, event: loss, pct: 100, src: n6, dst: n3, for: 60s}
+      - {at: 60s, event: scrape_gap, targets: all, for: 5m}

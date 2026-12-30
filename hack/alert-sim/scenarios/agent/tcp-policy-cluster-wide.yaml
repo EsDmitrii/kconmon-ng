@@ -1,0 +1,71 @@
+# A policy drops TCP between every pair for 15 minutes; pings and UDP pass.
+name: tcp-policy-cluster-wide
+description: >-
+  Spec 4.1 #22, the cluster-wide part: one TCPProbesFailingClusterWide and no agent alert per node.
+  KconmonAgentUnresponsive and TCPChecksFailing stay quiet under it, its pending included; destinations
+  recovering one at a time hold it on its lower bar and page nothing of their own.
+source: alerting design 3.0, section 4.1, entry 22
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: tcp_block, for: 15m}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [15m, 21m]}
+  # The policy lifted one destination every 45s: the share falls through 50% and 40% one node at a
+  # time; the cluster series holds on its lower bar, then on the destinations still blocked, and ends
+  # with n7 (lifted at 19m30s); the last destinations page nothing.
+  "lift-one-by-one":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 15m45s}
+      - {at: 0, event: tcp_block, dst: n3, for: 16m30s}
+      - {at: 0, event: tcp_block, dst: n4, for: 17m15s}
+      - {at: 0, event: tcp_block, dst: n5, for: 18m}
+      - {at: 0, event: tcp_block, dst: n6, for: 18m45s}
+      - {at: 0, event: tcp_block, dst: n7, for: 19m30s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [19m30s, 21m30s]}
+  # Every for at its floor: the cluster alert's 2m (its default), the lower ones' 2m30s.
+  "for-floor":
+    values: {prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.kconmonAgentUnresponsive.for: 2m30s}
+  # Four destinations lifted at 15m, the other three at 17m30s: 3 of 7 destinations (43% of the pairs)
+  # sit between the 40% hold bar and the 50% threshold for 2m30s, so the cluster series holds past
+  # 17m30s on the lower bar alone (with hold = threshold it resolves by 17m) and the three nodes page
+  # nothing of their own.
+  "lift-hold-band":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 15m}
+      - {at: 0, event: tcp_block, dst: n3, for: 15m}
+      - {at: 0, event: tcp_block, dst: n4, for: 15m}
+      - {at: 0, event: tcp_block, dst: n5, for: 17m30s}
+      - {at: 0, event: tcp_block, dst: n6, for: 17m30s}
+      - {at: 0, event: tcp_block, dst: n7, for: 17m30s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [17m30s, 20m]}
+  # A policy on 64% of the pairs: every source to n1..n4, plus n5 -> n6, n6 -> n7 and n7 -> n5. Those
+  # three pairs sit under KconmonAgentUnresponsive's bar (1 of 6 checkers), so only the cluster-wide
+  # term keeps TCPChecksFailing quiet on them.
+  "partial-64pct":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 15m}
+      - {at: 0, event: tcp_block, dst: n3, for: 15m}
+      - {at: 0, event: tcp_block, dst: n4, for: 15m}
+      - {at: 0, event: tcp_block, src: n5, dst: n6, for: 15m}
+      - {at: 0, event: tcp_block, src: n6, dst: n7, for: 15m}
+      - {at: 0, event: tcp_block, src: n7, dst: n5, for: 15m}
+  # A policy on 43% of the pairs (every source to n1..n3): under the 50% threshold, so no cluster
+  # series; each blocked agent is KconmonAgentUnresponsive's.
+  "partial-43pct":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 15m}
+      - {at: 0, event: tcp_block, dst: n3, for: 15m}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: [n1, n2, n3], scope: agent, severity: warning}, from: [3m30s, 5m], to: [15m30s, 17m]}

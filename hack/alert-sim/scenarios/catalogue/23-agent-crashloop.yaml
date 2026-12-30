@@ -1,0 +1,50 @@
+# The agent on one node crashloops for 30 minutes, registering between crashes.
+name: 23-agent-crashloop
+description: >-
+  Spec 4.1 #23. Between crashes the sandbox lives and connects are refused while pings pass, which
+  reads as an unresponsive agent; the pod's crashloop state says the agent is missing, and that is
+  the one alert: KconmonAgentsMissing{n3} once the pod has been out of service for more than half of
+  15m, a CrashLoopBackOff seen within 6m counting as out of service. No pair or node alert. One page
+  while the agent works up to about 5 minutes between crashes (the kubelet's back-off caps at 5m;
+  agent/crashloop-long-runs runs 210s and 240s), so a crashloop counts as over about 6 minutes after
+  its last restart, not 2.
+source: alerting design 3.0, section 4.1, entry 23
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: agent_crashloop, node: n3, for: 30m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [8m, 11m], to: [30m, 40m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [8m, 13m], to: [30m, 42m]}
+  "run45s":
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 30m, run: 45s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [8m, 15m], to: [30m, 41m]}
+  "run60s":
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 30m, run: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [8m, 15m], to: [30m, 41m]}
+  "run120s":
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 30m, run: 120s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [8m, 21m], to: [30m, 42m]}
+  "60s-run150s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 30m, run: 150s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [8m, 26m], to: [30m, 42m]}
+  "no-register":
+    timeline:
+      - {at: 0, event: agent_crashloop, node: n3, for: 30m, registers: false}
+  "for0":
+    values: {prometheusRule.kconmonAgentsMissing.for: 0s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [7m, 10m], to: [30m, 40m]}

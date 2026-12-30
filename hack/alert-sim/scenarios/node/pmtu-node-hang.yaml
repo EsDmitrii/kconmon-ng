@@ -1,0 +1,42 @@
+# n5 loses full-size packets on every path; 15 minutes in, n5 hangs for 10 minutes.
+name: pmtu-node-hang
+description: >-
+  A node in a PMTU black hole that hangs (card pmtu H1, H3; P19 M1, row 51): NodeLost{n5} takes the
+  hang and NodePathMTUBlackHole{n5} stays one page beside it. An unreachable probe writes no counter, so
+  the hang builds no verdict, and the pair record keeps the verdict of a pair with no result for up to
+  30m. Profile long: a 40m hang outlives that, the page ends about 28m30s into the hang (the 30m arm wants
+  two failures inside 30m) and pages again `for` after the return (card Amendment 1).
+source: alerting design 3.0, section 2.1 (one trouble, one alert); card pmtu (cards/pmtu.md) H1, H3
+model: "3.0"
+row: [T51]
+cluster: {zones: 2, duration: 60m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 50m}
+  - {at: 15m, event: node_hang, node: n5, for: 10m, recover: resume}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 10m], to: [53m, 55m]}
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: 18m30s, to: 24m30s}
+profiles:
+  "60s":
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 60m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [53m, 57m]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [17m, 21m], to: [24m, 27m]}
+  long:
+    cluster: {zones: 2, duration: 90m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400}
+      - {at: 15m, event: node_hang, node: n5, for: 40m, recover: resume}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 10m], to: [43m, 44m30s]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: 18m30s, to: [54m, 55m]}
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [61m, 62m30s], to: end}
+  long-60s:
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 90m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400}
+      - {at: 15m, event: node_hang, node: n5, for: 40m, recover: resume}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [43m, 44m30s]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [17m30s, 19m], to: [54m, 55m30s]}
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [61m, 63m], to: end}

@@ -29,6 +29,9 @@ type fakeChecker struct {
 
 func (f *fakeChecker) Name() model.CheckType { return f.name }
 
+// MaxProbeDuration is nominal: block, not a deadline, ends the probe.
+func (f *fakeChecker) MaxProbeDuration() time.Duration { return time.Second }
+
 func (f *fakeChecker) Check(ctx context.Context, target checker.Target) model.CheckResult {
 	f.mu.Lock()
 	f.calls++

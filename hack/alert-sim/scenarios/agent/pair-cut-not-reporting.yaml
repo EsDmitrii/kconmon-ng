@@ -1,0 +1,70 @@
+name: pair-cut-not-reporting
+description: >-
+  Card agent-self N2, N3 and N4 (P23, triage row 61). Prometheus runs on n2; n2 and n4 are blocked from
+  each other 5m-35m, so Prometheus cannot scrape n4. N2: PairNetworkDown{n2, n4} only, no
+  KconmonAgentNotReporting{n4}: the cut no node alert explains is n4's trouble. N3: n4 stays unscraped
+  to 60m after the block ends; KconmonAgentNotReporting{n4} pages once notScrapedFor has passed after
+  the pair's verdict. N4: n3 hangs 0-40m (each peer has a down pair toward it) and n5's agent is
+  unscraped 5m-40m: NodeLost{n3} and KconmonAgentNotReporting{n5}, a pair explained by a node alert
+  quiets nothing.
+source: card agent-self, lines N2, N3, N4; triage row 61
+model: "3.0"
+cluster: {nodes: 7, prometheus: n2, duration: 50m}
+timeline:
+  - {at: 5m, event: pair_block, a: n2, b: n4, for: 30m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, scope: pair, severity: warning}, from: [8m, 10m], to: [35m, 37m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, scope: pair, severity: warning}, from: [10m, 13m], to: [38m, 40m30s]}
+  "gap90s":
+    timeline:
+      - {at: 5m, event: pair_block, a: n2, b: n4, for: 30m}
+      - {at: 20m, event: scrape_gap, targets: all, for: 90s}
+  "peer-reboot":
+    timeline:
+      - {at: 5m, event: pair_block, a: n2, b: n4, for: 30m}
+      - {at: 14m, event: cordon, node: n3, for: 8m}
+      - {at: 15m, event: reboot, node: n3, for: 5m}
+  "unscraped-after":
+    cluster: {nodes: 7, prometheus: n2, duration: 70m}
+    timeline:
+      - {at: 5m, event: pair_block, a: n2, b: n4, for: 30m}
+      - {at: 35m, event: scrape_gap, targets: [n4], for: 25m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, scope: pair, severity: warning}, from: [8m, 10m], to: [35m, 37m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n4, scope: agent, severity: warning}, from: [46m, 47m30s], to: [60m, 61m]}
+  "60s-unscraped-after":
+    cluster: {nodes: 7, prometheus: n2, duration: 70m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 5m, event: pair_block, a: n2, b: n4, for: 30m}
+      - {at: 35m, event: scrape_gap, targets: [n4], for: 25m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, scope: pair, severity: warning}, from: [8m, 12m], to: [35m, 39m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n4, scope: agent, severity: warning}, from: [46m, 50m], to: [60m, 62m]}
+  "hang-and-unscraped":
+    cluster: {nodes: 7, prometheus: n2, duration: 50m}
+    timeline:
+      - {at: 0, event: node_hang, node: n3, for: 40m}
+      - {at: 5m, event: scrape_gap, targets: [n5], for: 35m}
+    expect:
+      - {alert: NodeLost, labels: {node: n3, scope: node, severity: warning}, from: [2m30s, 4m], to: [40m, 41m30s]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [16m, 17m30s], to: [40m, 41m]}
+  "60s-hang-and-unscraped":
+    cluster: {nodes: 7, prometheus: n2, duration: 50m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n3, for: 40m}
+      - {at: 5m, event: scrape_gap, targets: [n5], for: 35m}
+    expect:
+      - {alert: NodeLost, labels: {node: n3, scope: node, severity: warning}, from: [2m30s, 4m30s], to: [40m, 42m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [16m, 20m], to: [40m, 42m]}
+  "egress-and-unscraped":
+    cluster: {nodes: 7, prometheus: n2, duration: 50m}
+    timeline:
+      - {at: 0, event: iptables, node: n3, direction: egress, scope: all, for: 40m}
+      - {at: 5m, event: scrape_gap, targets: [n5], for: 35m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [40m, 42m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [16m, 17m30s], to: [40m, 41m]}

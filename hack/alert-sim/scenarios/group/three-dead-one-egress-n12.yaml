@@ -1,0 +1,29 @@
+# Three of twelve nodes hang 20 minutes; a fourth loses its probe egress for 20 minutes.
+name: three-dead-one-egress-n12
+description: >-
+  Card group-nu G1. Three dead are under the ClusterNetworkDown floor at N=12 (four), and the egress-cut node is a
+  node problem of its own (its inbound pairs work), so strict ClusterNetworkDown never holds: NodesUnreachable for the
+  four, in the plain window. The same with NodeNetworkDown off (triage row 37): the egress-cut node still counts as a
+  whole node.
+source: cards/group-nu.md G1; alerting design 3.0, section 3.5 (ClusterNetworkDown floor); re-review N1
+model: "3.0"
+cluster: {nodes: 12, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n11, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n12, for: 20m, restart_after: 60s}
+  - {at: 0, event: iptables, node: n09, direction: egress, scope: probes, for: 20m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m30s, 4m], to: [20m, 22m], annotations: {nodes: "n09, n10, n11, n12"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m, 8m], to: [20m, 24m], annotations: {nodes: "n09, n10, n11, n12"}}
+  "nnd-off":
+    values: {prometheusRule.nodeNetworkDown.enabled: false}
+  "nnd-off-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodeNetworkDown.enabled: false}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m, 8m], to: [20m, 24m], annotations: {nodes: "n09, n10, n11, n12"}}

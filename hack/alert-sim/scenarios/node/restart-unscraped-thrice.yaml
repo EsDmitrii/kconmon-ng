@@ -1,0 +1,114 @@
+name: restart-unscraped-thrice
+description: 'Spec 4.1 #9. Each panic is its own NodeLost{node}. NodeNetworkFlapping stays silent: episodes are not counted
+  across a change of the node''s boot_time or an agent restart (spec 3.4). Three within a week is compressed to one hour
+  apart, which the 7d window cannot tell from days.'
+source: alerting design 3.0, section 4.1, entry 9
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 2h20m
+timeline:
+- at: 0
+  event: reboot
+  node: n5
+  for: 8m
+  deregister: false
+- at: 1h
+  event: reboot
+  node: n5
+  for: 8m
+  deregister: false
+- at: 2h
+  event: reboot
+  node: n5
+  for: 8m
+  deregister: false
+- at: 8m
+  event: scrape_gap
+  targets:
+  - n5
+  for: 10m
+- at: 1h8m
+  event: scrape_gap
+  targets:
+  - n5
+  for: 10m
+- at: 2h8m
+  event: scrape_gap
+  targets:
+  - n5
+  for: 10m
+expect:
+- alert: NodeLost
+  labels:
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 2m
+  - 4m
+  to:
+  - 8m
+  - 11m
+- alert: NodeLost
+  labels:
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 1h2m
+  - 1h4m
+  to:
+  - 1h8m
+  - 1h11m
+- alert: NodeLost
+  labels:
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 2h2m
+  - 2h4m
+  to:
+  - 2h8m
+  - 2h11m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      duration: 2h20m
+    expect:
+    - alert: NodeLost
+      labels:
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 3m
+      - 6m
+      to:
+      - 8m
+      - 12m
+    - alert: NodeLost
+      labels:
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 1h3m
+      - 1h6m
+      to:
+      - 1h8m
+      - 1h12m
+    - alert: NodeLost
+      labels:
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 2h3m
+      - 2h6m
+      to:
+      - 2h8m
+      - 2h12m

@@ -1,0 +1,111 @@
+name: crashloop-beside-two-dead
+description: G2. A crashloop on a Ready peer must not delay two hangs.
+source: cards/group-nu.md
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: -10m
+  event: agent_crashloop
+  node: n3
+  registers: false
+  for: 30m
+- at: 0
+  event: node_hang
+  node: n5
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m30s
+  - 4m
+  to:
+  - 20m
+  - 21m30s
+  annotations:
+    nodes: n5, n6
+- alert: KconmonAgentsMissing
+  labels:
+    node: n3
+  from:
+  - 0s
+  - 1m
+  to:
+  - 26m
+  - 27m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 4m
+      - 8m
+      to:
+      - 20m
+      - 24m
+      annotations:
+        nodes: n5, n6
+    - alert: KconmonAgentsMissing
+      labels:
+        node: n3
+      from:
+      - 0s
+      - 1m
+      to:
+      - 26m
+      - 27m30s
+  registers:
+    timeline:
+    - at: -10m
+      event: agent_crashloop
+      node: n3
+      registers: true
+      for: 30m
+    - at: 0
+      event: node_hang
+      node: n5
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 2m30s
+      - 4m
+      to:
+      - 20m
+      - 21m30s
+      annotations:
+        nodes: n5, n6
+    - alert: KconmonAgentsMissing
+      labels:
+        node: n3
+      from:
+      - 0s
+      - 1m
+      to:
+      - 29m30s
+      - 30m

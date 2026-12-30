@@ -1,0 +1,41 @@
+# Reviewer probe (t44a1-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t44a1-hyst-nr-recovery
+description: probe - NotReporting fleet series recovering node by node.
+source: 'harvested from persist/probes/t44a1-review/sc/hyst-nr-recovery.yaml (was: review T4.4a1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 35m
+timeline:
+- at: 0
+  event: scrape_gap
+  targets:
+  - n6
+  for: 14m
+- at: 0
+  event: scrape_gap
+  targets:
+  - n5
+  for: 16m
+- at: 0
+  event: scrape_gap
+  targets:
+  - n4
+  for: 18m
+- at: 0
+  event: scrape_gap
+  targets:
+  - n3
+  for: 20m
+expect:
+- alert: KconmonAgentNotReporting
+  labels:
+    scope: agent
+    severity: warning
+  from:
+  - 10m
+  - 12m
+  to:
+  - 14m
+  - 21m

@@ -1,0 +1,89 @@
+# Reviewer probe (t412-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-t412-probe-two-ingress-crash-at-end
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 32m
+timeline:
+- at: 0
+  event: iptables
+  node: n6
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 0
+  event: iptables
+  node: n7
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 19m30s
+  event: agent_crash
+  node: n6
+  restart_after: 10s
+- at: 19m30s
+  event: agent_crash
+  node: n7
+  restart_after: 10s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 4m30s
+      - 6m30s
+      # L1, cards/levels.md:40-41,88 O4. Both restarts finish before the cuts end at 20m.
+      to: [23m, 24m]
+  one:
+    timeline:
+    - at: 0
+      event: iptables
+      node: n6
+      direction: ingress
+      scope: probes
+      for: 20m
+    - at: 0
+      event: iptables
+      node: n7
+      direction: ingress
+      scope: probes
+      for: 20m
+    - at: 19m30s
+      event: agent_crash
+      node: n6
+      restart_after: 10s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 4m
+      to:
+      - 20m30s
+      - 21m30s
+source: harvested from persist/probes/t412-review/sc/probe-two-ingress-crash-at-end.yaml
+expect:
+- alert: NodesUnreachable
+  labels:
+    namespace: default
+    scope: nodes
+    severity: critical
+  from:
+  - 3m
+  - 4m
+  # cards/group-nu.md:61 G12. Both agents restart before the cut ends at
+  # 20m. The single episode ends within 2m of recovery, without a crash hold.
+  to: [21m30s, 22m]

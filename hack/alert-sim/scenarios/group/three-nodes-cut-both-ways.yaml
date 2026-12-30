@@ -1,0 +1,16 @@
+# Three of eleven nodes lose every probe both ways for 15 minutes; their control traffic still flows.
+name: three-nodes-cut-both-ways
+description: >-
+  Three scraped nodes cut off both ways at N=11 are under the cluster floor (four) and three node
+  problems: NodesUnreachable. Their outbound pairs are a third of the pairs not into them, from three
+  sources; the spread arm leaves out the pairs that touch such a node either way, so it does not call
+  them a spread failure.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown spread arm, NodesUnreachable)
+model: "3.0"
+cluster: {nodes: 11, duration: 25m}
+timeline:
+  - {at: 0, event: iptables, node: n09, direction: both, scope: probes, for: 15m}
+  - {at: 0, event: iptables, node: n10, direction: both, scope: probes, for: 15m}
+  - {at: 0, event: iptables, node: n11, direction: both, scope: probes, for: 15m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [15m, 17m], annotations: {summary: "3 nodes unreachable: n09, n10, n11"}}

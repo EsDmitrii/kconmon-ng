@@ -1,0 +1,20 @@
+# Agent CrashLoopBackOff, registers between crashes, 40m.
+name: timing-crashloop-registers
+description: >-
+  Audit of 2.5.2 (audit-timing.md): wrong-severity: TCPChecksFailing x6, NodeUnreachable critical, Zone*, PairWentSilent; AgentsMissing never. 3.0 target: KconmonAgentsMissing{n5} only (catalogue 23).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: agent_crashloop, node: n5, for: 40m, registers: true}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n1, n3, n7], source_zone: auto}, from: 5m30s, to: 44m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n2, n4, n6], source_zone: auto}, from: 6m, to: 44m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z2}, from: 7m, to: 12m}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 7m30s, to: 9m, engine: prometheus}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 8m, to: 10m, engine: vmalert}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z2}, from: 8m, to: 11m30s, engine: prometheus}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z2}, from: 8m30s, to: 10m, engine: vmalert}
+  - {alert: NodeUnreachable, labels: {destination_node: n5, destination_zone: auto}, from: 10m, to: 12m}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 17m30s, to: 44m, engine: prometheus}

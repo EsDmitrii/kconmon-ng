@@ -1,0 +1,21 @@
+# One agent process hangs for 15 minutes (hostNetwork agents); its pod keeps running and the node is fine.
+name: agent-hung
+description: >-
+  A stuck agent is lost and not scraped like a dead pod network, but its peers still connect and only
+  its readiness times out while pings answer (the agent verdict), so they do not count as reaching
+  it: the hostNetwork branch of NodeNetworkDown stays silent, and so does branch (b) with pod-network
+  agents (no network verdict on its pairs). The agent alerts own the case: KconmonAgentsMissing{n5}
+  once the agent has been lost for lostFor.
+source: alerting design 3.0, sections 3.5 and 4.1 #23, #24
+model: "3.0"
+cluster: {nodes: 7, hostNetwork: true}
+timeline:
+  - {at: 0, event: agent_hang, node: n5, for: 15m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [10m, 13m], to: [15m, 16m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [10m, 15m], to: [15m, 18m]}
+  podnet: {cluster: {hostNetwork: false}}

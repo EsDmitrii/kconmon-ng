@@ -1,0 +1,17 @@
+# Two sites of six and three nodes lose the link between them for 25 minutes.
+name: 28-cross-site
+description: >-
+  Spec 4.1 #28, a split between two data centres, the smaller site behind: one ZonePartition from the
+  larger site's view, the smaller site's nodes quiet.
+source: alerting design 3.0, section 4.1, entry 28
+model: "3.0"
+cluster: {nodes: 9, zones: {zone-a: [n1, n2, n3, n4, n5, n6], zone-b: [n7, n8, n9]}, duration: 40m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 25m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [25m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [25m, 28m]}

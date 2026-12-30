@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/theme-provider";
 import { CHART_FALLBACK } from "@/lib/chart-theme";
@@ -134,7 +134,7 @@ describe("ExplorePage without promql:query", () => {
     renderPage();
     expect(await screen.findByText("Requires the promql:query permission")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Compare" })).toBeNull();
-    await new Promise((r) => setTimeout(r, 50));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(bodies).toHaveLength(0);
   });
 });

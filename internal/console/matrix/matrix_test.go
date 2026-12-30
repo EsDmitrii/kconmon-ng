@@ -174,6 +174,34 @@ func TestComputePMTUWithoutAVerdictHasNoCell(t *testing.T) {
 	}
 }
 
+// A 3.0.0 agent deletes a pair's pmtu_bytes when a probe gives no verdict. A pair that turned
+// unreachable then has a clean ratio from its earlier probes and no size: no data, not a healthy
+// cell. Failures in the window still mark a pair, size or not.
+func TestComputePMTUWithoutACurrentSizeIsNoDataUnlessItFailed(t *testing.T) {
+	q := &fakeQuerier{byContains: map[string]string{
+		"pmtu_results_total": vec(sample("a", "b", "0"), sample("a", "c", "0.4"), sample("b", "a", "0")),
+		"_pmtu_bytes)":       vec(sample("b", "a", "1500")),
+		"pmtu_probe_bytes":   vec(sample("a", "b", "1500"), sample("a", "c", "1500"), sample("b", "a", "1500")),
+	}}
+	m, err := matrix.Compute(context.Background(), q, "kconmon_ng", "pmtu")
+	if err != nil {
+		t.Fatalf("Compute: %v", err)
+	}
+	cells := map[string]matrix.Cell{}
+	for _, c := range m.Cells {
+		cells[c.Source+"->"+c.Destination] = c
+	}
+	if c, ok := cells["a->b"]; ok {
+		t.Errorf("a->b has no current size and a clean window: want no cell, got failRatio=%v", c.FailRatio)
+	}
+	if c, ok := cells["a->c"]; !ok || c.FailRatio == nil || *c.FailRatio != 0.4 || c.MTUBytes != nil {
+		t.Errorf("a->c failed in the window: want its 0.4 kept with no size, got %+v", c)
+	}
+	if c, ok := cells["b->a"]; !ok || c.MTUBytes == nil || *c.MTUBytes != 1500 {
+		t.Errorf("b->a has a verdict and must keep its MTU, got %+v", c)
+	}
+}
+
 // The probe size comes from the route to each peer: a 1420-byte VPN route and a 1500-byte LAN route
 // from the same agent. Each pair is compared with its own probe size, never the agent's max.
 func TestComputePMTUComparesEachPairWithItsOwnProbeSize(t *testing.T) {

@@ -1,0 +1,35 @@
+# A node's ingress is cut for 30 minutes; its agent crashes once (10 s) while NodeNetworkDown fires.
+name: ingress-cut-agent-crash
+description: >-
+  Spec 2.1 and 2.4: a restart holds a node out of NodeNetworkDown only before the alert's condition
+  held (a crash that is the trouble, catalogue 23). Once it held, an OOM or a liveness kill during
+  the cut is no recovery: one page for the whole cut, not a resolve and a second page 8-12 minutes
+  later. Under an egress cut the restarted agent cannot register again, so nothing measures the
+  outbound side: the node keeps the alert, as egress, while Prometheus scrapes the agent the
+  controller holds lost, rather than DNSChecksFailing and KconmonAgentsMissing paging the cut.
+source: alerting design 3.0, sections 2.1, 2.4 and 4.1 #13
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, for: 30m}
+  - {at: 12m, event: agent_crash, node: n5, restart_after: 10s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 8m], to: [30m, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 11m], to: [30m, 35m]}
+  "egress":
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 30m}
+      - {at: 12m, event: agent_crash, node: n5, restart_after: 10s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 8m], to: [30m, 32m], annotations: {direction: "egress: it cannot reach its peers"}}
+  "egress-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 30m}
+      - {at: 12m, event: agent_crash, node: n5, restart_after: 10s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 11m], to: [30m, 35m], annotations: {direction: "egress: it cannot reach its peers"}}

@@ -1,0 +1,25 @@
+# Three of four nodes hang; Prometheus and the controller run on the fourth.
+name: three-of-four-hung-one-source
+description: >-
+  Card group-cluster C13 (P15 guard, mutant "arm without the Ready term"): three lost agents of four is the
+  arm's floor and the one source sees its pairs down, but the three nodes are NotReady, so they are not lost
+  on Ready nodes: NodesUnreachable as on the base and no ClusterNetworkDown.
+source: cards/group-cluster.md section 2 line C13, section 8
+model: "3.0"
+cluster: {nodes: 4, controller: {nodes: [n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: node_hang, node: n1, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n3, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n4, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 4m], to: [20m, 22m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m, 8m], to: [20m, 24m30s]}
+  "60s-zone-off":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.zonePartition.enabled: false}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m, 8m], to: [20m, 24m30s]}

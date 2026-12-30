@@ -1,0 +1,11 @@
+# Node drained (cordon 5m before), agent deregisters, node deleted 60s later.
+name: timing-node-removed-drained
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: PairWentSilent x6 15m..64m30s. 3.0 target: nothing (catalogue 3).
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_remove, node: n5, drained: true}
+expect:
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 15m, to: 1h4m30s}

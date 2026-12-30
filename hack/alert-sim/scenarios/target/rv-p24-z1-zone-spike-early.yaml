@@ -1,0 +1,273 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row U1.
+# DNS across a zone cut with a spike past half: DCF{n6}, {n7} one each through the spike.
+name: rv-p24-z1-zone-spike-early
+description: The nine 20m cuts must page per pair. The three 45s spikes must not page.
+source: 'harvested from persist/probes/p24-review/c2/sc/z1-zone-spike-early.yaml (was: review)'
+model: '3.0'
+row: P24
+cluster:
+  nodes: 9
+  zones:
+    zone-a: [n1, n2, n3, n4, n9]
+    zone-b: [n5, n6, n7, n8]
+  prometheus: n9
+  controller:
+    nodes: [n9]
+  duration: 30m
+timeline:
+- at: 0
+  event: pair_block
+  a: n1
+  b: [n5, n6, n7]
+  for: 20m
+- at: 0
+  event: pair_block
+  a: n2
+  b: [n6, n7]
+  for: 20m
+- at: 0
+  event: pair_block
+  a: n3
+  b: [n7, n8]
+  for: 20m
+- at: 0
+  event: pair_block
+  a: n4
+  b: [n8, n5]
+  for: 20m
+- at: 4m30s
+  event: pair_block
+  a: n2
+  b: [n8]
+  for: 45s
+- at: 4m30s
+  event: pair_block
+  a: n3
+  b: [n5]
+  for: 45s
+- at: 4m30s
+  event: pair_block
+  a: n4
+  b: [n6]
+  for: 45s
+expect:
+- {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n1, destination_node: [n5, n6, n7]}, from: [4m, 4m30s], to: 21m30s}
+- {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n2, destination_node: [n6, n7]}, from: [4m, 4m30s], to: 21m30s}
+- {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n3, destination_node: [n7, n8]}, from: [4m, 4m30s], to: 21m30s}
+- {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n4, destination_node: [n8, n5]}, from: [4m, 4m30s], to: 21m30s}
+- alert: DNSChecksFailing
+  labels:
+    node: [n6, n7]
+    host: kubernetes.default.svc.cluster.local
+    resolver: system
+    scope: target
+    severity: warning
+  from: [3m, 5m]
+  to: [20m, 22m]
+profiles:
+  at4m:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n1
+      b: [n5, n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n2
+      b: [n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n3
+      b: [n7, n8]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n4
+      b: [n8, n5]
+      for: 20m
+    - at: 4m
+      event: pair_block
+      a: n2
+      b: [n8]
+      for: 45s
+    - at: 4m
+      event: pair_block
+      a: n3
+      b: [n5]
+      for: 45s
+    - at: 4m
+      event: pair_block
+      a: n4
+      b: [n6]
+      for: 45s
+    expect:
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n1, destination_node: [n5, n6, n7]}, from: [4m, 4m30s], to: 21m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n2, destination_node: [n6, n7]}, from: [4m, 4m30s], to: 21m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n3, destination_node: [n7, n8]}, from: [4m, 4m30s], to: 21m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n4, destination_node: [n8, n5]}, from: [4m, 4m30s], to: 21m30s}
+    - alert: DNSChecksFailing
+      labels:
+        node: [n6, n7]
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [3m, 5m]
+      to: [20m, 22m]
+  at5m:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n1
+      b: [n5, n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n2
+      b: [n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n3
+      b: [n7, n8]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n4
+      b: [n8, n5]
+      for: 20m
+    - at: 5m
+      event: pair_block
+      a: n2
+      b: [n8]
+      for: 45s
+    - at: 5m
+      event: pair_block
+      a: n3
+      b: [n5]
+      for: 45s
+    - at: 5m
+      event: pair_block
+      a: n4
+      b: [n6]
+      for: 45s
+    expect:
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n1, destination_node: [n5, n6, n7]}, from: [4m, 4m30s], to: 21m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n2, destination_node: [n6, n7]}, from: [4m, 4m30s], to: 21m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n3, destination_node: [n7, n8]}, from: [4m, 4m30s], to: 21m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n4, destination_node: [n8, n5]}, from: [4m, 4m30s], to: 21m30s}
+    - alert: DNSChecksFailing
+      labels:
+        node: [n6, n7]
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [3m, 5m]
+      to: [20m, 22m]
+  60s-at9m:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n1
+      b: [n5, n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n2
+      b: [n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n3
+      b: [n7, n8]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n4
+      b: [n8, n5]
+      for: 20m
+    - at: 9m
+      event: pair_block
+      a: n2
+      b: [n8]
+      for: 45s
+    - at: 9m
+      event: pair_block
+      a: n3
+      b: [n5]
+      for: 45s
+    - at: 9m
+      event: pair_block
+      a: n4
+      b: [n6]
+      for: 45s
+    expect:
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n1, destination_node: [n5, n6, n7]}, from: [5m30s, 7m], to: 24m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n2, destination_node: [n6, n7]}, from: [5m30s, 7m], to: 24m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n3, destination_node: [n7, n8]}, from: [5m30s, 7m], to: 24m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n4, destination_node: [n8, n5]}, from: [5m30s, 7m], to: 24m30s}
+    - alert: DNSChecksFailing
+      labels:
+        node: [n6, n7]
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [8m, 11m]
+      to: [22m, 25m]
+  60s-at10m:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n1
+      b: [n5, n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n2
+      b: [n6, n7]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n3
+      b: [n7, n8]
+      for: 20m
+    - at: 0
+      event: pair_block
+      a: n4
+      b: [n8, n5]
+      for: 20m
+    - at: 10m
+      event: pair_block
+      a: n2
+      b: [n8]
+      for: 45s
+    - at: 10m
+      event: pair_block
+      a: n3
+      b: [n5]
+      for: 45s
+    - at: 10m
+      event: pair_block
+      a: n4
+      b: [n6]
+      for: 45s
+    expect:
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n1, destination_node: [n5, n6, n7]}, from: [5m30s, 7m], to: 24m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n2, destination_node: [n6, n7]}, from: [5m30s, 7m], to: 24m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n3, destination_node: [n7, n8]}, from: [5m30s, 7m], to: 24m30s}
+    - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_zone: zone-a, destination_zone: zone-b, source_node: n4, destination_node: [n8, n5]}, from: [5m30s, 7m], to: 24m30s}
+    - alert: DNSChecksFailing
+      labels:
+        node: [n6, n7]
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [8m, 11m]
+      to: [22m, 25m]

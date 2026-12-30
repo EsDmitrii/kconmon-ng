@@ -1,0 +1,68 @@
+# SPLIT: catalogue/11-pod-net-down.yaml with kconmon-records in group order VAR (Prometheus, then vmalert where it differs).
+name: split-VAR-11-pod-net-down
+description: 'SPLIT: catalogue/11-pod-net-down.yaml with kconmon-records evaluated after kconmon-alerts (verdicts, alerts,
+  records): the alerts read the records an evaluation late and the verdicts at once, in both engines (Prometheus eval_phase,
+  vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead, which holds
+  a sample in any group order (spec 3.4). 30s takes the span of the source''s 15s and 60s windows (D2).'
+source: SPLIT, hack/alert-sim/scenarios/node/alerts-first-11-pod-net-down.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  eval_phase:
+    kconmon-verdicts: 8s
+    kconmon-alerts: 21s
+    kconmon-records: 25s
+  vmalert_phase:
+    kconmon-verdicts: 1s
+    kconmon-alerts: 2s
+    kconmon-records: 3s
+timeline:
+- at: 0
+  event: pod_net_down
+  node: n5
+  for: 20m
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 7m
+  to:
+  - 20m
+  - 22m
+profiles:
+  30s:
+    cluster:
+      scrape: 30s
+      dedup: 30s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 5m
+      - 10m
+      to:
+      - 20m
+      - 25m
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 6m
+      - 10m
+      to:
+      - 20m
+      - 25m

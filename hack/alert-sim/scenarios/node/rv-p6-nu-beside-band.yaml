@@ -1,0 +1,95 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 30m30s..32m
+# [node=n5]; base vmalert: NodeNetworkDown 2 episodes, want 1 [node=n5] 6m30s..13m 29m..29m; 60s
+# prometheus: NodeNetworkDown 2 episodes, want 1 [node=n5] 7m30s..14m 29m..30m; 60s vmalert:
+# NodeNetworkDown 2 episodes, want 1 [node=n5] 9m..16m 29m30s..32m
+name: rv-p6-nu-beside-band
+description: 'Spec 2.1: an upper alert silences the lower ones it explains. NodesUnreachable for the two hung nodes
+  does not count n5 (R2), so it does not explain n5''s cut: NodeNetworkDown on n5 should keep firing through it,
+  not resolve and page again after it.'
+source: 'harvested from persist/probes/p6-review/c1/tree/hack/alert-sim/scenarios/zp6r/nu-beside-band.yaml (was:
+  P6 review circle 1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+- at: 15m
+  event: node_hang
+  node: n1
+  for: 8m
+- at: 15m
+  event: node_hang
+  node: n6
+  for: 8m
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 6m30s
+  to:
+  - 30m30s
+  - 32m
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 17m
+  - 19m
+  to:
+  - 23m
+  - 25m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 6m
+      - 9m
+      to:
+      - 31m
+      - 34m
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 17m
+      - 21m
+      to:
+      - 23m
+      - 26m
+row: P6

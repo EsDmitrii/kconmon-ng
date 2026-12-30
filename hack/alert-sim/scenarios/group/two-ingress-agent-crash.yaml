@@ -1,0 +1,21 @@
+# Two nodes lose their ingress for probes for 20 minutes; n6's agent crashes for 10 s at 10m.
+name: two-ingress-agent-crash
+description: >-
+  Spec 2.1 and 2.2: an agent restart during a two-node NodeNetworkDown event is no recovery of the node.
+  NodesUnreachable once, no NodeNetworkDown.
+source: alerting design 3.0, sections 2.1 and 2.2; T4.3d review Minor 13
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+  - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+  - {at: 10m, event: agent_crash, node: n6, restart_after: 10s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [1m, 9m], to: [19m, 23m]}
+profiles:
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 14m], to: [19m, 26m]}

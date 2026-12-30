@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/config"
-	"github.com/EsDmitrii/kconmon-ng/internal/controller/meshplan"
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
 
@@ -67,10 +66,7 @@ func (c *Controller) ApplyConfig(next *config.Config) {
 		c.topology.Store(&topology)
 		// A standby holds no agents and no plan; it plans with the stored topology once it leads.
 		if c.IsLeader() {
-			c.registry.WithSnapshot(func(agents []model.AgentInfo) {
-				c.grpcServer.SetPeerPlan(meshplan.Build(agents, topology))
-				c.grpcServer.SchedulePeerBroadcast(agents)
-			})
+			c.registry.WithSnapshot(func(agents []model.AgentInfo) { c.applyPeers(agents, true) })
 		}
 		slog.Info("topology reloaded", "mode", topology.Mode)
 	}

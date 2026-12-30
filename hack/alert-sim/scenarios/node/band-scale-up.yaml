@@ -1,0 +1,23 @@
+# n5 in its band (three of six cut from 7m to 40m); two nodes join at 15m: three of eight.
+name: band-scale-up
+description: >-
+  Spec 2.2: adding nodes is planned and pages nothing. n5's NodeNetworkDown holds through its band; a
+  scale-up that dilutes the share must not end it and page the cut pairs. The original
+  three of six cut pairs still exceed the hold threshold even though only
+  three of eight paths are down after both peers join.
+source: P6 review circle 3, C3-B1 (probe zp6c3/band-scale-up); backlog P6-membership
+model: "3.0"
+row: [P6-membership]
+cluster: {nodes: 9, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 50m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 40m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+  - {at: 15m, event: node_add, node: n8, pull: 60s}
+  - {at: 15m, event: node_add, node: n9, pull: 60s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [40m30s, 42m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [41m, 44m]}

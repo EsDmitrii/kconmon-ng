@@ -1,0 +1,56 @@
+# Reviewer probe (t43d-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43d-t43dr-28-phase60
+description: review probe, zone split at 60s with group phases (Prometheus) and the 60s vmalert baseline
+source: 'harvested from persist/probes/t43d-review/zone/t43dr-28-phase60.yaml (was: T4.3d review)'
+model: '3.0'
+cluster:
+  nodes: 8
+  zones:
+    zone-a:
+    - n1
+    - n2
+    - n3
+    - n4
+    zone-b:
+    - n5
+    - n6
+    - n7
+    - n8
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+timeline:
+- at: 0
+  event: zone_partition
+  zones:
+  - zone-a
+  - zone-b
+  for: 20m
+expect:
+- alert: ZonePartition
+  labels:
+    scope: zones
+    severity: critical
+  from:
+  - 2m
+  - 8m
+  to:
+  - 19m30s
+  - 25m
+profiles:
+  cilium:
+    cluster:
+      eval_phase:
+        kconmon-alerts: 21s
+        kconmon-verdicts: 8s
+  calico:
+    cluster:
+      eval_phase:
+        kconmon-alerts: 22s
+        kconmon-verdicts: 24s
+  late:
+    cluster:
+      eval_phase:
+        kconmon-alerts: 29s
+        kconmon-verdicts: 1s

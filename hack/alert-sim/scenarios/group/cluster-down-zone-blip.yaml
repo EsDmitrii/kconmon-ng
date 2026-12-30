@@ -1,0 +1,39 @@
+# Four of thirteen nodes in three zones lose every inbound probe for 20 minutes; zone-a and zone-b split for
+# 45 seconds at 8m.
+name: cluster-down-zone-blip
+description: >-
+  ClusterNetworkDown with the pairs within zones mostly up (ingress cut on nodes in three zones), so a
+  zone picture would explain it; a 45-second split of two zones makes ZonePartition's strict record true for about a
+  minute, shorter than D. ClusterNetworkDown stays on (one window): it yields to ZonePartition only once
+  the zone record has held for the shorter of the two for, an evaluation less.
+source: alerting design 3.0, sections 2.1 and 3.5; fix round 2 ruling, item 3 (ClusterNetworkDown's ZP term)
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster: {nodes: 13, zones: {zone-a: [n01, n02, n03, n04], zone-b: [n05, n06, n07, n08], zone-c: [n09, n10, n11, n12], zone-d: [n13]}, controller: {nodes: [n13]}, prometheus: n13, coredns: [n13], duration: 30m}
+timeline:
+  - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+  - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+  - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+  - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 20m}
+  - {at: 8m, event: zone_partition, zones: [zone-a, zone-b], for: 45s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 23m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # A 60 s split at the outage's onset, inside ClusterNetworkDown's pending: at 15s it pages within spec
+  # 2.4's 2-4 minutes all the same (T4.12 review B2).
+  "early-split":
+    timeline:
+      - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 20m}
+      - {at: 30s, event: zone_partition, zones: [zone-a, zone-b], for: 60s}

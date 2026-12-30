@@ -1,0 +1,21 @@
+# One node pair cut both ways for 10m with iptables -j REJECT: TCP refused at once, pings lost.
+name: verdict-pair-reject-cut
+description: >-
+  A REJECT cut answers every probe with port unreachable: TCP fails refused, not timeout, and
+  pings and UDP are lost. With ICMP failing too, refused is network-class, so pair_down holds both
+  ways like a DROP cut; pair_tcp_only_down stays 0 because ICMP is not alive. Refused with ICMP
+  alive (an agent down, a REJECT on the agent port only) stays the agent verdict:
+  pair-policy-block and agent-down.
+source: alerting design 3.0, sections 2.3 and 3.4; review of T4.2
+model: "3.0"
+cluster: {nodes: 7, zones: 2, warmup: 20m, duration: 14m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, mode: reject, for: 10m}
+expect:
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto}, from: 4m, to: 11m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 0}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

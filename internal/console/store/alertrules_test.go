@@ -366,6 +366,8 @@ func TestAlertNameConflict(t *testing.T) {
 		{"a create that sanitizes into a chart rule's alert name", "", "kconmon controller down", true},
 		{"an update renaming into a chart rule's alert name", "r1", "PathMTUBlackHole", true},
 		{"an update keeping a chart rule's alert name an older version let in", "r4", "NodeUnreachable", false},
+		{"a create taking the name of an alert the chart removed in 3.0.0", "", "PairWentSilent", true},
+		{"an update renaming into the name of an alert the chart removed", "r1", "zone loss high", true},
 	} {
 		err := AlertNameConflict(rows, tc.id, tc.name)
 		if tc.clash != (err != nil) {
@@ -373,6 +375,30 @@ func TestAlertNameConflict(t *testing.T) {
 		}
 		if err != nil && !strings.HasPrefix(err.Error(), "store: alert rule: name ") {
 			t.Errorf("%s: error %q, want the store's validation prefix", tc.desc, err)
+		}
+	}
+}
+
+func TestChartNameConflicts(t *testing.T) {
+	rows := []AlertRule{
+		{ID: "r1", Name: "pair-loss"}, {ID: "r2", Name: "node lost"}, {ID: "r3", Name: "NodeIsolated"},
+		{ID: "r4", Name: "!!!"}, {ID: "r5", Name: "Zone Partition", Enabled: true},
+	}
+	got := ChartNameConflicts(rows)
+	want := []AlertRuleNameConflict{
+		{ID: "r2", Name: "node lost", Alert: "NodeLost"},
+		{ID: "r3", Name: "NodeIsolated", Alert: "NodeIsolated"},
+		{ID: "r5", Name: "Zone Partition", Alert: "ZonePartition"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ChartNameConflicts = %+v, want %d conflicts", got, len(want))
+	}
+	for i := range want {
+		if got[i].ID != want[i].ID || got[i].Name != want[i].Name || got[i].Alert != want[i].Alert {
+			t.Errorf("conflict %d = %+v, want %+v", i, got[i], want[i])
+		}
+		if !strings.Contains(got[i].Message, `"`+want[i].Alert+`"`) || !strings.Contains(got[i].Message, "rename") {
+			t.Errorf("conflict %d message %q names neither the alert nor the way out", i, got[i].Message)
 		}
 	}
 }

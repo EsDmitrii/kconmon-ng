@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/prometheus/client_golang/prometheus"
 
+	appconfig "github.com/EsDmitrii/kconmon-ng/internal/config"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/authz"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/cache"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/checks"
@@ -223,6 +225,50 @@ func waitForTerminal(t *testing.T, st checks.Store, id string) store.Run {
 	}
 	t.Fatalf("run %s did not reach a terminal status within 10s", id)
 	return store.Run{}
+}
+
+// timeoutCtrl records the dispatch deadline of every Diagnose and answers it at once.
+type timeoutCtrl struct {
+	mu       sync.Mutex
+	timeouts []time.Duration
+}
+
+func (c *timeoutCtrl) Topology(context.Context) (*controllerclient.Topology, error) {
+	return &controllerclient.Topology{}, nil
+}
+
+func (c *timeoutCtrl) Diagnose(_ context.Context, _ controllerclient.DiagnoseRequest, timeout time.Duration) (json.RawMessage, error) {
+	c.mu.Lock()
+	c.timeouts = append(c.timeouts, timeout)
+	c.mu.Unlock()
+	return json.RawMessage(`{"type":"tcp","success":true,"duration":1000000}`), nil
+}
+
+// A tcp run that names no timeout still waits past the agent's probe timeout for each pair, so a dead
+// pair comes back as the probe's own timeout rather than "dispatch timed out".
+func TestTCPRunDispatchOutlastsTheProbeTimeout(t *testing.T) {
+	for _, requested := range []time.Duration{0, time.Second} {
+		ctrl := &timeoutCtrl{}
+		bus := newRecordingBus()
+		mem := checks.NewMemoryStore()
+		runner := checks.NewRunner(ctrl, ws.NewHub(bus, testMetrics(t)), bus, mem, testMetrics(t))
+		spec := checks.Spec{Sources: []string{"n1"}, Destinations: []string{"n2"}, Type: "tcp", Plane: "pod", Timeout: requested}
+		id, err := runner.Start(context.Background(), spec, testInitiator())
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		waitForTerminal(t, mem, id)
+		ctrl.mu.Lock()
+		got := slices.Clone(ctrl.timeouts)
+		ctrl.mu.Unlock()
+		if len(got) != 1 {
+			t.Fatalf("requested %s: %d dispatches, want 1", requested, len(got))
+		}
+		if got[0] <= appconfig.DefaultTCPTimeout {
+			t.Errorf("requested %s: dispatch deadline %s, want above the agent's %s tcp probe timeout",
+				requested, got[0], appconfig.DefaultTCPTimeout)
+		}
+	}
 }
 
 func testInitiator() authz.Subject {

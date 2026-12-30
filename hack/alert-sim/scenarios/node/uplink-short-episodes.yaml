@@ -1,0 +1,14 @@
+# Three short uplink episodes at 20% in an hour, pairs clean (the adm-kuber-02 shape).
+name: uplink-short-episodes
+description: >-
+  uplink-trace card A17: n2's uplink loses 20% for 1m, 3m and 1m, 20 and 25 minutes apart, on a private
+  network. The 15m median never passes the bar: nothing pages (the agent takes its traces, G1). A guard
+  now: no rule reads the uplink series yet.
+source: uplink-trace card A.3 (A17); docs/memory/adm-kuber/incidents/2026-09-24-adm-kuber-02-сетевые-провалы-hetzner.md
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: uplink_loss, node: n2, pct: 20, pairs: false, for: 1m, seed: 1}
+  - {at: 20m, event: uplink_loss, node: n2, pct: 20, pairs: false, for: 3m, seed: 2}
+  - {at: 45m, event: uplink_loss, node: n2, pct: 20, pairs: false, for: 1m, seed: 3}
+expect_silent: true

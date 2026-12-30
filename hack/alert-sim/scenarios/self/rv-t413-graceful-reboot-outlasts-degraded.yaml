@@ -1,0 +1,31 @@
+# Reviewer probe (t413-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t413-graceful-reboot-outlasts-degraded
+description: review probe - a graceful reboot (Deregister) during degraded mode that outlasts it; spec 2.2 wants
+  silence.
+source: 'harvested from persist/probes/t413-review/tree/hack/alert-sim/scenarios/node/zz-review-graceful-reboot-outlasts-degraded.yaml
+  (was: review probe T4.13)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: -5m
+  event: controller_degraded
+  reason: forbidden
+  for: 15m
+- at: 0
+  event: reboot
+  node: n5
+  for: 20m
+expect:
+- alert: KconmonControllerDegraded
+  labels:
+    scope: self
+    severity: warning
+  from:
+  - 0s
+  - 1m
+  to:
+  - 10m
+  - 11m

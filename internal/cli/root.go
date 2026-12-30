@@ -143,6 +143,7 @@ Docs: https://esdmitrii.github.io/kconmon-ng/`,
 		newAgentsCmd(opts),
 		newCheckCmd(opts),
 		newMTRCmd(opts),
+		newTracesCmd(opts),
 		newVersionCmd(opts),
 	)
 	return root

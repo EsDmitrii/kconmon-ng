@@ -1,0 +1,104 @@
+# Task SPLIT (spec 11, 17.12: four groups): kconmon-alerts took the sum of its 47 records and 30 alerts, over 1 s at
+# 125 nodes sparse in Prometheus (PERF2, PERF3). observability/prometheusrule.yaml now puts the records of the alert
+# path in kconmon-records and the alerts in kconmon-alerts; no rule changes. Every read of such a record by an alert
+# became a read across groups. The reads are already windowed for any group order: kconmon-ng.rec reads them over
+# groupRead = max(2 x interval, resolution + interval) (D2's window), as a range for the cluster and zone records
+# and a subquery for the rest, and lint.py holds every read in kconmon-alerts and kconmon-records to it.
+# cells: each source in two group orders (Prometheus eval_phase, vmalert group order), at its profiles: VAR in both
+#   engines (records after the alerts: the alerts read them an evaluation late, the verdicts at once; in vmalert the
+#   order its write-back gives in production) and ARV-RVA (Prometheus: alerts first, records before the verdicts, so
+#   the record-derived terms two evaluations late and the verdicts one; vmalert: records first, then verdicts, then
+#   alerts, so the records an evaluation behind the verdicts the alerts read at once). vmalert with the alerts before
+#   the verdicts is the same with and without the split (D2's cells; two such cells were red on 7d7fd03 alike).
+#   The D2 sources carry 15s, 30s and 60s; the others 15s and 60s. The page set is the source's.
+# base: one scenario per alert family that reads kconmon-records; O9 runs the six orders of verdicts, records and
+#   alerts in each engine, O3 a hole over every group.
+# readers: every rule family reads kconmon-records.
+# agent (coordinator 17.12): KconmonAgentUnresponsive's TCP-wide hold counts the record's trail behind its own
+#   verdict read where the resolution is coarser than the interval (kconmon-ng.agent.tcpWideSupp); 15s and 30s
+#   render byte-identical.
+family: core
+cells:
+- node/split-VAR-11-pod-net-down.yaml
+- node/split-ARV-RVA-11-pod-net-down.yaml
+- node/split-VAR-ingress-and-egress-cut.yaml
+- node/split-ARV-RVA-ingress-and-egress-cut.yaml
+- node/split-VAR-uplink-adm-kuber-10-3011.yaml
+- node/split-ARV-RVA-uplink-adm-kuber-10-3011.yaml
+- node/split-VAR-uplink-segment-loss.yaml
+- node/split-ARV-RVA-uplink-segment-loss.yaml
+- group/split-VAR-cnd-arm-small-n3.yaml
+- group/split-ARV-RVA-cnd-arm-small-n3.yaml
+- degraded/split-VAR-cluster-moderate-loss.yaml
+- degraded/split-ARV-RVA-cluster-moderate-loss.yaml
+- degraded/split-VAR-strong-loss-recovery.yaml
+- degraded/split-ARV-RVA-strong-loss-recovery.yaml
+- pair/split-VAR-29-pmtu-zones.yaml
+- pair/split-ARV-RVA-29-pmtu-zones.yaml
+- target/split-VAR-tcp-policy-lifted-slowly.yaml
+- target/split-ARV-RVA-tcp-policy-lifted-slowly.yaml
+- group/split-VAR-28-two-zones.yaml
+- group/split-ARV-RVA-28-two-zones.yaml
+- group/split-VAR-17-third-unreachable.yaml
+- group/split-ARV-RVA-17-third-unreachable.yaml
+- group/split-VAR-cnd-arm-cni-dead.yaml
+- group/split-ARV-RVA-cnd-arm-cni-dead.yaml
+- node/split-VAR-09-node-hang-1h.yaml
+- node/split-ARV-RVA-09-node-hang-1h.yaml
+- agent/split-VAR-reboot-then-pending.yaml
+- agent/split-ARV-RVA-reboot-then-pending.yaml
+- target/split-VAR-rv-p24-q3-mid-rate.yaml
+- target/split-ARV-RVA-rv-p24-q3-mid-rate.yaml
+- target/split-VAR-external-two-sources.yaml
+- target/split-ARV-RVA-external-two-sources.yaml
+- self/split-VAR-records-missing-verdicts.yaml
+- self/split-ARV-RVA-records-missing-verdicts.yaml
+- pair/split-VAR-pmtu-node-smaller-mtu.yaml
+- pair/split-ARV-RVA-pmtu-node-smaller-mtu.yaml
+- pair/split-VAR-21-pair-blocked-10m.yaml
+- pair/split-ARV-RVA-21-pair-blocked-10m.yaml
+base:
+- spec: catalogue/11-pod-net-down.yaml
+- spec: catalogue/28-two-zones.yaml
+- spec: group/cnd-arm-small-n3.yaml
+  subject: n2
+- spec: degraded/strong-loss-recovery.yaml
+  subject: n5
+  anchors: {firing: 16m}
+- spec: node/uplink-segment-loss.yaml
+  subject: n5
+- spec: catalogue/29-pmtu-zones.yaml
+- spec: target/tcp-policy-lifted-slowly.yaml
+  subject: n7
+  anchors: {pending: 1m, firing: 10m, tail: 28m, after: 36m}
+- spec: agent/reboot-then-pending.yaml
+  subject: n6
+  anchors: {firing: 20m}
+operators: [O3, O9]
+readers: [node, degraded, group_nu, group_cluster, levels, pair, pmtu, agent, target, self]
+mutants:
+- id: rec-range-one-evaluation
+  file: charts/kconmon-ng/templates/_rules_core.tpl
+  old: |-
+    last_over_time({{ index . 1 }}[{{ $t.groupRead }}])
+    {{- else -}}
+  new: |-
+    last_over_time({{ index . 1 }}[{{ $t.evaluationInterval }}])
+    {{- else -}}
+  cell: group/split-VAR-cnd-arm-cni-dead.yaml@
+  term: 'With records after alerts, the previous cluster decision must remain visible to ClusterNetworkDown.'
+- id: rec-subquery-to-one-evaluation-range
+  file: charts/kconmon-ng/templates/_rules_core.tpl
+  old: '_over_time({{ index . 1 }}[{{ $t.groupRead }}:{{ $t.evaluationInterval }}])'
+  new: '_over_time({{ index . 1 }}[{{ $t.evaluationInterval }}])'
+  cell: group/split-VAR-cnd-arm-small-n3.yaml@
+  term: 'node_down and the agent records read through a one-evaluation range instead of the groupRead subquery: with
+    kconmon-records after kconmon-alerts vmalert loses them, KconmonAgentsMissing fires for the wrong nodes'
+- id: unresponsive-hold-without-trail
+  file: charts/kconmon-ng/templates/_rules_agent.tpl
+  old: '{{- $trail := max 0 (sub (int64 $t.groupReadMs) (mul 2 (int64 $t.evaluationIntervalMs))) -}}'
+  new: '{{- $trail := 0 -}}'
+  cell: target/split-ARV-RVA-tcp-policy-lifted-slowly.yaml@60s
+  term: 'Without the trail allowance the per-node unresponsive verdict stays high through 4m in Prometheus
+    and 5m in vmalert. Check the verdict as well as the original page set, since a late clear can still
+    precede the last evaluation of the alert hold.'

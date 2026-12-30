@@ -88,8 +88,18 @@ distinguish "network broken" (2) from "couldn't ask" (1).`,
 	return cmd
 }
 
+// An mtr of n cycles needs about n seconds plus the last probe's wait (as the controller counts it).
+// The controller takes at most 100 cycles, so the longest trace still fits its 120s timeout.
+const (
+	mtrMaxCycles  = 100
+	mtrCycleTime  = time.Second
+	mtrCycleSlack = 5 * time.Second
+	mtrTimeoutCap = 120 * time.Second
+)
+
 func newMTRCmd(opts *globalOptions) *cobra.Command {
 	var timeout time.Duration
+	var cycles int
 
 	cmd := &cobra.Command{
 		Use:   "mtr SRC DST",
@@ -108,10 +118,18 @@ on-demand trace bypasses the per-pair cooldown and runs immediately.`,
 			if err := opts.validateOutput(); err != nil {
 				return err
 			}
+			if cycles < 0 || cycles > mtrMaxCycles {
+				return fmt.Errorf("--cycles must be 1..%d", mtrMaxCycles)
+			}
 			req := DiagnosticsRequest{
 				Source:      args[0],
 				Destination: args[1],
 				Type:        "mtr",
+				Cycles:      cycles,
+			}
+			// More cycles need a longer wait; an explicit --timeout is the caller's to keep.
+			if need := time.Duration(cycles)*mtrCycleTime + mtrCycleSlack; cycles > 0 && !cmd.Flags().Changed("timeout") && need > timeout {
+				timeout = min(need, mtrTimeoutCap)
 			}
 			return withClient(cmd.Context(), opts, func(ctx context.Context, c *Client) error {
 				res, raw, err := c.Diagnostics(ctx, req, timeout)
@@ -135,5 +153,6 @@ on-demand trace bypasses the per-pair cooldown and runs immediately.`,
 	}
 
 	cmd.Flags().DurationVar(&timeout, "timeout", 60*time.Second, "trace timeout (controller caps at 120s)")
+	cmd.Flags().IntVar(&cycles, "cycles", 0, "trace cycles, 1..100 (default 10); the timeout grows to fit unless --timeout is set")
 	return cmd
 }

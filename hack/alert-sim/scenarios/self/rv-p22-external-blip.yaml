@@ -1,0 +1,94 @@
+# Reviewer probe (p22-review), harvested on 15.11 for the battery.
+# P22 row 57, cards/agent-self.md:82-85 E5/E8 and task-P22-review.md:182-188.
+# The counted majority can persist through a short third loss. Only the two stragglers remain after the hold.
+name: rv-p22-external-blip
+row: E-engines
+description: Two agents stay lost. A third can reset the individual hold or take the fleet past the majority threshold.
+source: 'harvested from persist/probes/p22-review/c2/tree/hack/alert-sim/scenarios/zp22c2/external-blip.yaml (was:
+  P22 review circle 2)'
+model: '3.0'
+cluster:
+  nodes: 4
+  external_agents:
+  - ext1
+  - ext2
+  - ext3
+  - ext4
+  - ext5
+  duration: 35m
+timeline:
+- at: 0
+  event: external_agent_down
+  agent: ext1
+  for: 30m
+- at: 0
+  event: external_agent_down
+  agent: ext2
+  for: 30m
+- at: 1m
+  event: external_agent_down
+  agent: ext3
+  for: 5m15s
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: 8m, to: 30m, engine: prometheus}
+  - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: 8m, to: 16m30s, engine: vmalert}
+  - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: 18m, to: 31m, engine: vmalert}
+profiles:
+  ext3-5m:
+    timeline:
+    - at: 0
+      event: external_agent_down
+      agent: ext1
+      for: 30m
+    - at: 0
+      event: external_agent_down
+      agent: ext2
+      for: 30m
+    - at: 1m
+      event: external_agent_down
+      agent: ext3
+      for: 5m
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: 6m30s, to: 30m, engine: prometheus}
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: 8m30s, to: 31m, engine: vmalert}
+  ext3-5m30s:
+    timeline:
+    - at: 0
+      event: external_agent_down
+      agent: ext1
+      for: 30m
+    - at: 0
+      event: external_agent_down
+      agent: ext2
+      for: 30m
+    - at: 1m
+      event: external_agent_down
+      agent: ext3
+      for: 5m30s
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [7m30s, 8m30s], to: [18m, 19m30s]}
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [19m30s, 21m], to: [30m, 32m]}
+  60s-ext3-5m45s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: external_agent_down
+      agent: ext1
+      for: 30m
+    - at: 0
+      event: external_agent_down
+      agent: ext2
+      for: 30m
+    - at: 1m
+      event: external_agent_down
+      agent: ext3
+      for: 5m45s
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {scope: self, severity: warning}, from: [7m30s, 8m30s], to: [18m, 19m30s]}
+      - {alert: KconmonExternalAgentDown, labels: {node: [ext1, ext2], scope: self, severity: warning}, from: [19m30s, 21m], to: [30m, 32m]}

@@ -1,0 +1,21 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: a fresh zero cancels the last positive tick even with no pending time
+    interval: 30s
+    input_series:
+      - series: 'kconmon:node_degraded:ratio{node="a"}'
+        values: '0 0 0.05 0 0.05 0.05 0.05 0'
+    promql_expr_test:
+      - expr: kconmon:cluster_degraded_hold:bool
+        eval_time: 1m30s
+        exp_samples: [{labels: 'kconmon:cluster_degraded_hold:bool{}', value: 0}]
+      - expr: kconmon:cluster_degraded_hold:bool
+        eval_time: 2m
+        exp_samples: [{labels: 'kconmon:cluster_degraded_hold:bool{}', value: 1}]
+      - expr: kconmon:cluster_degraded_hold:bool
+        eval_time: 2m30s
+        exp_samples: [{labels: 'kconmon:cluster_degraded_hold:bool{}', value: 2}]
+      - expr: kconmon:node_degraded_owner:state
+        eval_time: 3m
+        exp_samples: [{labels: 'kconmon:node_degraded_owner:state{node="a"}', value: 2}]

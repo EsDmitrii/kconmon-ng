@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func TestCapabilitiesFor(t *testing.T) {
 		want    []string
 	}{
 		{name: "events disabled advertises nothing", enabled: false, want: []string{}},
-		{name: "events enabled advertises events", enabled: true, want: []string{"events"}},
+		{name: "events enabled advertises events and traces", enabled: true, want: []string{"events", "traces"}},
 	}
 
 	for _, tc := range tests {
@@ -113,12 +114,14 @@ func TestControllerPublishesAttributedTopologyEvents(t *testing.T) {
 
 // freePort reserves an ephemeral port and releases it, so Run can bind it. The
 // window between close and bind is a theoretical race; on a test host with no
-// competing binder it is not one in practice.
+// competing binder it is not one in practice. Reserved on the wildcard address,
+// as Run binds it: a loopback reservation can hand out the port of a client
+// connection still in TIME_WAIT, which the wildcard bind then refuses.
 func freePort(t *testing.T) int {
 	t.Helper()
 
 	lc := net.ListenConfig{}
-	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	lis, err := lc.Listen(context.Background(), "tcp", ":0")
 	if err != nil {
 		t.Fatalf("reserving a free port: %v", err)
 	}
@@ -397,5 +400,40 @@ func TestControllerDemotionFailsInFlightDispatches(t *testing.T) {
 	}
 	if n := tm.PendingCount(); n != 0 {
 		t.Errorf("pending tasks after demotion = %d, want 0", n)
+	}
+}
+
+// An agent scheduling env the controller cannot read would make every node's expectation a guess:
+// the start is refused, before any listener binds.
+func TestControllerRefusesToStartOnAnInvalidAgentSchedulingEnv(t *testing.T) {
+	t.Setenv(AgentSchedulingEnv, `{"tolerations":[{"operator":"Like"}]}`)
+	cfg := &config.Config{MetricsPrefix: "test", HTTPPort: freePort(t), GRPCPort: freePort(t)}
+	cfg.Controller.AgentTTL = 30 * time.Second
+	c := New(cfg)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := c.Run(ctx)
+	if err == nil || !strings.Contains(err.Error(), AgentSchedulingEnv) {
+		t.Fatalf("Run = %v, want a refusal naming %s", err, AgentSchedulingEnv)
+	}
+	var lc net.ListenConfig
+	if l, lerr := lc.Listen(context.Background(), "tcp", fmt.Sprintf("127.0.0.1:%d", cfg.GRPCPort)); lerr != nil {
+		t.Errorf("the gRPC port is taken after a refused start: %v", lerr)
+	} else {
+		_ = l.Close()
+	}
+}
+
+func TestControllerReadsTheAgentSchedulingEnv(t *testing.T) {
+	t.Setenv(AgentSchedulingEnv, `{"nodeSelector":{"role":"worker"}}`)
+	c := New(&config.Config{MetricsPrefix: "test"})
+	s := c.AgentScheduling()
+	if s == nil || s.Eligible(&PresenceNode{Name: "n", Schedulable: true}) {
+		t.Fatalf("AgentScheduling = %v, want the worker selector", s)
+	}
+
+	t.Setenv(AgentSchedulingEnv, "")
+	if s := New(&config.Config{MetricsPrefix: "test"}).AgentScheduling(); s != nil {
+		t.Errorf("without the env AgentScheduling = %v, want nil (2.5.2 hybrid)", s)
 	}
 }

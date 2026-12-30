@@ -89,7 +89,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(NOW));
   window.history.pushState({}, "", "/explore");
 });

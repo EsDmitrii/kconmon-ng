@@ -501,3 +501,52 @@ func TestLoaderReloadReachesTheAgent(t *testing.T) {
 		return ok
 	})
 }
+
+// Peer checkers are fanned out over the peers and sized from MaxProbeDuration; node-local ones run
+// once per interval with an empty target. A checker scheduled on the wrong path either probes nobody
+// or probes every peer with a check that ignores the target. A reload that reuses a checker keeps it
+// on its path.
+func TestBuildProbesPutsEachCheckerOnItsPath(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.Checkers.HTTP.Enabled = true
+	cfg.Checkers.HTTP.Targets = []config.HTTPTarget{{URL: "https://example.com/healthz"}}
+	cfg.Checkers.External.Enabled = true
+	cfg.Checkers.External.AllowedCIDRs = []string{"10.0.0.0/8"}
+
+	fresh, err := buildProbes(cfg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused, err := buildProbes(cfg, cfg, fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[model.CheckType]bool{
+		model.CheckTCP: true, model.CheckUDP: true, model.CheckICMP: true, model.CheckPMTU: true,
+		model.CheckDNS: false, model.CheckHTTP: false, model.CheckExternal: false, model.CheckUplink: false,
+	}
+	for _, set := range []struct {
+		name  string
+		probe *probeSet
+	}{{"fresh", fresh}, {"reused", reused}} {
+		got := make(map[model.CheckType]bool, len(set.probe.schedule))
+		for i, e := range set.probe.schedule {
+			got[e.Checker.Name()] = e.peer != nil
+			if set.name == "reused" && e.Checker != fresh.schedule[i].Checker {
+				t.Errorf("reused: %s was rebuilt although its block did not change", e.Checker.Name())
+			}
+		}
+		for typ, peer := range want {
+			isPeer, ok := got[typ]
+			switch {
+			case !ok:
+				t.Errorf("%s: %s is not scheduled", set.name, typ)
+			case isPeer != peer:
+				t.Errorf("%s: %s scheduled on the peer path = %v, want %v", set.name, typ, isPeer, peer)
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%s: scheduled %v, want exactly %v", set.name, got, want)
+		}
+	}
+}

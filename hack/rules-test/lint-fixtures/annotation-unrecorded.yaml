@@ -1,0 +1,11 @@
+groups:
+  - name: kconmon-alerts
+    rules:
+      - alert: ZonePathMTUBlackHole
+        expr: kconmon_ng_zone_pmtu_results_total > 0
+        labels: {scope: zones}
+        annotations:
+          runbook_url: https://example.org/pmtu
+          summary: >-
+            {{ range query (printf `max_over_time(kconmon:pmtu_zone_blackhole:ratio{source_zone="%s"}[2m])` $labels.source_zone) }}forward{{ end }}
+            {{ range query (printf `max_over_time(kconmon:pmtu_zone_blackhole:ratio{source_zone="%s"}[2m])` $labels.destination_zone) }}reverse{{ end }}

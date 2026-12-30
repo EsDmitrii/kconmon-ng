@@ -1,0 +1,108 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 30m30s..32m
+# [node=n5]; base vmalert: NodeNetworkDown ends at 13m, want 30m30s..32m [node=n5]; 60s-gap4m prometheus:
+# NodeNetworkDown ends at 14m, want 31m..34m [node=n5]; 60s-gap4m vmalert: NodeNetworkDown ends at 16m,
+# want 31m..34m [node=n5]; hold-bar prometheus: NodeNetworkDown ends at 8m30s, want 30m30s..32m [node=n5];
+# hold-bar vmalert: NodeNetworkDown ends at 9m, want 30m30s..32m [node=n5]
+name: rv-p6-band-scrape-gap
+description: 'Spec 2.2 and 2.4: a Prometheus gap up to 5 minutes pages nothing new and an alert under way does not
+  resolve on it (as node/scrape-gap-during-ingress-cut for the strict verdict). NodeNetworkDown holds n5''s half
+  cut through its band before, during and after the gap; no PairNetworkDown.'
+source: 'harvested from persist/probes/p6-review/c1/tree/hack/alert-sim/scenarios/zp6c1/band-scrape-gap.yaml (was:
+  P6 review circle 1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+- at: 15m
+  event: scrape_gap
+  targets: all
+  for: 90s
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 6m30s
+  to:
+  - 30m30s
+  - 32m
+profiles:
+  60s-gap4m:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b:
+      - n1
+      - n2
+      - n3
+      for: 30m
+    - at: 0
+      event: pair_block
+      a: n5
+      b: n4
+      for: 7m
+    - at: 15m
+      event: scrape_gap
+      targets: all
+      for: 4m
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 6m
+      - 9m
+      to:
+      - 31m
+      - 34m
+  hold-bar:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b:
+      - n1
+      - n2
+      - n3
+      for: 30m
+    - at: 0
+      event: pair_block
+      a: n5
+      b: n4
+      for: 7m
+    - at: 8m
+      event: scrape_gap
+      targets: all
+      for: 2m

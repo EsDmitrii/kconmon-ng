@@ -1,0 +1,111 @@
+# Rule unit test (promtool, vmalert-tool) for the pair-loss template; templates_engines_test.go writes the rule file
+# it names from the renderer's own output (udp, 5 %), at `for` 0s and 2m.
+rule_files:
+  - pair_loss.rules.yaml
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      # n1 -> n2: 20 % loss, nothing in the chart's verdicts.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n1",destination_node="n2",source_zone="a",destination_zone="a"}'
+        values: '0.2x59'
+      - series: 'kconmon:pair_down:bool{source_node="n1",destination_node="n2",source_zone="a",destination_zone="a"}'
+        values: '0x59'
+      # n1 -> n3: down by the chart's verdict 0-5m (its page), lossy after it, held 5 more minutes.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n1",destination_node="n3",source_zone="a",destination_zone="b"}'
+        values: '1x9 0.2x50'
+      - series: 'kconmon:pair_down:bool{source_node="n1",destination_node="n3",source_zone="a",destination_zone="b"}'
+        values: '1x9 0x50'
+      # n3 -> n1: the verdict of the opposite direction does not hide this one.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n3",destination_node="n1",source_zone="b",destination_zone="a"}'
+        values: '0.2x59'
+      # n4 -> n3: same zones as n1 -> n3, its own pair: not hidden by n1 -> n3's verdict.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n4",destination_node="n3",source_zone="a",destination_zone="b"}'
+        values: '0.2x59'
+      # n2 -> n3: under the threshold.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n2",destination_node="n3",source_zone="a",destination_zone="b"}'
+        values: '0.045x59'
+      # n5 -> n6: the destination's pod network fails at 14m. The loss gauge reacts on the first probe round, the
+      # chart's verdict at a 60s scrape 3m30s later (half its 4m window, a scrape, an evaluation).
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n5",destination_node="n6",source_zone="b",destination_zone="b"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon:pair_down:bool{source_node="n5",destination_node="n6",source_zone="b",destination_zone="b"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      # n7 -> n8: n7 unscraped 4m30s-16m (no verdict exists for its pairs), lossy for a while after it is back.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n7",destination_node="n8",source_zone="b",destination_zone="b"}'
+        values: '0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      # n2 -> n9: n9's agent crashloops from 8m; its dropped probes are agent-missing's trouble, not the pair's.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n2",destination_node="n9",source_zone="a",destination_zone="c"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3'
+      - series: 'kconmon_ng_node_agent{node="n9",zone="c",state="registered",external="false"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0 0 0 1 0'
+      - series: 'kconmon_ng_node_agent{node="n9",zone="c",state="lost",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1 1 1 0 1'
+      # n6 -> n5: 20 % loss from 6m, with no verdict: pages after the onset hold, not before.
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n6",destination_node="n5",source_zone="b",destination_zone="b"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2 0.2'
+      # n5 -> n7: planned rollout of n7's agent at 8m with a slow image pull (departed, absent, registered at 11m30s).
+      - series: 'kconmon_ng_udp_packet_loss_ratio{source_node="n5",destination_node="n7",source_zone="b",destination_zone="b"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0.3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kconmon_ng_node_agent{node="n7",zone="b",state="registered",external="false"}'
+        values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: 'kconmon_ng_node_agent{node="n7",zone="b",state="departed",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+      - series: 'kconmon_ng_node_agent{node="n7",zone="b",state="absent",external="false"}'
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PairLoss
+        exp_alerts: []
+      - eval_time: 6m30s
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+      - eval_time: 9m
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+      - eval_time: 12m30s
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n6, destination_node: n5, source_zone: b, destination_zone: b}
+      - eval_time: 13m
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n6, destination_node: n5, source_zone: b, destination_zone: b}
+      - eval_time: 16m30s
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n6, destination_node: n5, source_zone: b, destination_zone: b}
+      - eval_time: 19m
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n6, destination_node: n5, source_zone: b, destination_zone: b}
+      - eval_time: 25m
+        alertname: PairLoss
+        exp_alerts:
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n2, source_zone: a, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n1, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n3, destination_node: n1, source_zone: b, destination_zone: a}
+          - exp_labels: {alertname: PairLoss, source_node: n4, destination_node: n3, source_zone: a, destination_zone: b}
+          - exp_labels: {alertname: PairLoss, source_node: n6, destination_node: n5, source_zone: b, destination_zone: b}

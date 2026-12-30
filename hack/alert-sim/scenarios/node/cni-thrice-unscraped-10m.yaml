@@ -1,0 +1,47 @@
+# Three CNI rollouts, n7 unscraped from each break to 10m after it (F6).
+name: cni-thrice-unscraped-10m
+description: >-
+  A break the agent counted but Prometheus never saw has no word to read: the edge counts as it did before the agent said anything.
+source: alerting design 3.0, section 4.1, entry 42; P9b (card misc B2)
+model: "3.0"
+row: [P9]
+cluster: {nodes: 7, duration: 1h10m}
+timeline:
+  - {at: 0m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 1m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 2m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 3m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 4m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 5m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 6m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 20m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 21m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 22m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 23m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 24m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 25m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 26m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 40m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 41m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 42m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 43m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 44m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 45m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 46m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 6m, event: scrape_gap, targets: [n7], for: 10m20s}
+  - {at: 26m, event: scrape_gap, targets: [n7], for: 10m20s}
+  - {at: 46m, event: scrape_gap, targets: [n7], for: 10m20s}
+expect:
+  - {alert: NodeNetworkFlapping, labels: {node: n7, scope: node, severity: warning}, from: [48m, 50m], engine: prometheus}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 1h10m}
+    # The 10m20s gaps miss eleven consecutive scrapes. The next sample clears
+    # the 10m absence after one firing tick. No flapping page at this cadence.
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [16m30s, 16m30s], to: [17m, 17m], engine: prometheus}
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [36m30s, 36m30s], to: [37m, 37m], engine: prometheus}
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [56m30s, 56m30s], to: [57m, 57m], engine: prometheus}
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [17m30s, 17m30s], to: [18m, 18m], engine: vmalert}
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [37m30s, 37m30s], to: [38m, 38m], engine: vmalert}
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [57m30s, 57m30s], to: [58m, 58m], engine: vmalert}

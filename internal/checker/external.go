@@ -344,6 +344,7 @@ func (c *ExternalChecker) probe(ctx context.Context, spec *ExternalSpec, st *ext
 	// and is what gets dialled. Nothing below resolves the hostname a second
 	// time, which is what closes the TOCTOU window.
 	addr := approved[0]
+	detail.Address = addr.String()
 
 	switch spec.Type {
 	case model.CheckTCP:
@@ -372,7 +373,7 @@ func (c *ExternalChecker) probe(ctx context.Context, spec *ExternalSpec, st *ext
 		}
 	case model.CheckHTTP:
 		detail.StatusCode, detail.Duration, err = c.probeHTTP(probeCtx, spec, addr)
-	case model.CheckUDP, model.CheckMTR, model.CheckExternal, model.CheckPMTU:
+	case model.CheckUDP, model.CheckMTR, model.CheckExternal, model.CheckPMTU, model.CheckUplink:
 		// Unreachable: ParseExternalSpec refuses all four and the controller never assigns them (see the
 		// ExternalCheckSpec proto comment).
 		err = fmt.Errorf("check type %q is not valid for a continuous external check", spec.Type)
@@ -615,7 +616,7 @@ func ParseExternalSpec(in *ExternalSpecInput) (ExternalSpec, error) {
 		if err := validateExternalHTTP(&spec); err != nil {
 			return ExternalSpec{}, err
 		}
-	case model.CheckUDP, model.CheckMTR, model.CheckExternal, model.CheckPMTU:
+	case model.CheckUDP, model.CheckMTR, model.CheckExternal, model.CheckPMTU, model.CheckUplink:
 		// The controller rejects all of these at the PUT (validExternalCheckTypes), so they should never
 		// arrive.
 		return ExternalSpec{}, fmt.Errorf("check type %q is not valid for a continuous external check", in.CheckType)

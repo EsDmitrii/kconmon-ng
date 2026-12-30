@@ -2,7 +2,9 @@ import { fmtRttNs } from "@/components/mtr-hop-table";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CopyReportButton, episodeTriggerLine } from "@/components/copy-report-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listPathTraces } from "@/lib/api";
 import { stampFull, useLocale, useT, type Locale } from "@/lib/i18n";
@@ -163,10 +165,23 @@ function TraceRow({
              masquerade the rest of this console refuses. */
           <span className="truncate text-xs text-health-bad">{trace.error || t("traces.failed")}</span>
         )}
+        {trace.episode ? (
+          <Badge
+            className="shrink-0"
+            title={t("traces.episode.title", { trigger: episodeTriggerLine(trace.episode.text) })}
+          >
+            {t("traces.episode")}
+          </Badge>
+        ) : null}
       </button>
 
       {expanded ? (
         <div id={detailID} className="pb-3 pl-6">
+          {trace.episode ? (
+            <div className="mb-2">
+              <CopyReportButton text={trace.episode.text} />
+            </div>
+          ) : null}
           <table aria-label={t("traces.hops.aria")} className="w-full table-fixed text-xs">
             <colgroup>
               <col className="w-8" />

@@ -1,0 +1,20 @@
+# N=5: n4, n5 lose 10% of their own 0..50m; n1-n3 lose 16% 20m..26m (the sources arm).
+name: c2-n5-two-chronic
+description: >-
+  Two nodes page their own loss, then a cluster loss comes and goes. The node pages hand over when
+  ClusterNetworkDegraded fires, and the cluster alert holds the two nodes to their recovery, inside the
+  cap (owner call 2 of the degraded card: the NodesUnreachable rule).
+source: review P16 c2 (degraded card M6)
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 5, duration: 55m}
+timeline:
+  - {at: 0, event: loss, node: n4, pct: 10, seed: 14, for: 50m}
+  - {at: 0, event: loss, node: n5, pct: 10, seed: 15, for: 50m}
+  - {at: 20m, event: loss, node: n1, pct: 16, seed: 5, for: 6m}
+  - {at: 20m, event: loss, node: n2, pct: 16, seed: 5, for: 6m}
+  - {at: 20m, event: loss, node: n3, pct: 16, seed: 5, for: 6m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: [n4, n5], scope: node, severity: warning}, from: [9m30s, 11m30s], to: [22m, 23m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {node: [n4, n5], scope: node, severity: warning}, from: [11m, 11m30s], to: [22m30s, 23m30s], engine: vmalert}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [22m30s, 23m30s], to: [49m30s, 51m30s]}

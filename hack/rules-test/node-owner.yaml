@@ -1,0 +1,21 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  # A resumed agent is still marked lost behind an egress cut. The node
+  # leaves the group count. Keep the prior page only for a sustained cut.
+  - name: the node keeps its own page without a partial recovery band
+    interval: 30s
+    input_series:
+      - &owner {series: 'kconmon:node_owner:state{node="a"}', values: '1x24'}
+      - &network {series: 'kconmon:node_network_down:bool{node="a"}', values: '1x24'}
+      - &down {series: 'kconmon:node_down:bool{node="a"}', values: '1x24'}
+      - &band {series: 'kconmon:node_down_band:bool{node="a"}', values: '0x24'}
+      - &up {series: 'up{node="a",job="kconmon"}', values: '1x21 0 1x1'}
+      - &lost {series: 'kconmon_ng_node_agent{node="a",state="lost",external="false"}', values: '0x21 1x2'}
+    promql_expr_test:
+      - {expr: 'test:node_owner', eval_time: 12m, exp_samples: [{labels: 'test:node_owner{node="a"}', value: 1}]}
+  - name: a network verdict first appearing on return does not keep the prior page
+    interval: 30s
+    input_series: [*owner, {<<: *network, values: '0x22 1x1'}, *down, *band, *up, *lost]
+    promql_expr_test:
+      - {expr: 'test:node_owner', eval_time: 12m, exp_samples: [{labels: 'test:node_owner{node="a"}', value: 5}]}

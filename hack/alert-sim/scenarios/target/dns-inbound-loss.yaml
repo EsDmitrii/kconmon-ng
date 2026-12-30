@@ -1,0 +1,20 @@
+name: dns-inbound-loss
+description: A majority of lossy inbound paths explains the node’s simultaneous target failure.
+source: task-review-target-2 B2, target part III
+model: "3.0"
+cluster: {nodes: 7, coredns: [n6, n7], duration: 45m, warmup: 35m}
+timeline:
+  - {at: 0, event: loss, src: n1, dst: n5, pct: 8, seed: 1, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n5, pct: 8, seed: 2, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n5, pct: 8, seed: 3, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n5, pct: 8, seed: 4, for: 20m}
+  - {at: 0, event: loss, src: n6, dst: n5, pct: 8, seed: 6, for: 20m}
+  - {at: 0, event: loss, src: n7, dst: n5, pct: 8, seed: 7, for: 20m}
+  - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 20m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [8m, 15m], to: [22m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [8m, 15m], to: [23m, 31m]}

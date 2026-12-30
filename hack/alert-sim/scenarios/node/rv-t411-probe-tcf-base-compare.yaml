@@ -1,0 +1,73 @@
+# T53. The same loss samples must give the same TCP-only votes on both
+# engines. Both engines share the original timing assertions.
+name: rv-t411-probe-tcf-base-compare
+description: TCP-only 60% (seed 2 and 4) and 64% loss for 15m, and a 100% TCP-only failure for 8m at 60s.
+source: 'harvested from persist/probes/t411-review/probe-tcf-base-compare.yaml (was: review probe)'
+model: '3.0'
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- at: 0
+  event: loss
+  pct: 60
+  pair: [n3, n6]
+  protocols: [tcp]
+  for: 15m
+  seed: 2
+profiles:
+  60s4:
+    timeline:
+    - at: 0
+      event: loss
+      pct: 60
+      pair: [n3, n6]
+      protocols: [tcp]
+      for: 15m
+      seed: 4
+    expect:
+    - alert: TCPChecksFailing
+      labels: {destination_node: n3, namespace: default, scope: pair, severity: warning, source_node: n6}
+      from: [9m, 11m30s]
+      to: [12m30s, 16m]
+  '64':
+    timeline:
+    - at: 0
+      event: loss
+      pct: 64
+      pair: [n3, n6]
+      protocols: [tcp]
+      for: 15m
+      seed: 2
+    expect:
+    - alert: TCPChecksFailing
+      labels: {destination_node: n3, namespace: default, scope: pair, severity: warning, source_node: n6}
+      from: 13m
+      to: 15m
+    - alert: TCPChecksFailing
+      labels: {destination_node: n6, namespace: default, scope: pair, severity: warning, source_node: n3}
+      from: 8m
+      to: 16m
+  # P18, cards/degraded.md:88 T5. After 8m the fast TCP window clears in 2-4m.
+  full8m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: loss
+      pct: 100
+      pair: [n3, n6]
+      protocols: [tcp]
+      for: 8m
+    expect:
+    - alert: TCPChecksFailing
+      labels: {destination_node: n3, namespace: default, scope: pair, severity: warning, source_node: n6}
+      from: [5m, 7m]
+      to: [10m30s, 11m]
+    - alert: TCPChecksFailing
+      labels: {destination_node: n6, namespace: default, scope: pair, severity: warning, source_node: n3}
+      from: [5m, 6m]
+      to: [10m30s, 11m]
+expect:
+- alert: TCPChecksFailing
+  labels: {destination_node: n6, namespace: default, scope: pair, severity: warning, source_node: n3}
+  from: 12m30s
+  to: 15m30s
+row: R-t411

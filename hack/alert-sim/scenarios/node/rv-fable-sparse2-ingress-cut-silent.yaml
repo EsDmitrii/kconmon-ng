@@ -1,0 +1,19 @@
+# Reviewer probe (fable-code), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-fable-sparse2-ingress-cut-silent
+description: Probe. Sparse plan with two probers per node, n05's ingress cut for 25 minutes, nothing expected.
+source: 'harvested from persist/probes/fable-code/tree/hack/alert-sim/scenarios/zfable/sparse2-ingress-cut-silent.yaml
+  (was: fable review probe)'
+model: '3.0'
+cluster:
+  nodes: 12
+  topology: sparse
+  probers_per_node: 2
+timeline:
+- at: 0
+  event: iptables
+  node: n05
+  direction: ingress
+  scope: all
+  for: 25m
+expect_silent: true

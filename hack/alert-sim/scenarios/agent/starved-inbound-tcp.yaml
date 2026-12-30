@@ -1,0 +1,67 @@
+name: agent-starved-inbound-tcp
+description: >-
+  The same quota, and the peers' TCP probes to the starved agent time out one peer at a time (each
+  peer a quarter of the time, no quorum of peers: the stand's per-peer episodes). Every one of those
+  failures is the agent's: KconmonAgentStarved only, no TCPChecksFailing for the node's pairs.
+source: stand 26b662a overload-1 artifacts (up series of the agent), task AGT2, design section 4.1 case 25
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 33m
+  duration: 35m
+  eval_phase: {kconmon-alerts: 5s, kconmon-verdicts: 19s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+  - {at: 60s, event: tcp_block, src: n1, dst: n3, reason: timeout, for: 150s}
+  - {at: 660s, event: tcp_block, src: n1, dst: n3, reason: timeout, for: 150s}
+  - {at: 210s, event: tcp_block, src: n2, dst: n3, reason: timeout, for: 150s}
+  - {at: 810s, event: tcp_block, src: n2, dst: n3, reason: timeout, for: 150s}
+  - {at: 360s, event: tcp_block, src: n4, dst: n3, reason: timeout, for: 150s}
+  - {at: 960s, event: tcp_block, src: n4, dst: n3, reason: timeout, for: 150s}
+  - {at: 510s, event: tcp_block, src: n5, dst: n3, reason: timeout, for: 150s}
+  - {at: 1110s, event: tcp_block, src: n5, dst: n3, reason: timeout, for: 90s}
+  - {at: 38s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 68s, event: scrape_gap, targets: [n3], for: 90s}
+  - {at: 188s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 233s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 308s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 353s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 428s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 533s, event: scrape_gap, targets: [n3], for: 60s}
+  - {at: 638s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 683s, event: scrape_gap, targets: [n3], for: 60s}
+  - {at: 758s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 788s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 878s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 923s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 998s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 1043s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 1103s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 1148s, event: scrape_gap, targets: [n3], for: 30s}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 14m30s], to: [20m30s, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+      - {at: 60s, event: tcp_block, src: n1, dst: n3, reason: timeout, for: 150s}
+      - {at: 660s, event: tcp_block, src: n1, dst: n3, reason: timeout, for: 150s}
+      - {at: 210s, event: tcp_block, src: n2, dst: n3, reason: timeout, for: 150s}
+      - {at: 810s, event: tcp_block, src: n2, dst: n3, reason: timeout, for: 150s}
+      - {at: 360s, event: tcp_block, src: n4, dst: n3, reason: timeout, for: 150s}
+      - {at: 960s, event: tcp_block, src: n4, dst: n3, reason: timeout, for: 150s}
+      - {at: 510s, event: tcp_block, src: n5, dst: n3, reason: timeout, for: 150s}
+      - {at: 1110s, event: tcp_block, src: n5, dst: n3, reason: timeout, for: 90s}
+      - {at: 37s, event: scrape_gap, targets: [n3], for: 120s}
+      - {at: 337s, event: scrape_gap, targets: [n3], for: 180s}
+      - {at: 577s, event: scrape_gap, targets: [n3], for: 420s}
+      - {at: 1057s, event: scrape_gap, targets: [n3], for: 180s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 15m], to: [20m30s, 23m30s]}

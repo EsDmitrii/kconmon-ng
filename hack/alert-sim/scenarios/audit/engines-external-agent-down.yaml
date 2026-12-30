@@ -1,0 +1,10 @@
+# External agent edge-1 dies for 20m: evicted, its target leaves SD.
+name: engines-external-agent-down
+description: >-
+  Audit of 2.5.2 (audit-topology.md, defect 1): missed: KconmonExternalAgentDown cannot fire, the evicted agent leaves SD. 3.0 target: KconmonExternalAgentDown{edge-1} (catalogue 32).
+source: "audit-topology.md, defect 1"
+model: "2.5.2"
+cluster: {external_agents: [edge-1]}
+timeline:
+  - {at: 0, event: external_agent_down, agent: edge-1, for: 20m}
+expect_silent: true

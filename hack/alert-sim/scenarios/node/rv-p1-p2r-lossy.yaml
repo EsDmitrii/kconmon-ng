@@ -1,0 +1,29 @@
+# P1 counts one continuous loss as one incident. flapping-short-outage
+# checks three separate completed incidents at both resolutions.
+name: rv-p1-p2r-lossy
+description: 'Review probe for the P6 handover in tcf-beside-band: a lossy node''s NodeNetworkDown must keep its non-down
+  pairs'' UDP and TCP verdicts quiet.'
+source: 'harvested from persist/probes/p1-review/c2/sc/p2r-lossy.yaml (was: review probe)'
+model: '3.0'
+row: P1
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: loss, node: n5, pct: 70, seed: 7, for: 20m}
+profiles:
+  60pct:
+    timeline:
+    - {at: 0, event: loss, node: n5, pct: 60, seed: 7, for: 20m}
+    expect_silent: true
+  80pct:
+    timeline:
+    - {at: 0, event: loss, node: n5, pct: 80, seed: 7, for: 20m}
+    expect:
+    - {alert: NodeNetworkDown, labels: &node {namespace: default, node: n5, scope: node, severity: critical}, from: 6m30s, to: 21m}
+  70pct-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - {alert: NodeNetworkDown, labels: *node, engine: prometheus, from: 14m30s, to: 20m30s}
+    - {alert: NodeNetworkDown, labels: *node, engine: vmalert, from: 16m, to: 22m30s}
+expect:
+- {alert: NodeNetworkDown, labels: *node, engine: prometheus, from: 7m, to: 20m30s}
+- {alert: NodeNetworkDown, labels: *node, engine: vmalert, from: 11m30s, to: 20m30s}

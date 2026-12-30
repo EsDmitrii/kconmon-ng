@@ -1,0 +1,39 @@
+# Two of twelve nodes hang 25 minutes; a third stalls 3 minutes, runs 90 seconds, stalls again; a fourth
+# is cut from four peers all along and from a fifth while the third stalls.
+name: cluster-hover-partial-node
+description: >-
+  The hold bar's inbound share, not only its count: while the third node stalls, four nodes are past
+  half of their inbound pairs (n11 at five of eight live sources), the floor at N=12. In the dips n11 is
+  at four of nine, past holdInboundShare (40%) and not past inboundShare, and it is the third node the
+  hold bar needs: ClusterNetworkDown holds over the dips, one window. The hung nodes keep
+  NodesUnreachable's count, which stays quiet under it.
+source: alerting design 3.0, section 2.4 (no flapping around the threshold); fix round 2 mutation check
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster: {nodes: 12, duration: 35m}
+timeline:
+  - {at: 0, event: node_hang, node: n08, for: 25m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n09, for: 25m, restart_after: 60s}
+  - {at: 0, event: pair_block, a: n11, b: [n01, n02, n03, n04], for: 25m}
+  - {at: 0m, event: node_hang, node: n10, for: 3m, recover: resume}
+  - {at: 0m, event: pair_block, a: n11, b: n05, for: 3m}
+  - {at: 4m30s, event: node_hang, node: n10, for: 3m, recover: resume}
+  - {at: 4m30s, event: pair_block, a: n11, b: n05, for: 3m}
+  - {at: 9m, event: node_hang, node: n10, for: 3m, recover: resume}
+  - {at: 9m, event: pair_block, a: n11, b: n05, for: 3m}
+  - {at: 13m30s, event: node_hang, node: n10, for: 3m, recover: resume}
+  - {at: 13m30s, event: pair_block, a: n11, b: n05, for: 3m}
+  - {at: 18m, event: node_hang, node: n10, for: 3m, recover: resume}
+  - {at: 18m, event: pair_block, a: n11, b: n05, for: 3m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [24m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [24m, 28m]}

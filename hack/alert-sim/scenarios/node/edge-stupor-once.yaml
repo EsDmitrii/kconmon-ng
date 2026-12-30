@@ -1,0 +1,27 @@
+# One 30s stall of n4: the agent calls it a long break, so the edge counts (F3).
+name: edge-stupor-once
+description: >-
+  P9b: a 30s stall reaches minBreakRounds, so the rise and the fall of n4's episode each count once.
+  The records are read, not the alerts.
+source: alerting design 3.0, section 4.1, entry 18; P9b (card misc B2)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 1m, event: node_hang, node: n4, for: 30s, recover: resume}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n4}, max_over: [1m, 6m], value: 1}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n4}, max_over: [1m, 6m], value: 1}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n4}, value: 0, from: 10m, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n4}, value: 0, from: 10m, else: any}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 30m}
+    timeline:
+      - {at: 1m, event: node_hang, node: n4, for: 150s, recover: resume}
+    expect_silent: true
+    expect_records:
+      - {record: "kconmon:node_episode_rise:bool", labels: {node: n4}, max_over: [1m, 8m], value: 1}
+      - {record: "kconmon:node_episode_fall:bool", labels: {node: n4}, max_over: [1m, 8m], value: 1}
+      - {record: "kconmon:node_episode_rise:bool", labels: {node: n4}, value: 0, from: 12m, else: any}
+      - {record: "kconmon:node_episode_fall:bool", labels: {node: n4}, value: 0, from: 12m, else: any}

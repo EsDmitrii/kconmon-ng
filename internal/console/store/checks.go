@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/console/store/gen"
@@ -41,8 +42,12 @@ type Run struct {
 type RunFilter struct {
 	CheckType string // exact match; empty = all
 	Status    string // exact match; empty = all
-	Cursor    string // opaque keyset cursor from a previous page
-	Limit     int
+	// InitiatorKind keeps only runs of this initiator kind, ExcludeInitiatorKind drops them; empty =
+	// no condition.
+	InitiatorKind        string
+	ExcludeInitiatorKind string
+	Cursor               string // opaque keyset cursor from a previous page
+	Limit                int
 }
 
 // RunPage is one page of ListRuns results, same shape as EventPage.
@@ -315,21 +320,15 @@ func (db *DB) ListRuns(ctx context.Context, f RunFilter) (RunPage, error) { //no
 		}
 	}
 
-	var checkType, status pgtype.Text
-	if f.CheckType != "" {
-		checkType = pgtype.Text{String: f.CheckType, Valid: true}
-	}
-	if f.Status != "" {
-		status = pgtype.Text{String: f.Status, Valid: true}
-	}
-
 	start := time.Now()
 	rows, err := gen.New(db.pool).ListRuns(ctx, gen.ListRunsParams{
-		CheckType: checkType,
-		Status:    status,
-		CurTime:   curTime,
-		CurID:     curID,
-		Lim:       int32(limit), //nolint:gosec // limit is clamped to [1,500] above
+		CheckType:            optText(f.CheckType),
+		Status:               optText(f.Status),
+		InitiatorKind:        optText(f.InitiatorKind),
+		ExcludeInitiatorKind: optText(f.ExcludeInitiatorKind),
+		CurTime:              curTime,
+		CurID:                curID,
+		Lim:                  int32(limit), //nolint:gosec // limit is clamped to [1,500] above
 	})
 	db.observe(queryListRuns, start, queryResult(err))
 	if err != nil {
@@ -348,6 +347,98 @@ func (db *DB) ListRuns(ctx context.Context, f RunFilter) (RunPage, error) { //no
 	}
 
 	return RunPage{Runs: runs, NextCursor: nextCursor}, nil
+}
+
+func optText(s string) pgtype.Text {
+	return pgtype.Text{String: s, Valid: s != ""}
+}
+
+// InitiatorEpisode is the initiator kind of a run the console did not start: an agent's episode trace
+// (uplink card 4.4), recorded as a finished one-pair mtr run whose initiator id is the tracing node.
+const InitiatorEpisode = "episode"
+
+// EpisodeRunInput is InsertEpisodeRun's payload: one finished trace as one run with one result row.
+type EpisodeRunInput struct {
+	// ID is the run's id, derived from the report id, so the same report always lands on one row.
+	ID              string
+	ProjectPath     bool
+	SourceNode      string
+	DestinationNode string
+	Start, End      time.Time
+	Success         bool
+	Error           string
+	Spec            json.RawMessage
+	Result          json.RawMessage
+}
+
+// InsertEpisodeRun writes an episode trace's run and its result row in one transaction and reports
+// whether it was new. A run already on file is left exactly as it is, so delivering a report twice
+// (two replicas, a backfill after a reconnect) records it once and projects it once.
+func (db *DB) InsertEpisodeRun(ctx context.Context, in *EpisodeRunInput) (RunResult, bool, error) {
+	rid, err := parseUUID(in.ID)
+	if err != nil {
+		return RunResult{}, false, fmt.Errorf("store: insert episode run: %w", err)
+	}
+	var ok, failed int32 = 1, 0
+	status := "succeeded"
+	if !in.Success {
+		ok, failed, status = 0, 1, "failed"
+	}
+	start := time.Now()
+	res, inserted, err := db.insertEpisodeRunTx(ctx, rid, in, status, ok, failed)
+	db.observe(queryInsertEpisodeRun, start, queryResult(err))
+	if err != nil {
+		return RunResult{}, false, fmt.Errorf("store: insert episode run: %w", err)
+	}
+	return res, inserted, nil
+}
+
+func (db *DB) insertEpisodeRunTx(ctx context.Context, rid pgtype.UUID, in *EpisodeRunInput, status string, ok, failed int32) (RunResult, bool, error) {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return RunResult{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := gen.New(tx)
+	n, err := q.InsertEpisodeRun(ctx, gen.InsertEpisodeRunParams{
+		ID:             rid,
+		StartedAt:      in.Start,
+		FinishedAt:     pgtype.Timestamptz{Time: in.End, Valid: true},
+		Status:         status,
+		Spec:           in.Spec,
+		InitiatorID:    in.SourceNode,
+		EpisodePending: in.ProjectPath,
+		PairOk:         ok,
+		PairFailed:     failed,
+	})
+	if err != nil {
+		return RunResult{}, false, err
+	}
+	if n == 0 {
+		// Retry only unfinished projections, always using the original result.
+		pending, readErr := q.PendingEpisodeResult(ctx, rid)
+		if errors.Is(readErr, pgx.ErrNoRows) {
+			return RunResult{}, false, nil
+		}
+		return runResultFromRow(&pending), false, readErr
+	}
+	row, err := q.InsertEpisodeResult(ctx, gen.InsertEpisodeResultParams{
+		RunID:           rid,
+		SourceNode:      in.SourceNode,
+		DestinationNode: in.DestinationNode,
+		Success:         in.Success,
+		DurationNs:      in.End.Sub(in.Start).Nanoseconds(),
+		Error:           in.Error,
+		Result:          in.Result,
+		RecordedAt:      in.End,
+	})
+	if err != nil {
+		return RunResult{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return RunResult{}, false, err
+	}
+	return runResultFromRow(&row), true, nil
 }
 
 // RunResultsCap is the most result rows one read of a run will return.

@@ -1,0 +1,12 @@
+# A node joins and loses 1% for its first 90 minutes.
+name: new-node-early-loss
+description: >-
+  A node that joined has young pairs: their 24h loss is absent until half a day of 15m windows is in
+  (minCoverage), so a loss in its first hours does not page NodeNetworkLossChronic.
+source: degraded card Y2 (probe zcard/new-node-early-loss, P30)
+model: "3.0"
+cluster: {nodes: 8, duration: 3h}
+timeline:
+  - {at: 0, event: node_add, node: n8}
+  - {at: 5m, event: loss, node: n8, pct: 1, seed: 3, for: 90m}
+expect_silent: true

@@ -1,0 +1,22 @@
+# n3 starves on CPU and its agent answers its peers' readiness checks too late, for 20 minutes.
+name: starved-and-overloaded
+description: >-
+  Spec 4.1 #25 with the inbound side: a starving agent also fails its peers' probes while pings pass.
+  The cause is the starvation, KconmonAgentStarved{node="n3"}, so KconmonAgentUnresponsive stays
+  quiet, and the source's own failing probes leave every pair verdict alone.
+source: alerting design 3.0, section 4.1, entries 24 and 25
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, for: 20m}
+  - {at: 0, event: agent_overload, node: n3, for: 20m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 11m], to: [20m30s, 21m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 12m], to: [22m30s, 25m30s]}
+  "starved-only":
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 20m}

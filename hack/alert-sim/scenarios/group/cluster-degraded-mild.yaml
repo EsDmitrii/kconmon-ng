@@ -1,0 +1,28 @@
+# Every node loses 16% of its packets for six minutes.
+name: cluster-degraded-mild
+description: >-
+  The lower end of ClusterNetworkDegraded: about an eighth of all probes fail (pings at the pair's
+  loss, TCP when the retransmitted SYN is lost too), every source's typical pair above 10%.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded)
+row: [T39, E-engines]
+model: "3.0"
+cluster: {nodes: 7, duration: 20m}
+timeline:
+  - {at: 0, event: loss, node: n1, pct: 16, seed: 5, for: 6m}
+  - {at: 0, event: loss, node: n2, pct: 16, seed: 5, for: 6m}
+  - {at: 0, event: loss, node: n3, pct: 16, seed: 5, for: 6m}
+  - {at: 0, event: loss, node: n4, pct: 16, seed: 5, for: 6m}
+  - {at: 0, event: loss, node: n5, pct: 16, seed: 5, for: 6m}
+  - {at: 0, event: loss, node: n6, pct: 16, seed: 5, for: 6m}
+  - {at: 0, event: loss, node: n7, pct: 16, seed: 5, for: 6m}
+expect:
+  # Bound the first and last firing ticks separately. The independent
+  # vmalert groups can observe a late member one evaluation later.
+  - &mild
+    alert: ClusterNetworkDegraded
+    engine: prometheus
+    labels: {scope: cluster, severity: warning}
+    from: [2m, 4m]
+    to: [6m, 7m]
+    strict_bounds: true
+  - {<<: *mild, engine: vmalert, from: [2m, 3m30s], to: [6m, 7m30s]}

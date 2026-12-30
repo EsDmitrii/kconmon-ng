@@ -1,0 +1,19 @@
+# Replay: a cordoned and drained node of a 7-node cluster reboots and its agent dies without Deregister.
+name: planned-reboot-cordoned-no-deregister
+description: >-
+  Spec 4.2: nothing. Inputs from the 2.5.2 backtest: the node was cordoned four minutes before every
+  peer's probes to it started failing, and the failures lasted about 45 s, the 2.5.2 TTL eviction,
+  so the agent left without a Deregister (the shutdown killed it). In 3.0 that agent reads lost, and
+  cordon with lost or NotReady is maintenance (spec 11), so nothing pages even without the
+  Deregister. The drain moves the controller replica off the node. The reboot length is not in the
+  evidence; 3m is the catalogue's shortest planned reboot.
+source: alerting design 3.0, section 4.2; inputs from the 2.5.2 backtest of the real planned reboot
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: -4m, event: drain, node: n1, for: 10m}
+  - {at: 0, event: reboot, node: n1, for: 3m, deregister: false}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}

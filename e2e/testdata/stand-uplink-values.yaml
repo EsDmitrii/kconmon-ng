@@ -1,0 +1,9 @@
+---
+# The uplink case of the rules stand (e2e/stand/stand.sh uplink), layered on stand-values.yaml for
+# its two installs; stand.sh sets the anchor (an address known only once its container runs) and,
+# for the second, agent.hostNetwork. 30 cycles instead of Hetzner's 200 so a trace is listed within
+# the card's two minutes of the onset; the trigger and the limits stay the chart's.
+config:
+  checkers:
+    mtr:
+      cycles: 30

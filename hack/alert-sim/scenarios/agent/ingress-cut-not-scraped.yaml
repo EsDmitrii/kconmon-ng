@@ -1,0 +1,17 @@
+# Ingress to n5 is cut for 25 minutes: peers and Prometheus cannot reach it, its agent still registers.
+name: ingress-cut-not-scraped
+description: >-
+  NodeNetworkDown{n5} takes the event; its agent is registered and not scraped for longer than
+  notScrapedFor, which is the node's trouble and no KconmonAgentNotReporting.
+source: alerting design 3.0, sections 2.1 and 3.5 (KconmonAgentNotReporting)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [25m, 26m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 10m], to: [25m, 28m]}

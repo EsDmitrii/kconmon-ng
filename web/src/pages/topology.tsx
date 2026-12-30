@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Background,
+  BaseEdge,
   ControlButton,
   Controls,
   Handle,
@@ -9,6 +10,7 @@ import {
   ReactFlow,
   useReactFlow,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -66,7 +68,10 @@ function zoneWidth(count: number): number {
 }
 
 /* Edge policy — Progressive Disclosure. */
-const EDGE_CAP = 10;
+// Give the worst paths the widest separation. Even at the cap no two
+// horizontal runs share a lane in the 24px of space below each node.
+const EDGE_OFFSETS = [12, 20, 16, 8, 22, 10, 14, 18, 6, 4];
+const EDGE_CAP = EDGE_OFFSETS.length;
 
 /* How far the map may zoom OUT. React Flow's own floor is 0.5, and fitView
    honours it: on a 375px phone a five-zone map could not get small enough to
@@ -264,7 +269,10 @@ export function buildFlow(
     style: { width: m.width, height: m.height },
   }));
 
-  for (const z of zones) {
+  // Zones in a packed row share a baseline and the same vertical node pitch.
+  const slots = new Map<string, { band: number; x: number; row: number }>();
+  const right = zoneMeta.reduce((max, m, i) => Math.max(max, zonePoints[i].x + m.width), 0);
+  for (const [i, z] of zones.entries()) {
     const zoneNodes = mapped.filter((n) => n.zone === z);
     const cols = zoneColumns(zoneNodes.length);
     zoneNodes.forEach((n, j) => {
@@ -274,12 +282,15 @@ export function buildFlow(
          which is the one signal that survives the fallback. */
       const health =
         n.ready === false ? "failing" : fail >= FAILING_AT ? "failing" : fail >= DEGRADED_AT ? "degraded" : "ok";
+      const x = ZONE_PAD + (j % cols) * (NODE_W + NODE_GAP);
+      const row = Math.floor(j / cols);
+      slots.set(n.name, { band: zonePoints[i].y, x: zonePoints[i].x + x, row });
       nodes.push({
         id: n.name,
         type: "topoNode",
         parentId: `zone:${z}`,
         extent: "parent",
-        position: { x: ZONE_PAD + (j % cols) * (NODE_W + NODE_GAP), y: 52 + Math.floor(j / cols) * NODE_H },
+        position: { x, y: 52 + row * NODE_H },
         data: { label: n.name, ready: n.ready, health, external: n.external },
         /* The map is a picture, and a picture with no text is nothing to a screen reader. An
            external box is the readyUnknown case WITH its reason, so it takes that form. */
@@ -323,25 +334,34 @@ export function buildFlow(
   const problems = [...worstPair.values()].sort((a, b) => (severityRatio(b) ?? 0) - (severityRatio(a) ?? 0));
 
   const drawn = problems.slice(0, EDGE_CAP);
-  /*
-   * A→B and B→A are two independent measurements and both get drawn; applied ONLY to a mutual pair
-   * — a lone edge stays on the default routing.
-   */
-  const drawnKeys = new Set(drawn.map((c) => pairKey(c.source, c.destination)));
-  const edges: Edge[] = drawn.map((c) => {
+  // Keep the full 20px hit area for a single route. With neighbours,
+  // keep its radius below even the tighter vertical spacing (0.75 × gap).
+  const lanes = EDGE_OFFSETS.slice(0, drawn.length).sort((a, b) => a - b);
+  const interactionWidth = lanes.reduce(
+    (width, y, i) => i ? Math.min(width, y - lanes[i - 1]) : width, 20,
+  );
+  const edges: Edge[] = drawn.map((c, i) => {
     const ratio = severityRatio(c) ?? 0;
-    const mutual = drawnKeys.has(pairKey(c.destination, c.source));
-    const forward = c.source < c.destination;
+    const from = slots.get(c.source)!;
+    const to = slots.get(c.destination)!;
+    const offset = EDGE_OFFSETS[i];
+    // Vertical runs stay in a column gap. Different packed rows need the
+    // outer margin because their columns are independently sized.
+    let viaX: number | undefined;
+    if (from.band !== to.band) {
+      viaX = from.x + to.x + NODE_W < right ? 10 : right - 10;
+    } else if (from.row !== to.row) {
+      viaX = from.x + (from.x < to.x ? NODE_W + NODE_GAP / 2 : -NODE_GAP / 2);
+    }
+    if (viaX !== undefined) viaX += (offset - 13) * 0.75;
     const tier = ratio >= FAILING_AT ? "failing" : "degraded";
     return {
       id: edgeId(c.source, c.destination),
       source: c.source,
       target: c.destination,
-      type: "smoothstep",
+      type: "gutter",
+      interactionWidth,
       animated: false,
-      ...(mutual
-        ? { pathOptions: { offset: forward ? 16 : 44, stepPosition: forward ? 0.35 : 0.65, borderRadius: 10 } }
-        : {}),
       // The label names the vector it came from: a path drawn because of
       // packet loss must not read as a failure percentage.
       data: {
@@ -349,6 +369,8 @@ export function buildFlow(
            at 9.6% as "10%" while the edge was drawn (and the legend read) as degraded, because the
            threshold compares 0.096 < 0.1 -- an operator saw a 10% edge in the sub-10% colour. It also
            collapsed 1.0%, 1.4% and 1.9% into one indistinguishable "1%". */
+        viaX,
+        offset,
         failLabel: t(c.failRatio === null ? "edge.label.loss" : "edge.label", {
           pct: fmtRatio(ratio),
         }),
@@ -403,7 +425,7 @@ function TopoNode({ data }: NodeProps) {
   };
   return (
     <>
-      <Handle type="target" position={Position.Left} className="!size-1.5 !opacity-0" />
+      <Handle type="target" position={Position.Bottom} style={{ left: "65%" }} className="!size-1.5 !opacity-0" />
       {/* min-w-0 is what lets `truncate` actually bite inside a flex row, and
           the box itself is capped at NODE_MAX_W (index.css) — together they
           keep a 60-character node name inside its zone lane, with the whole
@@ -424,11 +446,27 @@ function TopoNode({ data }: NodeProps) {
         <Badge variant={d.health === "failing" ? "bad" : "warn"}>{t(HEALTH_KEYS[d.health])}</Badge>
       ) : null}
       {d.ready === false ? <Badge variant="unknown">{t("node.notReady")}</Badge> : null}
-      <Handle type="source" position={Position.Right} className="!size-1.5 !opacity-0" />
+      <Handle type="source" position={Position.Bottom} style={{ left: "35%" }} className="!size-1.5 !opacity-0" />
     </>
   );
 }
 
+// The two bottom ports and staggered lanes keep reciprocal arrows distinct.
+// One path per edge, independent of how many nodes lie between its endpoints.
+function GutterEdge({ id, sourceX, sourceY, targetX, targetY, data, markerEnd, label, interactionWidth }: EdgeProps) {
+  const { offset, viaX } = data as { offset: number; viaX?: number };
+  const y = sourceY + offset;
+  const endY = targetY + offset;
+  const path = viaX === undefined
+    ? `M ${sourceX} ${sourceY} V ${y} H ${targetX} V ${targetY}`
+    : `M ${sourceX} ${sourceY} V ${y} H ${viaX} V ${endY} H ${targetX} V ${targetY}`;
+  return (
+    <BaseEdge id={id} path={path} markerEnd={markerEnd} label={label} interactionWidth={interactionWidth}
+      labelX={(sourceX + (viaX ?? targetX)) / 2} labelY={y} />
+  );
+}
+
+const EDGE_TYPES = { gutter: GutterEdge };
 const NODE_TYPES = { zone: ZoneNode, topoNode: TopoNode };
 
 /* The dot's colour and the row order are this page's; the words are
@@ -625,8 +663,8 @@ export function TopologyPage() {
             <span className="sr-only">{t("loading")}</span>
             <div className="flex gap-6">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="flex flex-1 flex-col gap-3">
-                  <Skeleton className="h-3 w-24" />
+                <div key={i} className="flex min-w-0 flex-1 flex-col gap-3">
+                  <Skeleton className="h-3 w-full max-w-24" />
                   <Skeleton className="h-12 w-full" />
                   <Skeleton className="h-12 w-full" />
                 </div>
@@ -713,6 +751,7 @@ export function TopologyPage() {
               nodes={flow.nodes}
               edges={edges}
               nodeTypes={NODE_TYPES}
+              edgeTypes={EDGE_TYPES}
               colorMode={theme}
               fitView
               fitViewOptions={FIT_VIEW_OPTIONS}

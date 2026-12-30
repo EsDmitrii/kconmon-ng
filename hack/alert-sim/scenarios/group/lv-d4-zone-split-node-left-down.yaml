@@ -1,0 +1,36 @@
+name: lv-d4-zone-split-node-left-down
+description: 'Levels card line D4 (L1), re-pinned at L3 to the hold. One event, then a node left down. n3''s own ingress cut
+  makes it one of the nodes the split takes; when the zones heal, ZonePartition keeps firing while n3 stays in its condition,
+  its summary and zones still naming the zone pair, with the share of cross-zone pairs left down (n3''s own zone is not
+  counted). n3 stays ZonePartition''s inside the 30m cap, so ZonePartition ends with n3''s return and NodeNetworkDown{n3}
+  never pages (at L1, with ln''s release, NodeNetworkDown{n3} paged from 22m30s once n3 had held its own for without the
+  split). Annotations not asserted.'
+source: cards/levels.md section 2, line D4; alerting design 3.0, sections 2.1 and 2.4; the owner's text standard; P2 review
+  circle 2 (B5)
+model: '3.0'
+cluster:
+  nodes: 8
+  zones:
+    zone-a: [n1, n2, n3, n4]
+    zone-b: [n5, n6, n7, n8]
+  duration: 35m
+timeline:
+- at: 0
+  event: zone_partition
+  zones: [zone-a, zone-b]
+  for: 15m
+- {at: 0, event: iptables, node: n3, direction: ingress, scope: all, for: 25m}
+expect:
+- alert: ZonePartition
+  labels: {scope: zones, severity: critical}
+  from: [2m, 5m]
+  to: [25m, 26m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones, severity: critical}
+      from: [3m, 7m]
+      to: [25m, 29m]
+row: L1

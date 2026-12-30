@@ -1,0 +1,49 @@
+# D2 (SWEEP D2): group/cnd-arm-small-n3.yaml with kconmon-alerts evaluated before kconmon-verdicts, both engines.
+name: alerts-first-cnd-arm-small-n3
+description: 'D2: group/cnd-arm-small-n3.yaml with kconmon-alerts evaluated before kconmon-verdicts in both engines (Prometheus eval_phase, vmalert
+  group order), at 15s, 30s and 60s. The page set is the base''s: the read window holds a verdict sample whatever the order (spec 3.4). 30s takes
+  the span of the base''s 15s and 60s windows.'
+source: SWEEP D2, hack/alert-sim/scenarios/group/cnd-arm-small-n3.yaml
+model: '3.0'
+cluster:
+  nodes: 3
+  controller:
+    nodes: [n2]
+  duration: 35m
+  eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+  vmalert_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+timeline:
+- {at: 0, event: pod_net_down, node: n1, for: 20m}
+- {at: 0, event: pod_net_down, node: n3, for: 20m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n2, scope: node, severity: critical}
+  from: [6m, 8m]
+  to: [20m, 22m]
+- alert: KconmonAgentsMissing
+  labels: {scope: agent, severity: warning}
+  from: [11m, 13m30s]
+  to: [20m, 22m]
+profiles:
+  30s:
+    cluster: {scrape: 30s, dedup: 30s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n2, scope: node, severity: critical}
+      from: [6m, 11m]
+      to: [20m, 24m]
+    - alert: KconmonAgentsMissing
+      labels: {scope: agent, severity: warning}
+      from: [11m, 16m]
+      to: [20m, 24m]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n2, scope: node, severity: critical}
+      from: [7m, 11m]
+      to: [20m, 24m]
+    - alert: KconmonAgentsMissing
+      labels: {scope: agent, severity: warning}
+      from: [12m, 16m]
+      to: [20m, 24m]

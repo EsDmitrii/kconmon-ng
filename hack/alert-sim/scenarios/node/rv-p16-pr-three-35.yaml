@@ -1,0 +1,33 @@
+# P16 review probe. Degraded card rules below, DG5 recovery in section A3.2.
+name: rv-p16-pr-three-35
+description: probe, three of seven lossy near CND's bar
+model: '3.0'
+cluster: {nodes: 7, duration: 25m}
+timeline:
+- {at: 0, event: loss, node: n4, pct: 35, seed: 3, for: 15m}
+- {at: 0, event: loss, node: n5, pct: 35, seed: 4, for: 15m}
+- {at: 0, event: loss, node: n6, pct: 35, seed: 5, for: 15m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDegraded
+      labels: {namespace: default, node: n4, scope: node, severity: warning}
+      from: [10m, 12m30s]
+      to: [23m, 25m]
+    - alert: NodeNetworkDegraded
+      labels: {namespace: default, node: n5, scope: node, severity: warning}
+      from: [10m, 12m30s]
+      to: [23m, 25m]
+    - alert: NodeNetworkDegraded
+      labels: {namespace: default, node: n6, scope: node, severity: warning}
+      from: [10m, 12m30s]
+      to: [23m, 25m]
+source: harvested from persist/probes/p16-review/c1/scen/pr-three-35.yaml
+# S1. No sustained cluster condition. Each lossy node keeps its page through the recovery hold.
+expect:
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, scope: node, severity: warning, node: [n4, n5, n6]}, from: [11m, 11m30s], to: [20m30s, 21m]}
+expect_records:
+  - {record: 'kconmon:cluster_degraded_hold:bool', value: 1, max_over: [0s, 20m]}
+  - {record: 'kconmon:node_degraded_owner:state', labels: {node: [n4, n5, n6]}, value: 1, max_over: [10m, 20m]}
+row: P16

@@ -381,6 +381,11 @@ paths:
       operationId: listRuns
       tags: [runs]
       summary: Run history, newest first.
+      description: >-
+        Episode runs (initiator `episode:<node>`: a trace an agent took on its own
+        during a loss episode) are MTR path history and need `mtr:read` on top of
+        `runs:read`: without it they are left out of the list, and
+        `initiatorKind=episode` is 403.
       parameters:
         - name: type
           in: query
@@ -390,6 +395,13 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/RunStatus"
+        - name: initiatorKind
+          in: query
+          description: >-
+            Only runs of this initiator kind, an exact match (`user`, `episode`,
+            ...). `episode` without `mtr:read` is 403.
+          schema:
+            type: string
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -419,6 +431,13 @@ paths:
         after self-pair exclusion. A malformed body, or a type the console does
         not know toward nodes, is 400; a well-formed spec refused for what it
         would produce (too many pairs, no pairs, no nodes) is 422.
+
+
+        `cycles` (mtr only, 1..100) is 422 `mtr cycles out of range` on another
+        type, outside the range, or when `cycles` seconds + 3s do not fit the
+        per-pair timeout: an mtr pair's timeout is at least 90s, so up to 87
+        cycles need no `timeoutNs`, and 88..100 need `timeoutNs` of at least
+        `cycles` + 3s (at most 120s).
 
 
         `plane` must be `pod` or empty, which means pod: agents probe the pod
@@ -532,7 +551,8 @@ paths:
       summary: One run's summary plus its per-pair results.
       description: >-
         Also the documented REST-polling fallback when the run's `run:{id}`
-        WebSocket topic is unavailable.
+        WebSocket topic is unavailable. An episode run is 403 without
+        `mtr:read`; each of its results carries `reportText`.
       responses:
         "200":
           description: Run detail.
@@ -1731,9 +1751,9 @@ paths:
         with the key in webhooks.encryptionKeyFile (Helm:
         console.webhooks.existingSecret, base64 of 32 random bytes); that key is
         OPTIONAL at boot, so a console without one answers 503 NAMING the key
-        rather than failing to start. The audit row records name and events
-        ONLY -- never the secret, and never the url (a hook URL routinely embeds
-        a token in its own path).
+        rather than failing to start. The audit row records name, events and
+        format ONLY -- never the secret, never the url (a hook URL routinely
+        embeds a token in its own path) and never the chatId.
       requestBody:
         required: true
         content:
@@ -1871,9 +1891,11 @@ paths:
         answers 503 naming the key.
 
 
-        The ping is a WebhookPayload with `event: "test"` and a synthetic
-        incident -- the SAME envelope a real notification uses, so a receiver
-        needs one parser rather than two. Unlike a real notification it ignores
+        The ping is rendered in the endpoint's format. For `generic` it is a
+        WebhookPayload with `event: "test"` and a synthetic incident -- the
+        SAME envelope a real notification uses, so a receiver needs one parser
+        rather than two; see WebhookFormat for the others. Unlike a real
+        notification it ignores
         both the enabled flag and the event filter: an operator tests an
         endpoint precisely when they are about to enable it. ONE attempt, no
         retry ladder.
@@ -4051,6 +4073,51 @@ components:
           description: >-
             The run this trace was recorded in, so it can be followed back to
             its diagnostics permalink. Absent once that run has aged out.
+        episode:
+          $ref: "#/components/schemas/EpisodeTrace"
+      additionalProperties: false
+
+    EpisodeTrace:
+      type: object
+      description: >-
+        Set on a trace an agent took on its own during a loss episode: the
+        report's id, why it ran, and the report as text (three header lines
+        over `mtr -r`), what "Copy as mtr report" copies.
+      required: [reportId, trigger, text]
+      properties:
+        reportId:
+          type: string
+        trigger:
+          $ref: "#/components/schemas/TraceTrigger"
+        text:
+          type: string
+      additionalProperties: false
+
+    TraceTrigger:
+      type: object
+      description: >-
+        Why an episode trace ran. `kind` is gateway, anchor, peer, break,
+        on-demand or `reverse` for the reverse trace the controller asked for;
+        `lossRatio` and `window` carry the loss that fired it, `detail` a signal
+        that is not a loss ratio.
+      required: [kind, at]
+      properties:
+        kind:
+          type: string
+        target:
+          type: string
+        lossRatio:
+          type: number
+          format: double
+        window:
+          type: integer
+          format: int64
+          description: The trigger window in nanoseconds.
+        detail:
+          type: string
+        at:
+          type: string
+          format: date-time
       additionalProperties: false
 
     PathTraceList:
@@ -4430,7 +4497,7 @@ components:
       description: >-
         One configured outbound endpoint plus its last delivery outcome. There
         is NO secret field, at any layer: `hasSecret` is all a reader learns.
-      required: [id, name, url, events, enabled, hasSecret, lastStatus, failures, createdAt]
+      required: [id, name, url, events, enabled, hasSecret, format, chatId, lastStatus, failures, createdAt]
       properties:
         id:
           type: string
@@ -4441,6 +4508,7 @@ components:
         url:
           type: string
           maxLength: 2048
+          description: Scheme, host and port only. /… masks any userinfo, path, query or fragment.
         events:
           type: array
           items:
@@ -4453,6 +4521,13 @@ components:
             Always true for a stored endpoint (an empty secret is refused), so
             this is a contract statement -- "this endpoint signs its
             deliveries" -- rather than a question.
+        format:
+          $ref: "#/components/schemas/WebhookFormat"
+        chatId:
+          type: string
+          description: >-
+            Telegram's sendMessage `chat_id`. "" for every format but
+            telegram; always present.
         lastStatus:
           type: string
           maxLength: 255
@@ -4474,7 +4549,8 @@ components:
       type: object
       description: >-
         Create/update body. Both are FULL replaces except `secret`, which is
-        WRITE-ONLY and three-state -- see the PUT description.
+        WRITE-ONLY and three-state -- see the PUT description. `format` is
+        part of the full replace: omitting it on a PUT sets generic.
       required: [name, url, events]
       properties:
         name:
@@ -4485,7 +4561,8 @@ components:
         url:
           type: string
           maxLength: 2048
-          description: Must start with http:// or https://.
+          description: >-
+            HTTP or HTTPS URL. On PUT, a matching masked URL keeps the stored URL. An unmatched mask returns 422.
         events:
           type: array
           minItems: 1
@@ -4502,7 +4579,52 @@ components:
             The HMAC-SHA256 signing key, WRITE-ONLY. Required on create.
             On update: omit to KEEP the stored one; an empty string is 422
             (neither "keep" nor "clear" would be more than a guess).
+        format:
+          $ref: "#/components/schemas/WebhookFormat"
+        chatId:
+          type: string
+          maxLength: 33
+          description: >-
+            Required for `format: telegram`: a numeric chat id (negative for
+            groups and channels) or a public `@username`. A non-empty value
+            with any other format is 422. Not a secret; the bot token lives in
+            the url's path.
       additionalProperties: false
+
+    WebhookFormat:
+      type: string
+      default: generic
+      description: >-
+        The body an endpoint receives. Signing (`X-Kconmon-Signature`), the
+        retry ladder, the 10s timeout, the refusal to follow redirects and the
+        outcome on the endpoint row are the same for every format; only the
+        body differs.
+
+
+        `generic` is the console's own envelope (WebhookPayload for
+        `incident.*` and the /test ping, WebhookAlertPayload for `alert.*`),
+        and the format of every endpoint created before 3.0.0. `slack` is an
+        incoming-webhook message: `{"text": ...}`, one line with the state,
+        the object, the severity and a console link, with `&`, `<` and `>`
+        escaped (Mattermost and Rocket.Chat accept the same body). `telegram`
+        is a Bot API sendMessage call: `chat_id`, `text` in HTML parse mode
+        with every supplied value escaped, `parse_mode: HTML` and the link
+        preview disabled; the url is
+        `https://api.telegram.org/bot<token>/sendMessage`. `alertmanager` is
+        Alertmanager's webhook receiver payload, version 4, carrying one alert
+        per delivery: an `alert.*` event is that alert (labels and
+        annotations verbatim, `startsAt` = firedAt, Alertmanager's
+        fingerprint); an incident is an alert named `KconmonNgIncident` with
+        an `incident_id` label, firing until `incident.resolved`; the /test
+        ping is a firing `KconmonNgWebhookTest` alert. It is a body shape for
+        tools that read Alertmanager webhooks, not a push into Alertmanager.
+
+
+        Console links (slack and telegram text, alertmanager `externalURL`
+        and `generatorURL`) need the console's public URL:
+        `webhooks.externalURL` in the console config, else the root of
+        `auth.oidc.redirectURL`; without either they are left out.
+      enum: [generic, slack, telegram, alertmanager]
 
     WebhookList:
       type: object
@@ -4632,6 +4754,13 @@ components:
           type: string
           format: date-time
           description: Absent until an apply has actually happened.
+        nameConflict:
+          type: string
+          description: >-
+            Present only when the chart's built-in rules ship, or reserve as a
+            removed alert, the alert name this rule's name becomes: a rule saved
+            before a chart upgrade took the name. The rule still syncs; the
+            sentence names the alert and asks for a rename.
         createdAt:
           type: string
           format: date-time
@@ -4917,8 +5046,9 @@ components:
     WebhookPayload:
       type: object
       description: >-
-        The body the console POSTs to a configured endpoint for an
-        INCIDENT-family event. It is NOT a request or response of this API --
+        The body the console POSTs to a `generic`-format endpoint (see
+        WebhookFormat) for an INCIDENT-family event. It is NOT a request or
+        response of this API --
         it is the contract the console offers a RECEIVER, documented here
         because there is nowhere better for a receiver's author to look.
 
@@ -4935,8 +5065,9 @@ components:
 
 
         Delivery lives in the console process: a restart during the retry
-        window loses the remaining attempts. The ledger for a miss is the
-        endpoint row's lastStatus/failures, not a replay queue.
+        window loses the remaining attempts and leaves the endpoint row's
+        lastStatus/failures as they were; the miss is counted as `failed` in
+        webhook_deliveries_total and logged, and there is no replay queue.
 
 
         There is ONE SHAPE PER FAMILY and the families are closed: dispatch on
@@ -4983,18 +5114,16 @@ components:
         should plan around, all deliberate:
 
 
-        1. The first successful poll after a console restart is a BASELINE --
-        it records what is firing and delivers nothing. A restart never pages
-        about alerts that were already firing, and a transition during the
-        restart window is missed rather than replayed.
+        1. Only the initial poll without stored state takes a silent baseline.
+        Restart and failover compare current alerts with the saved firing set.
 
 
         2. A poll that fails FREEZES the firing set. Nothing is resolved while
         Prometheus is unreachable or answering something unreadable.
 
 
-        3. Every console replica polls independently, so N replicas deliver N
-        copies of each edge. Deduplicate on
+        3. One replica polls under a database lock. Failed state writes can
+        repeat an edge. Deduplicate on
         (event, alert.ruleId, alert.labels, alert.firedAt) -- all four are
         stable across replicas and across the retry ladder. `sentAt` is NOT:
         it is per delivery.
@@ -5200,6 +5329,14 @@ components:
           type: integer
           format: int64
           description: Per-pair timeout in nanoseconds; unset lets the server apply its own default and clamp.
+        cycles:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: >-
+            mtr only: trace cycles. Absent is the agent's default of 10. Past 87
+            cycles set `timeoutNs` to at least `cycles` + 3s. The 200-cycle
+            provider trace is the episode trace's, not an on-demand run's.
         destinationKind:
           type: string
           enum: [node, target, adhoc]
@@ -5424,6 +5561,12 @@ components:
           description: >-
             0-based probe number within this pair. Always 0 for an instant run;
             0..n-1 for an interval run, capped at 499 (500 samples per pair).
+        reportText:
+          type: string
+          description: >-
+            An episode trace's report as handed to a provider: three header
+            lines over `mtr -r`, byte for byte what the agent rendered. Only
+            episode runs carry it.
       additionalProperties: false
 
     RunDetail:
@@ -6191,6 +6334,8 @@ components:
           maxLength: 64
         url:
           type: string
+          description: >-
+            Host-only URL. On import a matching mask keeps the named endpoint URL. A different host is refused.
         events:
           type: array
           items:
@@ -6203,6 +6348,16 @@ components:
             Informational. Always true for a stored row (the store refuses an
             empty secret); an endpoint the destination lacks is SKIPPED on
             import, never created secret-less.
+        format:
+          $ref: "#/components/schemas/WebhookFormat"
+          description: >-
+            Absent for a generic endpoint, so a 2.x console still imports a
+            bundle of generic endpoints; absent from every bundle exported
+            before 3.0.0. Absent imports as generic.
+        chatId:
+          type: string
+          description: >-
+            Telegram's chat id; absent otherwise.
       additionalProperties: false
 
     ExportedAlertRule:

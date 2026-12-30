@@ -1,0 +1,36 @@
+# Battery of P16d (cards/degraded.md, section 8 and A1.6): new cells for two P16 mutants that lost theirs.
+# m-noarmed's anchor went stale when P16b read the hold record through max(...); m-arm-record's cell
+# (three-lossy@blip-8m30s) has no cluster condition at all since P17c. Both mutants act only where the
+# condition holds a few evaluations and drops, so the cells are a short cluster-wide TCP and ICMP failure
+# beside a node that pages its own loss.
+family: degraded
+card: degraded
+cells:
+  # three evaluations of the condition: nothing armed, n1 keeps its page
+  - degraded/node-then-cluster-tcp.yaml@burst-1m30s
+  # four evaluations, dropped at the one after the arming: the armed bridge carries the cluster alert's for
+  - degraded/node-then-cluster-tcp.yaml@burst-2m
+base:
+  # O9 (evaluation and scrape phases, vmalert group order) on M7: the cells hang on where the arming falls
+  # against the owner and the alert in the group.
+  - spec: degraded/node-then-cluster-tcp.yaml
+    subject: n1
+operators: [O9]
+readers: []
+mutants:
+  # `<armed>` out of ClusterNetworkDegraded's expression: its for restarts one evaluation after the arming
+  # and the first page comes 2m30s late, after n1's page was taken (both engines: the hold record is
+  # written after the owner and the alert, so neither sees the owner's first 2 at that evaluation)
+  - id: m-noarmed
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "(max(last_over_time(kconmon:cluster_degraded_hold:bool[{{ $t.groupRead }}])) == 2 and on () count({{ $n }} > 0) >= 1) or count("
+    new: "count("
+    cell: degraded/node-then-cluster-tcp.yaml@burst-2m
+  # arming from the record alone, without the condition now (ld m13): vmalert arms at the evaluation after a
+  # three-evaluation run, takes n1 and pages ClusterNetworkDegraded. Prometheus cannot tell: there the record
+  # of this evaluation is written before the hold, so the record over the for implies the condition now.
+  - id: m-arm-record
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: "printf \"group(%s) * on () (1 + clamp_max("
+    new: "printf \"(group(%s) or group(min_over_time(kconmon:cluster_degraded:bool[2m]) == 1)) * on () (1 + clamp_max("
+    cell: degraded/node-then-cluster-tcp.yaml@burst-1m30s

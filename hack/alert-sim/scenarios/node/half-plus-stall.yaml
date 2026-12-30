@@ -1,0 +1,28 @@
+# A node loses exactly half of its pairs for 20 minutes and stalls once a minute into it.
+name: half-plus-stall
+description: >-
+  Half the pairs down is not a majority (spec 3.4), and a stall pages nothing (spec 4.1 #18). The stall
+  is a fast episode of a minute; the lower hold threshold applies only to an episode that has held for
+  NodeNetworkDown's `for`, so it does not turn three of six into a page.
+source: alerting design 3.0, sections 2.4, 3.4 and 4.1 #18
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+  - {at: 1m, event: node_hang, node: n5, for: 60s, recover: resume}
+# The six cut pairs are PairNetworkDown's once the stall's episode no longer explains them: their for
+# runs groupRead after the episode on the fast verdict, and after the lost agent's factWindow at 60s.
+# At the stand's numbers (node_grace 50s, eviction at once) the 60 s stall is lost for a moment and
+# vmalert's onset is 9m.
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [6m, 9m], to: [20m, 22m30s]}
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [6m, 9m], to: [20m, 22m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+      - {at: 1m, event: node_hang, node: n5, for: 150s, recover: resume}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [12m30s, 15m], to: [23m, 25m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [12m30s, 15m], to: [23m, 25m30s]}

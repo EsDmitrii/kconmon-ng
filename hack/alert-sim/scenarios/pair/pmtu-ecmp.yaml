@@ -1,0 +1,129 @@
+# n3 -> n4 crosses two (four, eight) ECMP next hops for an hour and one of them is a PMTU black hole.
+name: pmtu-ecmp
+description: >-
+  Card pmtu E1/E2 (P19 M1): each probe dials a fresh source port, so one bad next hop of N fails a fixed
+  share of the probes, here as fixed patterns by probe index (1m holes on the probe grid). At 1 of 2 the
+  pattern is three failures and three passes, so it carries the worst clean run of three; at 1 of 4 every
+  fourth probe fails. Neither ever reads a full failed window, so the fix clear (three passes after a
+  window that failed everything) must not resolve them: one PathMTUBlackHole for the whole hole, as on
+  the base. 1 of 8 pages as on the base. E2 (profile run10): ten failures in a row at 1 of 2 read as a
+  full hole, the next three passes clear it and the next failure pages again `for` later; the card
+  accepts that (one window in about a thousand): backlog row P19-ecmp-run. run10-four (P19b): the run of ten
+  and then clean runs of four passes between three or four failures pages as run10, not once per clean run.
+source: card pmtu (cards/pmtu.md) E1, E2
+model: "3.0"
+# The engines read the onset of a partial hole minutes apart (Prometheus extrapolates rate).
+row: [E-engines]
+cluster: {zones: 2, duration: 75m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 6m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 12m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 18m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 24m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 30m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 36m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 42m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 48m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+  - {at: 54m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+expect:
+  - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 8m30s, to: 1h6m30s, engine: prometheus}
+  - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 12m, to: 1h7m, engine: vmalert}
+profiles:
+  quarter:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 4m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 8m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 12m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 16m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 20m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 24m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 28m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 32m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 36m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 40m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 44m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 48m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 52m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 56m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 14m30s, to: 1h6m30s, engine: prometheus}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 18m, to: 1h7m, engine: vmalert}
+  eighth:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 8m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 16m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 24m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 32m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 40m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 48m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 56m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 22m30s, to: 1h6m, engine: prometheus}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 30m, to: 31m, engine: vmalert}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 38m, to: 39m, engine: vmalert}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 46m, to: 47m, engine: vmalert}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 54m, to: 55m, engine: vmalert}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 1h2m, to: 1h3m, engine: vmalert}
+  run10:
+    row: [E-engines, P19-ecmp-run]
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 2m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 4m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 6m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 8m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 10m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 12m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 14m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 16m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 18m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 20m, event: pmtu_hole, pair: [n3, n4], for: 10m}
+      - {at: 34m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 36m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 38m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 40m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 42m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 44m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 46m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 48m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 50m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 52m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 54m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 56m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 58m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+    # The ten failures read a full hole; the passes from 30m clear it at 33m30s and the failure at 34m pages
+    # again `for` later (card E2, accepted: one window in about a thousand).
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 10m30s, to: 33m30s, engine: prometheus}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 12m, to: 33m30s, engine: vmalert}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 40m, to: 1h8m30s, engine: prometheus}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 40m, to: 1h9m, engine: vmalert}
+  # E2's run of ten followed by clean runs of four passes between three or four failures (1 of 2): the
+  # 10m memory clears the run once, as run10, and its later clean runs come with three failures or more in
+  # the last 10m, so the 30m memory does not count and the verdict holds to the end of the hole.
+  run10-four:
+    row: [E-engines, P19-ecmp-run]
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 2m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 4m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 6m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 8m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 10m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 12m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 14m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 16m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 18m, event: pmtu_hole, pair: [n3, n4], for: 1m}
+      - {at: 20m, event: pmtu_hole, pair: [n3, n4], for: 10m}
+      - {at: 34m, event: pmtu_hole, pair: [n3, n4], for: 4m}
+      - {at: 42m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+      - {at: 49m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+      - {at: 56m, event: pmtu_hole, pair: [n3, n4], for: 3m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 10m30s, to: 33m30s, engine: prometheus}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 12m, to: 33m30s, engine: vmalert}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 40m, to: 1h8m30s, engine: prometheus}
+      - {alert: PathMTUBlackHole, labels: {source_node: n3, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 40m, to: 1h9m, engine: vmalert}

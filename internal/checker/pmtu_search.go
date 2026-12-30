@@ -33,6 +33,18 @@ func PMTUMinInterval(timeout time.Duration) time.Duration {
 	return 2 * time.Duration(2*pmtuAttempts+pmtuMaxSteps/2+pmtuConfirmSends) * timeout
 }
 
+// pmtuSearchBudget is half the interval: a black-holed fleet must not push the next round late.
+func pmtuSearchBudget(interval time.Duration) time.Duration {
+	return interval / 2
+}
+
+// PMTUMaxProbeDuration is the longest one probe runs: a black hole searches to its budget, and the
+// base and full-size attempts go out before the budget is looked at, so a budget shorter than they
+// are is overrun by them.
+func PMTUMaxProbeDuration(timeout, interval time.Duration) time.Duration {
+	return max(pmtuSearchBudget(interval), time.Duration(2*pmtuAttempts)*timeout)
+}
+
 // errPMTULost means neither the datagram's echo nor an error came back within the timeout.
 var errPMTULost = errors.New("pmtu: datagram lost")
 
@@ -63,6 +75,9 @@ type pmtuSearch struct {
 	now      func() time.Time
 	// reason says why the verdict is unreachable; Check puts it in the result's error.
 	reason string
+	// lostAbove is set once a datagram above the base size went unanswered: a frag-needed for it
+	// can still arrive, and the socket hands it to whichever send comes next.
+	lostAbove bool
 }
 
 func (s *pmtuSearch) send(size, attempts int, d *model.PMTUDetails) error {
@@ -76,8 +91,28 @@ func (s *pmtuSearch) send(size, attempts int, d *model.PMTUDetails) error {
 		if !errors.Is(err, errPMTULost) {
 			return err
 		}
+		if size > pmtuBaseSize {
+			s.lostAbove = true
+		}
 	}
 	return err
+}
+
+// mayBeLate reports whether err is a refusal that names no size and may be the late frag-needed of
+// an earlier datagram, with the time left to send the step once more.
+func (s *pmtuSearch) mayBeLate(err error) bool {
+	tb, refused := errors.AsType[*pmtuTooBigError](err)
+	return refused && !s.usableMTU(tb.mtu) && s.lostAbove && !s.now().Add(s.timeout).After(s.deadline)
+}
+
+// reducedBy ends the search as reduced: the path signals that it is smaller. The router's number
+// stands where it gave a usable one, else the largest size that crossed.
+func (s *pmtuSearch) reducedBy(d model.PMTUDetails, tb *pmtuTooBigError) model.PMTUDetails {
+	d.Verdict = model.PMTUVerdictReduced
+	if s.usableMTU(tb.mtu) {
+		d.PathMTU = tb.mtu
+	}
+	return d
 }
 
 // usableMTU reports whether a router's number lies strictly between the base datagram and the probe.
@@ -135,6 +170,12 @@ func (s *pmtuSearch) run() model.PMTUDetails {
 		}
 		mid := lo + (hi-lo)/2
 		stepErr := s.send(mid, 1, &d)
+		if s.mayBeLate(stepErr) {
+			// The path does signal, but this refusal may be a lost datagram's frag-needed arriving
+			// late: mid counts as too big only if a second send of it fails too.
+			sawTooBig = true
+			stepErr = s.send(mid, 1, &d)
+		}
 		switch tb, refused := errors.AsType[*pmtuTooBigError](stepErr); {
 		case stepErr == nil:
 			lo = mid
@@ -181,16 +222,17 @@ func (s *pmtuSearch) confirmBlackhole(d model.PMTUDetails) model.PMTUDetails {
 		return d
 	}
 	if tb, refused := errors.AsType[*pmtuTooBigError](err); refused {
-		d.Verdict = model.PMTUVerdictReduced
-		if s.usableMTU(tb.mtu) {
-			d.PathMTU = tb.mtu
-		}
-		return d
+		return s.reducedBy(d, tb)
 	}
 	if !errors.Is(err, errPMTULost) {
 		return s.noVerdict(d, stoppedReason(err))
 	}
 	if err := s.send(d.PathMTU, 1, &d); err != nil {
+		if tb, refused := errors.AsType[*pmtuTooBigError](err); refused {
+			// The full size's frag-needed, arriving after its wait: the size that crossed was not
+			// refused, it only carried the news.
+			return s.reducedBy(d, tb)
+		}
 		if !errors.Is(err, errPMTULost) {
 			return s.noVerdict(d, stoppedReason(err))
 		}

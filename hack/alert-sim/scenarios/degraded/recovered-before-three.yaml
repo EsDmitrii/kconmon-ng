@@ -1,0 +1,19 @@
+name: recovered-before-three
+description: >-
+  n4 recovers as three other nodes become lossy. Their three paths are
+  exactly half of n4's peers. They cannot keep n4 in the degraded set.
+source: task-review-degraded-2 B1, degraded A3.2
+model: "3.0"
+cluster: {nodes: 7, duration: 55m, warmup: 70m}
+timeline:
+  - {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 20m}
+  - &first {at: 20m, event: loss, node: n1, pct: 10, seed: 1, for: 22m}
+  - &second {at: 20m, event: loss, node: n2, pct: 10, seed: 2, for: 22m}
+  - &third {at: 20m, event: loss, node: n3, pct: 10, seed: 3, for: 22m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, from: [9m, 14m], to: [22m30s, 26m]}
+  - &three {alert: NodeNetworkDegraded, labels: {node: [n1, n2, n3], scope: node, severity: warning}, from: [29m, 35m], to: [44m30s, 48m]}
+profiles:
+  plain:
+    timeline: [*first, *second, *third]
+    expect: [*three]

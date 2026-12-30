@@ -1,0 +1,138 @@
+name: two-ingress-crash-at-end
+description: G12/G14. Crash recovery cannot extend a healed cut into the next incident.
+source: cards/group-nu.md
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- &id001
+  at: 0
+  event: iptables
+  node: n6
+  direction: ingress
+  scope: probes
+  for: 20m
+- &id002
+  at: 0
+  event: iptables
+  node: n7
+  direction: ingress
+  scope: probes
+  for: 20m
+- &id003
+  at: 19m30s
+  event: agent_crash
+  node: n6
+  restart_after: 10s
+- &id004
+  at: 19m30s
+  event: agent_crash
+  node: n7
+  restart_after: 10s
+expect:
+- &id005
+  alert: NodesUnreachable
+  labels: &id006
+    scope: nodes
+    severity: critical
+  from:
+  - 2m30s
+  - 4m30s
+  to:
+  - 20m
+  - 22m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 4m
+      - 9m
+      to:
+      - 20m
+      - 24m
+  one:
+    timeline:
+    - at: 0
+      event: iptables
+      node: n6
+      direction: ingress
+      scope: probes
+      for: 20m
+    - at: 0
+      event: iptables
+      node: n7
+      direction: ingress
+      scope: probes
+      for: 20m
+    - at: 19m30s
+      event: agent_crash
+      node: n6
+      restart_after: 10s
+  again-4m:
+    cluster:
+      duration: 60m
+    timeline:
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - at: 24m
+      event: iptables
+      node: n6
+      direction: ingress
+      scope: probes
+      for: 20m
+    - at: 24m
+      event: iptables
+      node: n7
+      direction: ingress
+      scope: probes
+      for: 20m
+    expect:
+    - *id005
+    - alert: NodesUnreachable
+      labels: *id006
+      from:
+      - 26m30s
+      - 28m30s
+      to:
+      - 44m
+      - 45m30s
+  again-10m:
+    cluster:
+      duration: 60m
+    timeline:
+    - *id001
+    - *id002
+    - *id003
+    - *id004
+    - at: 30m
+      event: iptables
+      node: n6
+      direction: ingress
+      scope: probes
+      for: 20m
+    - at: 30m
+      event: iptables
+      node: n7
+      direction: ingress
+      scope: probes
+      for: 20m
+    expect:
+    - *id005
+    - alert: NodesUnreachable
+      labels: *id006
+      from:
+      - 32m30s
+      - 34m30s
+      to:
+      - 50m
+      - 51m30s

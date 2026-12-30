@@ -35,9 +35,31 @@ type CheckResult struct {
 	Details     any           `json:"details,omitempty"`
 }
 
+// TCP failure reasons: the closed set TCPDetails.Reason carries, and the reason label of
+// tcp_failures_total. The readiness ones come from GET /readyz after a connect that worked.
+const (
+	TCPReasonTimeout          = "timeout"
+	TCPReasonRefused          = "refused"
+	TCPReasonReset            = "reset"
+	TCPReasonUnreachable      = "unreachable"
+	TCPReasonReadinessTimeout = "readiness_timeout"
+	TCPReasonReadinessStatus  = "readiness_status"
+	TCPReasonOther            = "other"
+)
+
+// TCPFailureReasons lists every TCPReason value.
+var TCPFailureReasons = [...]string{
+	TCPReasonTimeout, TCPReasonRefused, TCPReasonReset, TCPReasonUnreachable,
+	TCPReasonReadinessTimeout, TCPReasonReadinessStatus, TCPReasonOther,
+}
+
 type TCPDetails struct {
+	// ConnectTime is zero when the connect failed: only a completed connect is a measurement, and
+	// the time spent giving up is the result's Duration.
 	ConnectTime time.Duration `json:"connectTime"`
 	TotalTime   time.Duration `json:"totalTime"`
+	// Reason is set on a failed probe only.
+	Reason string `json:"reason,omitempty"`
 }
 
 type UDPDetails struct {
@@ -149,14 +171,27 @@ type ExternalDetails struct {
 	// 0 s sample into the duration histogram, incremented a counter whose Help says "results that
 	// reached the network", and (for icmp) published 100% packet loss for a probe that sent none.
 	NotRun bool `json:"notRun,omitempty"`
+	// Address is the authorised address the probe went to; empty when it never got that far. The
+	// uplink checker reads it to tell a target behind the gateway from one inside the networks.
+	Address string `json:"address,omitempty"`
 }
 
 type MTRHop struct {
-	Number    int           `json:"number"`
-	IP        string        `json:"ip"`
-	Hostname  string        `json:"hostname,omitempty"`
+	Number   int    `json:"number"`
+	IP       string `json:"ip"`
+	Hostname string `json:"hostname,omitempty"`
+	// RTT is mtr's Avg over the cycles that answered.
 	RTT       time.Duration `json:"rtt"`
 	LossRatio float64       `json:"lossRatio"`
+	// The rest of mtr's per-hop columns. Absent from results of agents before 3.0.
+	Sent     int           `json:"sent,omitempty"`
+	Received int           `json:"received,omitempty"`
+	Last     time.Duration `json:"last,omitempty"`
+	Best     time.Duration `json:"best,omitempty"`
+	Worst    time.Duration `json:"worst,omitempty"`
+	StDev    time.Duration `json:"stdev,omitempty"`
+	// Others are further addresses that answered at this TTL (ECMP).
+	Others []string `json:"others,omitempty"`
 }
 
 type MTRDetails struct {
@@ -166,4 +201,9 @@ type MTRDetails struct {
 	   Without it a trace that heard nothing at all was indistinguishable from one that walked the
 	   whole path: both carried a list of hops, and the caller called both a success. */
 	Reached bool `json:"reached"`
+	// Mode is the socket the trace ran on (icmp, or udp where the ping socket is denied), Cycles
+	// how many cycles ran and Size the probe's IP packet size. Absent before 3.0.
+	Mode   string `json:"mode,omitempty"`
+	Cycles int    `json:"cycles,omitempty"`
+	Size   int    `json:"size,omitempty"`
 }

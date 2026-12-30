@@ -17,13 +17,25 @@ external metric carries the peer labels and no peer family carries a `target`
 label, so a dashboard or recording rule keyed on peer labels never picks up an
 external series.
 
-Every histogram on this page uses the same 13-bucket scale, in seconds:
+Every histogram on this page uses the same 13-bucket scale, in seconds,
+except the two TCP connect histograms:
 
 ```
 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0
 ```
 
 plus the implicit `+Inf`, `_sum` and `_count`: 16 series per histogram.
+
+From 3.0.0, `tcp_connect_duration_seconds` and `zone_tcp_connect_seconds`
+add `2.0` and `3.0` to that scale, 15 buckets and 18 series per histogram:
+
+```
+0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 2.5, 3.0, 5.0
+```
+
+A lost SYN is resent after 1s and again 2s later, so a connect that needed
+one retransmit lands in `(1, 2]` and one that needed two in `(3, 5]`. Every
+older bound stays, so no existing `le` series goes away.
 
 ## Agent: TCP
 
@@ -32,6 +44,7 @@ plus the implicit `+Inf`, `_sum` and `_count`: 16 series per histogram.
 | `kconmon_ng_tcp_connect_duration_seconds` | histogram | peer            | TCP connect phase duration         |
 | `kconmon_ng_tcp_total_duration_seconds`   | histogram | peer            | Total TCP probe RTT                |
 | `kconmon_ng_tcp_results_total`            | counter   | peer + `result` | Probe outcomes: `success` / `fail` |
+| `kconmon_ng_tcp_failures_total`           | counter   | peer + `reason` | Failed probes by reason (3.0.0+)   |
 
 A probe is a TCP connect followed by `GET /readyz` on the peer's HTTP port.
 The connect histograms (`tcp_connect_duration_seconds` and
@@ -41,14 +54,59 @@ The connect histograms (`tcp_connect_duration_seconds` and
 answered 200: a timeout, a reset or another status counts as `fail` and stays
 out of them, so the time spent giving up does not land in the RTT quantiles.
 
+From 3.0.0 every failed probe also counts once in `tcp_failures_total`, under
+one `reason`, so the reasons of a pair add up to its `result="fail"`:
+
+- `timeout`: the connect got no answer within `checkers.tcp.timeout`, the SYN
+  and its retransmits lost or dropped by a filter.
+- `refused`: the peer's host answered the SYN with a reset, or an ICMP port
+  unreachable came back: nothing listens on the port, or a filter rejects.
+- `reset`: the connection was reset or aborted, while connecting or during
+  `/readyz`.
+- `unreachable`: no route, or an ICMP host, network or administratively
+  prohibited unreachable came back.
+- `readiness_timeout`: the connect worked and `/readyz` did not answer before
+  the probe's timeout ran out.
+- `readiness_status`: `/readyz` answered, with something other than 200.
+- `other`: anything else, such as a local permission error, a connection
+  closed without a response or a cancelled probe.
+
+The reason comes from the error number and the timeout flag of the error, not
+from its text, so Linux and macOS land on the same reason. `/readyz` opens a
+connection of its own, and a failure before it has one counts as a connect
+failure. The counter is not created ahead of time: a pair gets a series for a
+reason on its first failure with that reason and has none while healthy, so
+`rate()` does not see that first failure. Use it to break failures down; for
+a failure rate use `tcp_results_total`, whose series exist from the start.
+
 ## Agent: UDP
 
-| Metric                             | Type      | Labels          | Description                  |
-| ---------------------------------- | --------- | --------------- | ---------------------------- |
-| `kconmon_ng_udp_rtt_seconds`       | histogram | peer            | Mean UDP round-trip time     |
-| `kconmon_ng_udp_jitter_seconds`    | gauge     | peer            | Inter-packet delay variation |
-| `kconmon_ng_udp_packet_loss_ratio` | gauge     | peer            | Packet loss ratio (0.0–1.0)  |
-| `kconmon_ng_udp_results_total`     | counter   | peer + `result` | Probe outcomes               |
+| Metric                                  | Type      | Labels          | Description                                                       |
+| --------------------------------------- | --------- | --------------- | ----------------------------------------------------------------- |
+| `kconmon_ng_udp_rtt_seconds`            | histogram | peer            | Mean UDP round-trip time                                          |
+| `kconmon_ng_udp_jitter_seconds`         | gauge     | peer            | Inter-packet delay variation                                      |
+| `kconmon_ng_udp_packet_loss_ratio`      | gauge     | peer            | Packet loss ratio (0.0–1.0) of the last probe                     |
+| `kconmon_ng_udp_results_total`          | counter   | peer + `result` | Probe outcomes                                                    |
+| `kconmon_ng_udp_packets_sent_total`     | counter   | peer            | Probe packets put on the wire (3.0.0+)                            |
+| `kconmon_ng_udp_packets_received_total` | counter   | peer            | Echoes received before the probe's deadline (3.0.0+)              |
+
+A probe is one burst: `checkers.udp.packets` datagrams `packetGap` apart, and
+every echo that comes back within `probeTimeout` of the last send slot counts
+as received; a later one is a loss. From 3.0.0 the loss of a pair over a
+window comes from the two packet counters, which count every burst in the
+window:
+
+```promql
+1 - rate(kconmon_ng_udp_packets_received_total[5m])
+  / rate(kconmon_ng_udp_packets_sent_total[5m])
+```
+
+The loss gauge holds the last probe only and stays for dashboards; the 3.0.0
+alert rules do not read it. Both counters exist at 0 from the moment a peer
+is in the agent's plan. A probe that put nothing on the wire (every write
+refused by the local kernel, or no socket at all) adds nothing to either
+counter: it shows as a `fail` in `udp_results_total`, and the gauge reads 1
+when writes were tried.
 
 ## Agent: ICMP
 
@@ -74,7 +132,7 @@ failure itself in [Catch an MTU black hole](scenarios/mtu-black-hole.md).
 
 | Metric                                | Type    | Labels          | Description |
 | ------------------------------------- | ------- | --------------- | ----------- |
-| `kconmon_ng_pmtu_bytes`               | gauge   | peer            | Largest IP datagram in bytes that crossed the pair on the last path MTU probe; written for ok, reduced and blackhole |
+| `kconmon_ng_pmtu_bytes`               | gauge   | peer            | Largest IP datagram in bytes that crossed the pair on the last path MTU probe; written for ok, reduced and blackhole, absent while the last probe gave no verdict (since 3.0.0) |
 | `kconmon_ng_pmtu_results_total`       | counter | peer + `result` | `result="success"` for ok and reduced, `fail` for a black hole; nothing for `unreachable` |
 | `kconmon_ng_pmtu_probe_bytes`         | gauge   | peer            | The size the source probes this pair at: the MTU of its route to the peer (the route's `mtu`, never above the egress device's), or `checkers.pmtu.size`; written with `pmtu_bytes` |
 | `kconmon_ng_agent_pmtu_probe_bytes`   | gauge   | `source_node`   | The largest `pmtu_probe_bytes` over this agent's pairs: the one probe-size series `agent.metrics.detail: zone-only` keeps. Compare a pair against its own `pmtu_probe_bytes` |
@@ -83,9 +141,13 @@ failure itself in [Catch an MTU black hole](scenarios/mtu-black-hole.md).
 datagram was lost twice, every size above 64 bytes was lost, the size the
 bisection found was lost when sent again, or the time budget (half of
 `checkers.pmtu.interval`) ran out before anything above 64 bytes crossed. It
-writes neither the counter nor the gauge, so a lossy path reads as a pair
-with no path MTU result rather than as a black hole; its loss shows on the
-UDP plane. On Cilium the probe size, and with it every gauge on a healthy
+writes no counter, so a lossy path is not counted as a black hole, and since
+3.0.0 it deletes the pair's `pmtu_bytes`, as does a probe that could not send
+at all: a pair whose echo port a policy closed reads as not measured rather
+than as its last size. The next ok, reduced or blackhole verdict writes the
+gauge again. Its loss shows on the UDP plane.
+
+On Cilium the probe size, and with it every gauge on a healthy
 path, is the MTU Cilium puts on the pod's routes: the underlay MTU minus the
 encapsulation overhead, so 1450 with VXLAN on a 1500-byte underlay such as
 kind, and 1400 with VXLAN on a Hetzner Cloud private network, whose NIC is
@@ -97,8 +159,10 @@ The probe size is per pair because it comes from the route to each peer: a
 hostNetwork or bare-host agent with a VPN route next to a 1500-byte LAN
 probes its peers at different sizes. `agent_pmtu_probe_bytes` holds only the
 largest of them, so a pair behind the smaller route would read as reduced
-against it. `pmtu_probe_bytes` goes when `pmtu_bytes` goes: the peer leaves,
-a zone changes, or a reload switches the pmtu plane off. The agent-level
+against it. `pmtu_probe_bytes` goes with `pmtu_bytes` when the peer leaves,
+a zone changes, or a reload switches the pmtu plane off; a probe without a
+verdict drops only `pmtu_bytes`, because the probe size comes from the
+route, not from the path. The agent-level
 series disappears once the agent has no pmtu pair left. Under
 `agent.metrics.detail: zone-only` the per-pair gauge is dropped with every
 other series that names a `destination_node`, and the agent-level one is the
@@ -131,6 +195,13 @@ path tile does:
 
 ## Agent: DNS
 
+The default `host="kubernetes.default.svc.cluster.local."` includes the
+trailing dot (substitute your cluster domain). Each agent makes one lookup
+per second per host and resolver. At 150 nodes the default A and AAAA
+queries total 300 per second before caching. The counters and histogram
+get five times as many observations as at 5s, with the same series count.
+
+
 | Metric                            | Type      | Labels                                           | Description                              |
 | --------------------------------- | --------- | ------------------------------------------------ | ---------------------------------------- |
 | `kconmon_ng_dns_duration_seconds` | histogram | `host`, `resolver`, `source_node`, `source_zone` | Resolution duration per (host, resolver) |
@@ -153,11 +224,34 @@ agent's `check failed` log and on-demand results mask it the same way, and
 so do the config errors about a target's `url` at startup and on a hot
 reload. The query string is kept verbatim, so do not put tokens in it.
 
+## Agent uplink
+
+These series survive every detail level. The agent advertises `plane:uplink`.
+The checker uses a fresh socket per burst. If a send or the end of the
+reply wait slips by over five packet gaps the entire burst is discarded.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `kconmon_ng_uplink_packets_sent_total`, `kconmon_ng_uplink_packets_received_total` | counter | `source_node`, `source_zone`, `target`, `target_kind` | Counted echoes and replies. Kind is `gateway` or `anchor`, target is `gateway` or the anchor name |
+| `kconmon_ng_peer_packets_sent_total`, `kconmon_ng_peer_packets_received_total` | counter | `source_node`, `source_zone`, `peer_scope` | Peer UDP and ICMP packets. `near` shares a known gateway, `far` includes unknown gateways. Lost peers are excluded |
+| `kconmon_ng_uplink_target_info` | gauge | `source_node`, `target`, `target_kind`, `address`, `discovery`, `state` | 1 per target. Discovery is `route`, `trace`, `off` or `static` for anchors. State is `ok`, `undiscovered`, `socket_denied` or `never_answered` |
+| `kconmon_ng_uplink_bursts_dropped_total` | counter | `source_node`, `reason` | Discarded bursts with `reason="late"` |
+| `kconmon_ng_external_target_via` | gauge | `source_node`, `target`, `via` | 1 for a known path, `gateway` if its first router matches the uplink gateway, `local` otherwise. Absent for unknown paths |
+
+An older controller cannot identify near peers. Disabling uplink removes
+the peer buckets. A denied ping socket stops bursts, logs once and retries
+after 10m. UDP discovery can still tell peers which segment this node uses.
+See [uplink configuration](configuration.md#uplink-checks-and-episode-traces).
+
 ## Agent: MTR
+
+These peer series come from episode traces, with mean RTT across cycles
+per hop. Anchor reports have no destination node and stay out of them.
+
 
 | Metric                           | Type    | Labels                                                    | Description                    |
 | -------------------------------- | ------- | --------------------------------------------------------- | ------------------------------ |
-| `kconmon_ng_mtr_triggered_total` | counter | peer                                                      | Number of MTR traces triggered |
+| `kconmon_ng_mtr_triggered_total` | counter | peer                                                      | Peer traces counted when the agent processes the completed report, including traces that did not reach the destination |
 | `kconmon_ng_mtr_hops`            | gauge   | peer                                                      | Hop count in the last trace    |
 | `kconmon_ng_mtr_hop_rtt_seconds` | gauge   | `source_node`, `destination_node`, `hop_number`, `hop_ip` | Per-hop RTT                    |
 
@@ -233,12 +327,14 @@ exports its own zone view, so queries aggregate with
 | `kconmon_ng_zone_udp_results_total`           | counter   | zone + `result` | Probe outcomes                     |
 | `kconmon_ng_zone_icmp_results_total`          | counter   | zone + `result` | Probe outcomes                     |
 | `kconmon_ng_zone_pmtu_results_total`          | counter   | zone + `result` | Path MTU probe outcomes            |
+| `kconmon_ng_zone_pair_order` | gauge | `zone` | 1 if the source zone sorts before the destination in byte order, 0 otherwise (including ties). Kept per agent and destination zone |
 | `kconmon_ng_zone_udp_packets_sent_total`      | counter   | zone            | UDP probe packets sent             |
 | `kconmon_ng_zone_udp_packets_received_total`  | counter   | zone            | UDP probe packets received back    |
 | `kconmon_ng_zone_icmp_packets_sent_total`     | counter   | zone            | ICMP probe packets sent            |
 | `kconmon_ng_zone_icmp_packets_received_total` | counter   | zone            | ICMP probe packets received back   |
 
-The histograms use the 13-bucket scale from the top of this page.
+The histograms use the 13-bucket scale from the top of this page, except
+`zone_tcp_connect_seconds`, which uses the TCP connect scale (3.0.0+).
 
 Loss is counters here, on purpose: there is no zone loss-ratio gauge.
 Averaging the per-pair `*_packet_loss_ratio` gauges into a zone would weight
@@ -261,25 +357,85 @@ all.
 | --- | --- | --- | --- |
 | `kconmon_ng_build_info` | gauge | `version`, `commit` | Build info; the value is always 1. The controller exports it too |
 | `kconmon_ng_probe_intended` | gauge | `source_node`, `destination_node` | 1 for every directed pair the topology plan assigns this agent; absent means unplanned, never failing |
+| `kconmon_ng_pair_order` | gauge | `source_node`, `destination_node`, `source_zone`, `destination_zone` | 1 if the source name sorts first in byte order, otherwise 0. One per planned direction, dropped at zone-only |
+| `kconmon_ng_agent_peer_breaks_total` | counter | `source_node` | Breaks counted when they end |
+| `kconmon_ng_agent_peer_breaks_long_total` | counter | `source_node` | Breaks counted as they reach `agent.flap.minBreakRounds` |
 | `kconmon_ng_agent_probe_cycle_duration_seconds` | histogram | `checker` | Wall-clock duration of one checker's full round over all peers; buckets 0.05s to 60s |
 | `kconmon_ng_agent_probe_cycle_overruns_total` | counter | `checker` | Rounds that took longer than the checker's configured interval |
 | `kconmon_ng_agent_controller_reconnects_total` | counter | none | Times the agent lost its controller stream and registered again |
 | `kconmon_ng_agent_peer_list_age_seconds` | gauge | none | Seconds since the last peer-list update from the controller (process age until the first one) |
-| `kconmon_ng_agent_mtr_reactive_inflight` | gauge | none | Reactive MTR traces running now |
-| `kconmon_ng_agent_mtr_reactive_coalesced_total` | counter | `reason` | Failed probes that started no new trace: `cooldown`, `saturated` |
+| `kconmon_ng_agent_mtr_reactive_inflight` | gauge | none | Episode traces running now |
+| `kconmon_ng_agent_mtr_reactive_coalesced_total` | counter | `reason` | Skipped starts due to `cooldown` per target, `saturated` concurrency or `hourly` quota |
+| `kconmon_ng_agent_sched_latency_p99_seconds` | gauge | `source_node` | p99 time the agent's runnable goroutines waited for a CPU over the last 30s (3.0.0+) |
+| `kconmon_ng_agent_cpu_throttled_ratio` | gauge | `source_node` | Share of CFS periods throttled in the agent's cgroup over the last 30s; 0 without a CPU limit (3.0.0+) |
+| `kconmon_ng_agent_cpu_pressure_some_ratio` | gauge | `source_node` | PSI cpu `some avg10` of the agent's own cgroup, as a ratio (3.0.0+) |
+
+PromQL cannot sort the two label values within a pair. The order gauges
+expose a stable direction. The current pair alerts still use the
+probing direction, including when older agents omit the gauges. A zone change at either end
+retires the old pair gauge. Zone gauges persist.
+
+A break lasts while more than half the peers probed fail TCP and, if on,
+their latest ICMP check. ICMP sets the pace with TCP off. Gaps over two
+intervals count missed rounds as broken, except across a TCP interval
+change or disabling TCP. At 5s, five rounds take 25s. ICMP runs out of
+phase, so 20s can give three or four rounds and 30s five or six. This
+distinguishes a brief CNI restart from a longer stall between scrapes.
+Both counters start at zero on every restart and survive all detail levels.
 
 `probe_intended` is the plan made visible: under `topology.mode: sparse` it
-names exactly the pairs this agent probes, and `PairWentSilent` joins on it
-so that a pair the plan dropped does not page. It costs one series per
-directed pair.
+names exactly the pairs this agent probes, which the console's matrix and
+topology read. It costs one series per directed pair.
+
+### CPU starvation of the source
+
+A probe the agent could not run on time fails like a broken path. The three
+starvation gauges say whether the *source* was short of CPU, so rules can set
+aside the failures a starved agent took and page that agent instead. They are
+per agent, labelled `source_node` like `agent_pmtu_probe_bytes` so they join
+to pair series `on(source_node)`, and every `agent.metrics.detail` mode keeps
+them. The agent samples them every 30s from what an unprivileged container
+already sees, with no extra capability or mount:
+
+- `agent_sched_latency_p99_seconds` comes from the Go runtime's
+  `/sched/latencies:seconds` histogram, over the observations between two
+  samples: the upper bound of the bucket holding the 99th percentile (the
+  lower bound for the overflow bucket), 0 for a window without any. It
+  appears with the second sample.
+- `agent_cpu_throttled_ratio` is `nr_throttled / nr_periods` between two
+  reads of the agent cgroup's `cpu.stat` (cgroup v2, or v1 under
+  `cpu,cpuacct` or `cpu`), bounded 0 to 1. `throttled_usec` is not used:
+  it adds up throttled time per CPU and passes 1 on a limit over several
+  CPUs. Without a CPU limit no period elapses, and a cgroup without the cpu
+  controller prints no counters at all; both read 0, since neither can be
+  throttled. A counter going backwards (the kernel prints them as a signed
+  int, so they wrap after 2^31 periods) starts a new window.
+- `agent_cpu_pressure_some_ratio` is the `some avg10` line of the agent
+  cgroup's own `cpu.pressure` (cgroup v2) divided by 100. Host-wide
+  `/proc/pressure/cpu` is not read: a busy node shows pressure there while
+  the agent still gets its CPU.
+
+The cgroup is the one `/proc/self/cgroup` names (the v2 line, or the v1
+`cpu` controller line joined onto its mount) when that directory exists, and
+then only that one: a bare-host agent or a pod in the host cgroup namespace
+sees the whole hierarchy, where the mount root is the host's own cgroup. In a
+private cgroup namespace (the pod default on cgroup v2), and in a v1 pod whose
+mount is a bind of its own cgroup, the named directory does not exist and the
+mount root is the agent's. Each gauge is absent, never stale and never NaN,
+while its source is unreadable: a runtime without the histogram, no readable
+`cpu.stat` (one with a counter that does not parse spoils that sample only),
+or no `cpu.pressure` (cgroup v1, PSI off with `psi=0`, or per-cgroup PSI off
+with `cgroup.pressure` 0).
 
 ### When series go away
 
 A peer that leaves the agent's peer list loses its per-pair gauges
 (`udp_packet_loss_ratio`, `udp_jitter_seconds`, `icmp_packet_loss_ratio`,
-`pmtu_bytes`, `mtr_hops`, `mtr_hop_rtt_seconds`, `probe_intended`) at once.
+`pmtu_bytes`, `mtr_hops`, `mtr_hop_rtt_seconds`, `probe_intended`, `pair_order`) at once.
 Its counters and histograms (`tcp`, `udp`, `icmp` and `pmtu`
-`_results_total`, the four per-pair histograms and `mtr_triggered_total`)
+`_results_total`, `tcp_failures_total`, `udp_packets_sent_total`,
+`udp_packets_received_total`,
+the four per-pair histograms and `mtr_triggered_total`)
 are deleted 10 minutes later, so a controller failover, which re-registers
 the fleet one agent at a time, does not reset live pairs; a peer back within
 those 10 minutes keeps its counters. For 30s after re-registering, an agent
@@ -305,31 +461,113 @@ counters and histograms stop growing and stay until the restart.
 | `kconmon_ng_controller_leader`             | gauge   | none                | `1` if this instance is the active leader  |
 | `kconmon_ng_controller_diagnostics_total`  | counter | `type`, `result`   | On-demand diagnostics dispatched. `type` is the check type (`tcp`/`udp`/`icmp`/`pmtu`/`dns`/`http`/`mtr`); `result` is `ok`, `not_found`, `unsupported`, `timeout`, `error`, `undelivered` or `cancelled` (the caller's own connection to the controller closed first; a CLI interrupted through its port-forward is not seen and counts by its outcome) |
 | `kconmon_ng_controller_event_subscribers`  | gauge   | none                | Open Console `WatchEvents` subscriptions on this replica |
-| `kconmon_ng_controller_events_published_total` | counter | `type`         | Domain events published to `WatchEvents` subscribers: `topology_changed`, `check_observed`, `mtr_triggered`, `mtr_completed`, `diagnostic_progress` |
+| `kconmon_ng_controller_events_published_total` | counter | `type`         | Domain events published to `WatchEvents` subscribers: `topology_changed`, `check_observed`, `mtr_triggered`, `mtr_completed`, `diagnostic_progress`, `trace_completed` |
 | `kconmon_ng_controller_external_subscribers` | gauge | none                | Active agent `WatchExternalChecks` subscriptions on this replica |
 | `kconmon_ng_controller_external_assignments` | gauge | none                | Agents with a non-empty continuous external-check assignment |
+| `kconmon_ng_node_ready`                    | gauge   | `node`, `zone`      | Every replica: `1` when the node's Ready condition is True, from the node informer |
+| `kconmon_ng_node_schedulable`              | gauge   | `node`, `zone`      | Every replica: `1` unless the node is cordoned (`spec.unschedulable`) |
+| `kconmon_ng_node_maintenance` | gauge | `node` | Leader only. Prior or assumed cordon and NotReady or departed. While degraded, cordoned and NotReady |
+| `kconmon_ng_node_agent_departed_since_seconds` | gauge | `node` | Leader only. Unix time of deregistration or pod deletion, only while departed |
+| `kconmon_ng_agent_container_started_seconds` | gauge | `node` | Leader only. Unix time of last known container start, absent before first start |
+| `kconmon_ng_controller_callers_unbound_total` | counter | `call`, `reason` | Accepted `register` or `deregister` calls outside normal address binding. Absent until first use |
+| `kconmon_ng_node_agent`                    | gauge   | `node`, `zone`, `state`, `external` | Leader only: the node's agent presence, one-hot over `state` (`registered`, `lost`, `departed`, `absent`, `not_expected`); `external` is `false` for cluster nodes and `true` for [external agents](external-agents.md#presence-registered-lost-departed), keyed by their `agent.nodeName` |
+| `kconmon_ng_node_agent_pod`                | gauge   | `node`, `state`     | Leader only: the node's agent pod, one-hot over `state` (`ready`, `not_ready`, `crashloop`, `pending`, `none`) |
+| `kconmon_ng_controller_informer_synced`    | gauge   | `informer`          | Leader only: `1` once the `nodes` or `pods` informer has its initial list, back to 0 after a 403 until it hears again |
+| `kconmon_ng_controller_degraded`           | gauge   | `reason`            | Leader only: `1` for the reason the leader serves without presence (`forbidden`, `unsynced`, `store`), all `0` when it does not |
+| `kconmon_ng_controller_state_store_errors_total` | counter | `op`        | Leader only: failed reads and writes (`read`, `write`) of the state ConfigMap |
+| `kconmon_ng_controller_kept_overflow`      | gauge   | `kind`              | Leader only, with leader election: entries of the set a leader without presence keeps on its Lease (`departure`, `node`) that the annotation's 128 KiB cap leaves off; `0` normally |
 
 All three external gauges are unlabelled by design. `external_assignments`
 counts **agents, never specs**: a per-agent series would grow with the cluster
 for no operational gain. `external_agents` is updated in the same registry
 callback as `registered_agents` and zeroed with it when a replica loses the
-lease; it exists so that `KconmonAgentsMissing` can subtract bare hosts from
-the registered count, which `expected_agents` (cluster nodes) never
-included.
+lease; a fleet count of your own (a dashboard panel, a rule) subtracts it
+to leave bare hosts out of the registered count, which `expected_agents`
+(cluster nodes) never included.
+
+### Presence and node facts { #presence-leader-only }
+
+Every replica publishes `node_ready` and `node_schedulable` per node and
+zone. A replica stops publishing them after a lease duration without a
+Lease read. Use `min by (node)` to combine replicas. The presence states,
+maintenance, start and departure times come from the leader.
+
+The unbound caller counter distinguishes `first_use` (host network),
+`first_use_pod` (pod UID behind NAT), `legacy` (an older pod without UID),
+`unverified` (no synced informer and no address match) and `binding_off`
+(a call that would fail binding). A registration checked again at sync
+can count again under a first-use reason.
+
+- **One-hot with explicit zeros.** `node_agent` carries all five `state`
+  series of a node, exactly one at `1`; `node_agent_pod` carries all five of
+  its own. A rule can then match `== 1` and see the state end, not wait for a
+  series to go stale. `registered` is an agent that registered and
+  heartbeats. A silent agent reads `lost` after registration expires.
+  A node whose kubelet went silent (Ready Unknown after reporting) can
+  read lost even without a started pod. `absent` requires a responding
+  kubelet. `not_expected` covers nodes outside the DaemonSet plan.
+  Acknowledged stops read `departed` until the departure bound expires
+  unless cordoned beforehand. A first run and leader sync can withhold
+  `node_agent` for up to 60s continuously outside degraded mode.
+  A container restart in place preserves lost, or keeps departed for
+  30s after a graceful stop. A successful registration ends the grace.
+- **Series follow the nodes.** A node that leaves the informer takes all its
+  series with it; a node whose zone label changes moves them to the new
+  `zone`. Start and departure gauges appear only when known.
+- **External agents.** Every host behind the gateway the leader knows gets
+  its own five `node_agent` series with `external="true"`, `node` set to
+  its `agent.nodeName` and `zone` to the zone it registered with, beside a
+  cluster node of the same name if there is one. Only `registered`, `lost`
+  and `departed` ever read `1`, and there is no `node_agent_pod`. Hosts that
+  share a node name report the liveliest of their states. A host lost or
+  departed for 7 days is forgotten and its series go
+  ([External agents](external-agents.md#presence-registered-lost-departed)).
+- **Degraded.** A leader that cannot list nodes or agent pods within 30s, has
+  no right to them (403, degraded at once), or cannot use its state ConfigMap (403, missing,
+  written by a newer controller, unreachable) serves peer lists from
+  registrations, keeping a node whose registration ran out without a
+  `Deregister` (flagged lost) until the mode ends, and acknowledges
+  departures at once, keeping them (on its Lease, whose annotation is capped:
+  `controller_kept_overflow`) until it can write them to the state ConfigMap.
+  It sets
+  `controller_degraded{reason}` (`forbidden`, `unsynced` or `store`, the
+  others `0`) and looks again every minute; a fixed grant, a late sync or a
+  repaired ConfigMap recovers without a failover. A leader with presence
+  degrades the same way (`store`) when it can no longer write the state: at
+  once on a refusal (403, a newer controller's state), after 30s of failing
+  writes otherwise, since a departure it cannot record would turn a planned
+  shutdown into a lost agent. To come back, the leader reads the state and
+  writes it back unchanged: a grant that can read the ConfigMap but not
+  update it stays degraded as `forbidden` instead of turning presence on
+  every minute. While degraded nothing is written in the background, so
+  `state_store_errors_total` grows by at most the minute's own attempt. While degraded,
+  `node_ready` and `node_schedulable` stay (the informer knows them) and
+  `node_agent` and `node_agent_pod` are not exported at all, external
+  agents' included: presence is unknown, and a guessed state would page. A state document that is not
+  JSON is not a reason: the leader goes on with an empty state, counts one
+  `state_store_errors_total{op="read"}` and the next write replaces it.
+- **Before the first decision.** A new leader exports `degraded` at all `0`
+  and no `node_agent` while it waits for its informers and reads the state;
+  they appear once presence is on.
 
 ### On a standby replica
 
 A family appears on `/metrics` on its first write, and most of the table is
 written only by the leader's work. A replica that has never held the lease
 exports `kconmon_ng_build_info`, `expected_agents` (every replica runs the
-node informer), `leader` at `0` and the Go runtime and process families, and
-nothing else from the table. A replica that lost the lease keeps what it
-wrote while leading: `registered_agents`, `external_agents` and
-`external_assignments` drop to `0`, the counters keep their totals. A panel
-or rule that wants the leader's view joins on
-`kconmon_ng_controller_leader == 1`, as `KconmonAgentsMissing` does.
+node and agent pod informers), the two node facts, `leader` at `0` and the Go runtime and process
+families, and nothing else from the table. A replica that lost the lease
+deletes the leader-only presence families, `state_store_errors_total` included, the
+moment it stops leading; of the rest it keeps what it wrote while leading:
+`registered_agents`, `external_agents` and `external_assignments` drop to
+`0`, the counters keep their totals. A panel or rule that wants the leader's
+view joins on `kconmon_ng_controller_leader == 1`.
 
 ## Console
+
+Scrape the console on `config.metricsPort`. The HTTP request counter and
+duration histogram group methods outside GET, HEAD, POST, PUT, PATCH,
+DELETE and OPTIONS under `other`.
 
 The Console exposes its own families under the same prefix, namespaced
 `_console_`, next to the Go runtime (`go_*`) and process (`process_*`)
@@ -350,12 +588,12 @@ exist at `0` from startup, are the exceptions. Read an absent family as zero
 
 | Metric | Type | Labels | Description |
 | --- | --- | --- | --- |
-| `kconmon_ng_console_build_info` | gauge | `version`, `commit` | Build info; the value is always 1 |
+| `kconmon_ng_console_build_info` | gauge | `version`, `commit` | Build info; the value is always 1. The chart's ServiceMonitor adds `node`, the pod's node, to this series only |
 | `kconmon_ng_console_http_requests_total` | counter | `method`, `path`, `status` | Console HTTP requests |
 | `kconmon_ng_console_http_request_duration_seconds` | histogram | `method`, `path` | Request duration |
 | `kconmon_ng_console_events_received_total` | counter | `type` | Controller domain events received by this replica's ingester |
 | `kconmon_ng_console_events_deduped_total` | counter | none | Live events dropped by the WebSocket hub as duplicates another replica already ingested |
-| `kconmon_ng_console_ingester_connected` | gauge | none | 1 while this replica holds an established `WatchEvents` stream to the controller |
+| `kconmon_ng_console_ingester_connected` | gauge | none | 1 while this replica holds an established `WatchEvents` stream to the controller, 0 otherwise from the start; absent when ingestion is off (no controller gRPC address) |
 | `kconmon_ng_console_ingester_reconnects_total` | counter | `reason` | Reconnect attempts: `dial`, `stream`, `capability` |
 | `kconmon_ng_console_ws_clients` | gauge | none | Currently connected WebSocket clients on this replica |
 | `kconmon_ng_console_ws_messages_sent_total` | counter | `topic` | Envelopes handed to a client's send buffer |
@@ -368,7 +606,7 @@ exist at `0` from startup, are the exceptions. Read an absent family as zero
 
 | Metric | Type | Labels | Description |
 | --- | --- | --- | --- |
-| `kconmon_ng_console_store_queries_total` | counter | `query`, `result` | Database queries by generated query name: `ok`, `conflict`, `error` |
+| `kconmon_ng_console_store_queries_total` | counter | `query`, `result` | Database queries by generated query name: `ok`, `conflict`, `error`, `canceled` (the caller gave up, a closed browser tab or a shutdown; a query past its deadline is an `error`) |
 | `kconmon_ng_console_store_query_duration_seconds` | histogram | `query` | Query duration |
 | `kconmon_ng_console_store_pool_conns` | gauge | `state` | Connection pool size: `acquired`, `idle`, `total` |
 | `kconmon_ng_console_events_persisted_total` | counter | `result` | Controller events written to `topology_events`: `ok`, `conflict`, `error` |
@@ -444,6 +682,7 @@ accepted until it shrinks.
 | Metric | Type | Labels | Description |
 | --- | --- | --- | --- |
 | `kconmon_ng_console_mtr_snapshots_total` | counter | `result` | MTR traces projected into path history: `new-path`, `repeat`, `error` |
+| `kconmon_ng_console_traces_persisted_total` | counter | `result` | Episode runs. `ok` recorded, `conflict` already stored, `invalid` unreadable report, `error` failed write. Check rising errors for missing history |
 | `kconmon_ng_console_enrichment_cache_total` | counter | `result` | Hop addresses the TTL cache was asked about: `hit`, `miss` |
 | `kconmon_ng_console_enrichment_lookups_total` | counter | `source`, `result` | Source lookups run for cache misses: `rdns\|asn\|city` × `ok\|miss\|error` |
 
@@ -476,9 +715,11 @@ series pinned at zero would read as "working and finding nothing".
 | Metric | Type | Labels | Description |
 | --- | --- | --- | --- |
 | `kconmon_ng_console_k8s_events_total` | counter | `result` | Kubernetes events the reader decided about: `stored`, `duplicate`, `filtered`, `error` |
-| `kconmon_ng_console_webhook_deliveries_total` | counter | `result` | Webhook deliveries reaching a terminal decision: `ok`, `failed`, `filtered` |
+| `kconmon_ng_console_webhook_deliveries_total` | counter | `result` | Webhook deliveries reaching a terminal decision: `ok`, `failed`, `filtered`; `ok` and `failed` are exported at 0 from the start |
 | `kconmon_ng_console_webhook_suppressed_total` | counter | `event` | Alert edges a maintenance window held back: `alert.fired`, `alert.resolved` |
 | `kconmon_ng_console_webhook_maintenance_read_errors_total` | counter | none | Alert watcher polls whose maintenance-window read failed |
+| `kconmon_ng_console_webhook_endpoint_failing` | gauge | `endpoint` | 1 while an enabled endpoint's last delivery failed after all retries and none succeeded since, else 0; 0 for 10 minutes after the endpoint is disabled or deleted |
+| `kconmon_ng_console_webhook_endpoint_last_delivery_timestamp_seconds` | gauge | `endpoint` | Unix time, whole seconds, of an enabled endpoint's last delivery outcome; no series before its first |
 
 `k8s_events_total{result="duplicate"}` is the normal outcome of a relist, not
 a failure: `kubernetesContext.resyncInterval` forces a periodic list, and
@@ -499,6 +740,18 @@ artefact. `filtered` is the steady state of an endpoint that does not
 subscribe to the event (the equivalent of `repeat` above), and a disabled
 endpoint is not counted at all, since a switched-off endpoint that kept
 incrementing a series would read as a working one.
+
+`webhook_endpoint_failing` and `webhook_endpoint_last_delivery_timestamp_seconds`
+are the endpoint's row (`failures`, `last_attempt`) read back every 15s and
+after each delivery outcome, one series per enabled endpoint keyed by its id;
+a disabled or deleted endpoint reads 0 for 10 minutes, so a page on it
+resolves at once although the rules hold a vanished series, then loses its
+series. Every replica reads the same row, so the replicas agree whichever of
+them delivered; a replica that cannot read the rows for a minute drops its
+series rather than hold a stale value. They are what
+`KconmonConsoleWebhookDeliveryFailing` reads. A delivery whose retries a
+console shutdown cut short counts as `failed` in `webhook_deliveries_total`
+and leaves the row as it was: the endpoint did not get to answer.
 
 `webhook_suppressed_total` counts each edge once, when the window holds it: a
 held `alert.fired` delivered after the window closes is not counted again.
@@ -521,23 +774,134 @@ there in the resolved row), and each was rejected for the same two reasons:
 unbounded cardinality fed by whatever the cluster (or an operator's keyboard)
 decides to emit, and operator-typed strings landing in long-term storage.
 Per-endpoint outcome lives on the `webhooks` row, where a bounded
-per-endpoint fact belongs. Per-hop RTT already has an agent metric with
+per-endpoint fact belongs; the two `webhook_endpoint_*` gauges mirror that
+row under the endpoint's id, a value the console generates, one series per
+configured endpoint. Per-hop RTT already has an agent metric with
 `hop_ip` in its label set (`kconmon_ng_mtr_hop_rtt_seconds`); the Console did
 not add a second one, which is why the per-hop trend chart in the MTR
 Explorer reads snapshot history, not Prometheus.
 
+## The node label on agent targets
+
+Since 3.0.0 every agent target carries `node`, the Kubernetes name of the
+node the agent runs on, as a target label: it lands on the agent's `up` and
+on every series the agent exports. A rule can then tie an agent that stopped
+answering to its node without asking the controller, which is exactly the
+case where the controller, or the node it ran on, is what failed. The value
+is the agent's own `source_node` and the controller's `node` on the
+[presence gauges](#presence-leader-only).
+
+- **The chart's agent `ServiceMonitor`** (`serviceMonitor.enabled`) relabels
+  `__meta_kubernetes_pod_node_name` to `node`, in every
+  `agent.metrics.detail` mode.
+- **External agents** get `node` from the controller's
+  [SD target labels](external-agents.md#plain-prometheus), the node name
+  the host registered with, together with `zone`, `external="true"` and
+  `agent_id`. The chart's `ScrapeConfig` and a plain `http_sd_configs` job
+  keep them as they come; there is nothing to add.
+- **The controller's targets get no `node`.** Its `node_*` gauges carry their
+  own; with Prometheus' default `honor_labels: false` a target label of the
+  same name would move theirs to `exported_node`, and every presence rule
+  would read the controller's own node. Keep the relabel off the controller
+  in your own configs too.
+
+Scraping the agents without the chart's `ServiceMonitor`, add the same
+relabel. A `PodMonitor`:
+
+```yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: kconmon-ng-agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kconmon-ng
+      app.kubernetes.io/instance: kconmon-ng # the release name
+      app.kubernetes.io/component: agent
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+```
+
+Plain Prometheus, a job for the agents alone:
+
+```yaml
+scrape_configs:
+  - job_name: kconmon-ng-agent
+    kubernetes_sd_configs:
+      - role: endpoints
+        namespaces:
+          names: [kconmon-ng] # the release namespace
+    relabel_configs:
+      - source_labels:
+          - __meta_kubernetes_service_label_app_kubernetes_io_name
+          - __meta_kubernetes_service_label_app_kubernetes_io_component
+          - __meta_kubernetes_endpoint_port_name
+        regex: kconmon-ng;agent;metrics
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+```
+
+One job for the agents and the controller together, as in
+[the install guide](getting-started/install-15-min.md#no-prometheus-operator),
+writes `node` on the agent targets only:
+
+```yaml
+      - source_labels:
+          - __meta_kubernetes_service_label_app_kubernetes_io_component
+          - __meta_kubernetes_pod_node_name
+        regex: agent;(.+)
+        target_label: node
+```
+
+VictoriaMetrics: vm-operator's Prometheus converter turns the chart's
+`ServiceMonitor` (or your `PodMonitor`) into a `VMServiceScrape`
+(`VMPodScrape`) with the relabeling under `relabelConfigs`, so a converted
+object needs nothing. Written by hand:
+
+```yaml
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: kconmon-ng-agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kconmon-ng
+      app.kubernetes.io/instance: kconmon-ng # the release name
+      app.kubernetes.io/component: agent
+  endpoints:
+    - port: metrics
+      path: /metrics
+      relabelConfigs:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+```
+
+A `VMPodScrape` takes the same `relabelConfigs` under
+`podMetricsEndpoints`, and vmagent with `-promscrape.config` reads the plain
+Prometheus job above as is. Whatever you write, keep `kconmon` in the job
+name: the bundled dashboards filter on `job=~".*kconmon.*"`.
+
 ## Default alerting rules
 
 Deployed when `prometheusRule.enabled: true`. The rules live in the chart
-(`charts/kconmon-ng/templates/_rules.tpl`), not in Helm values: each one has an
-`enabled` toggle plus its tunable numbers under
-`prometheusRule.<alertName>.{enabled,threshold,for,severity}`, and extra rules
-are appended verbatim under `prometheusRule.additionalRules`. Metric names in
-`expr` are printed from `config.metricsPrefix` directly. The chart README's
-"Alerting rules" section documents every knob and the reasoning behind each
-rule. Every built-in alert carries a `runbook_url` to its section in
-[Alert runbooks](reference/alerts.md) and a `namespace` label with the release
-namespace.
+(`charts/kconmon-ng/templates/_rules_*.tpl`), not in Helm values: each alert has
+`enabled`, `for`, `severity` and `labels` plus the thresholds it names under
+`prometheusRule.<alertName>`, and extra rules are appended verbatim under
+`prometheusRule.additionalRules`. Metric names in `expr` are printed from
+`config.metricsPrefix` directly. Every built-in alert carries a `runbook_url`
+to its section in [Alert runbooks](reference/alerts.md), which lists every
+alert with its condition, what keeps it quiet and its timings, a `scope`
+label with its level, and a `namespace` label with the release namespace.
+[How alerting works](alerting/index.md) explains the contract and the
+guarantees; the chart README's "Alerting rules" section documents the groups,
+the records and the reasoning behind the expressions.
 
 The Grafana dashboards in `dashboards/` get the same substitution: the chart
 rewrites `kconmon_ng_` to `<config.metricsPrefix>_` in every panel as it
@@ -553,371 +917,64 @@ in the UI, and neither layer implies or touches the other. The two-layer
 story, including how not to get paged twice, lives in
 [Set up alerting](scenarios/set-up-alerting.md).
 
-```yaml
-- alert: UDPLossHigh
-  expr: kconmon_ng_udp_packet_loss_ratio > 0.5
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: High UDP packet loss detected between nodes
+### Rule groups
 
-- alert: TCPChecksFailing
-  expr: >-
-    sum by (source_node, destination_node, source_zone, destination_zone)
-    (rate(kconmon_ng_tcp_results_total{result="fail"}[5m]))
-    /
-    sum by (source_node, destination_node, source_zone, destination_zone)
-    (rate(kconmon_ng_tcp_results_total[5m])) > 0.05
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: More than 5% of TCP probes on a pair are failing
+The `PrometheusRule` holds [four rule groups](alerting/index.md#rule-groups-and-engines)
+with explicit intervals. At each `evaluationInterval` (30s),
+`kconmon-verdicts` turns raw probe counters into 0/1 verdicts and ratios per
+pair and node, `kconmon-records` writes the records the alerts read, and
+`kconmon-alerts` evaluates the alerts. The `kconmon-slow` group evaluates
+flapping, chronic loss and baselines over 24h and 7d windows at each
+`slowInterval` (5m). Some records depend on earlier samples
+in their group, including their own prior state. Explicit read windows
+allow for delayed writes. The windows
+follow `prometheusRule.resolution`: the fast window is max(1m, 4 ×
+resolution), so the rules see the same thing at a 15s scrape and at a 60s
+scrape with VictoriaMetrics deduplication, only later.
 
-- alert: PathMTUBlackHole
-  # The value is the smallest path MTU that crossed in the last 10m, not the ratio. The second arm
-  # (sustainedThreshold over 30m, at least two losses, one in the last 10m) catches one black-holed
-  # ECMP path.
-  expr: >-
-    min by (source_node, destination_node, source_zone, destination_zone)
-    (min_over_time(kconmon_ng_pmtu_bytes[10m]))
-    and on (source_node, destination_node, source_zone, destination_zone)
-    (
-      (
-        sum by (source_node, destination_node, source_zone, destination_zone)
-        (rate(kconmon_ng_pmtu_results_total{result="fail"}[10m]))
-        /
-        sum by (source_node, destination_node, source_zone, destination_zone)
-        (rate(kconmon_ng_pmtu_results_total[10m]))
-        > 0.5
-      )
-      or
-      (
-        sum by (source_node, destination_node, source_zone, destination_zone)
-        (rate(kconmon_ng_pmtu_results_total{result="fail"}[30m]))
-        /
-        sum by (source_node, destination_node, source_zone, destination_zone)
-        (rate(kconmon_ng_pmtu_results_total[30m]))
-        > 0.1
-        and on (source_node, destination_node, source_zone, destination_zone)
-        sum by (source_node, destination_node, source_zone, destination_zone)
-        (increase(kconmon_ng_pmtu_results_total{result="fail"}[30m]))
-        >= 2
-        and on (source_node, destination_node, source_zone, destination_zone)
-        sum by (source_node, destination_node, source_zone, destination_zone)
-        (increase(kconmon_ng_pmtu_results_total{result="fail"}[10m]))
-        > 0
-      )
-    )
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: Full-size datagrams on a pair are lost with no ICMP frag-needed
+Without the Prometheus Operator, let the chart render the groups as a
+ConfigMap as well or instead (`prometheusRule.kinds: [ConfigMap]`: one key,
+`kconmon-ng-rules.yaml`, to mount into vmalert's `-rule` or Prometheus's
+`rule_files`), or take them out of the rendered object:
 
-- alert: ZonePathMTUBlackHole
-  # The same verdict per zone pair, only where Prometheus holds no per-pair pmtu series
-  # (agent.metrics.detail: zone-only); shares the prometheusRule.pathMtuBlackHole knobs.
-  expr: >-
-    (
-      (
-        sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total{result="fail"}[10m]))
-        /
-        sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total[10m]))
-        > 0.5
-      )
-      or
-      (
-        sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total{result="fail"}[30m]))
-        /
-        sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total[30m]))
-        > 0.1
-        and on (source_zone, destination_zone)
-        sum by (source_zone, destination_zone) (increase(kconmon_ng_zone_pmtu_results_total{result="fail"}[30m]))
-        >= 2
-        and on (source_zone, destination_zone)
-        sum by (source_zone, destination_zone) (increase(kconmon_ng_zone_pmtu_results_total{result="fail"}[10m]))
-        > 0
-      )
-    )
-    unless on (source_zone, destination_zone)
-    count by (source_zone, destination_zone) (kconmon_ng_pmtu_results_total)
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: Full-size datagrams between a zone pair are lost with no ICMP frag-needed
-
-- alert: NodeUnreachable
-  # A pair counts as failing above 0.5 of its TCP probes (fixed); the last clause is minPeers.
-  expr: >-
-    (
-      count by (destination_node, destination_zone) (
-        (
-          sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total{result="fail"}[5m]))
-          /
-          sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total[5m]))
-        ) > 0.5
-      )
-      /
-      count by (destination_node, destination_zone) (
-        sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0
-      )
-    ) > 0.5
-    and on (destination_node, destination_zone)
-    count by (destination_node, destination_zone) (
-      sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0
-    ) >= 2
-  for: 5m
-  labels:
-    severity: critical
-  annotations:
-    summary: Most peers cannot reach one node over TCP
-
-- alert: NodeIsolated
-  # The same, grouped by source_node: one node that cannot reach most of the peers it probes.
-  expr: >-
-    (
-      count by (source_node, source_zone) (
-        (
-          sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total{result="fail"}[5m]))
-          /
-          sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total[5m]))
-        ) > 0.5
-      )
-      /
-      count by (source_node, source_zone) (
-        sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0
-      )
-    ) > 0.5
-    and on (source_node, source_zone)
-    count by (source_node, source_zone) (
-      sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0
-    ) >= 2
-  for: 5m
-  labels:
-    severity: critical
-  annotations:
-    summary: One node cannot reach most of its peers over TCP
-
-- alert: PairWentSilent
-  # First half: pairs the plan still assigns. Second half: sources that export no plan at all
-  # (an agent older than 2.3.0, or one that stopped being scraped).
-  expr: >-
-    (
-      (
-        sum by (source_node, destination_node)
-        (rate(kconmon_ng_tcp_results_total[1h] offset 5m)) > 0
-        unless
-        sum by (source_node, destination_node)
-        (rate(kconmon_ng_tcp_results_total[5m])) > 0
-      )
-      and on (source_node, destination_node)
-      (kconmon_ng_probe_intended == 1)
-    )
-    or
-    (
-      (
-        sum by (source_node, destination_node)
-        (rate(kconmon_ng_tcp_results_total[1h] offset 5m)) > 0
-        unless
-        sum by (source_node, destination_node)
-        (rate(kconmon_ng_tcp_results_total[5m])) > 0
-      )
-      unless on (source_node)
-      kconmon_ng_probe_intended
-    )
-  for: 10m
-  labels:
-    severity: warning
-  annotations:
-    summary: No probe results at all from a pair that was reporting an hour ago
-
-- alert: DNSChecksFailing
-  expr: >-
-    sum by (source_node, source_zone, host, resolver)
-    (rate(kconmon_ng_dns_results_total{result="fail"}[5m]))
-    /
-    sum by (source_node, source_zone, host, resolver)
-    (rate(kconmon_ng_dns_results_total[5m])) > 0.05
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: More than 5% of DNS resolutions for a host are failing
-
-- alert: ExternalChecksFailing
-  expr: >-
-    sum by (source_node, source_zone, target, target_kind, check_type)
-    (rate(kconmon_ng_external_results_total{result="fail"}[5m]))
-    /
-    sum by (source_node, source_zone, target, target_kind, check_type)
-    (rate(kconmon_ng_external_results_total[5m])) > 0.1
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: More than 10% of external checks for a target are failing
-
-# The three protocol families are joined with label_replace/or, not a __name__ regex union:
-# rate() drops __name__, so a union collapses the families into duplicate labelsets and the
-# whole expression fails evaluation with "vector cannot contain metrics with the same labelset".
-- alert: ZoneChecksFailing
-  expr: >-
-    sum by (source_zone, destination_zone) (
-    label_replace(rate(kconmon_ng_zone_tcp_results_total{result="fail"}[5m]), "proto", "tcp", "", "")
-    or label_replace(rate(kconmon_ng_zone_udp_results_total{result="fail"}[5m]), "proto", "udp", "", "")
-    or label_replace(rate(kconmon_ng_zone_icmp_results_total{result="fail"}[5m]), "proto", "icmp", "", "")
-    )
-    /
-    sum by (source_zone, destination_zone) (
-    label_replace(rate(kconmon_ng_zone_tcp_results_total[5m]), "proto", "tcp", "", "")
-    or label_replace(rate(kconmon_ng_zone_udp_results_total[5m]), "proto", "udp", "", "")
-    or label_replace(rate(kconmon_ng_zone_icmp_results_total[5m]), "proto", "icmp", "", "")
-    )
-    > 0.05
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: More than 5% of all probes between a zone pair are failing
-
-- alert: ZoneLossHigh
-  expr: >-
-    (sum by (source_zone, destination_zone) (
-    label_replace(rate(kconmon_ng_zone_udp_packets_sent_total[5m]), "proto", "udp", "", "")
-    or label_replace(rate(kconmon_ng_zone_icmp_packets_sent_total[5m]), "proto", "icmp", "", "")
-    )
-    -
-    sum by (source_zone, destination_zone) (
-    label_replace(rate(kconmon_ng_zone_udp_packets_received_total[5m]), "proto", "udp", "", "")
-    or label_replace(rate(kconmon_ng_zone_icmp_packets_received_total[5m]), "proto", "icmp", "", "")
-    ))
-    /
-    sum by (source_zone, destination_zone) (
-    label_replace(rate(kconmon_ng_zone_udp_packets_sent_total[5m]), "proto", "udp", "", "")
-    or label_replace(rate(kconmon_ng_zone_icmp_packets_sent_total[5m]), "proto", "icmp", "", "")
-    )
-    > 0.1
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: A zone pair is losing more than 10% of its probe packets
-
-- alert: KconmonAgentsMissing
-  # Standbys hold no agents by design, so only the lease holder's counts are evidence.
-  # External agents are registered but never expected, so they are subtracted; the
-  # `or registered * 0` keeps the rule firing on a controller too old to export the gauge.
-  expr: >-
-    (kconmon_ng_controller_expected_agents
-    - (kconmon_ng_controller_registered_agents
-    - (kconmon_ng_controller_external_agents or kconmon_ng_controller_registered_agents * 0)) > 0)
-    and (kconmon_ng_controller_leader == 1)
-  for: 10m
-  labels:
-    severity: warning
-  annotations:
-    summary: Fewer kconmon-ng agents registered than expected
-
-- alert: KconmonControllerDown
-  expr: absent(kconmon_ng_controller_leader == 1)
-  for: 5m
-  labels:
-    severity: critical
-  annotations:
-    summary: No active kconmon-ng controller leader
-
-- alert: KconmonExternalAgentDown
-  # Off by default (prometheusRule.externalAgentDown.enabled): the job exists only with
-  # the chart's ScrapeConfig or the plain-Prometheus job from the external-agents page.
-  expr: up{job=~".*agent-external.*"} == 0
-  for: 5m
-  labels:
-    severity: warning
-  annotations:
-    summary: External kconmon-ng agent {{ $labels.node }} is not answering scrapes
+```bash
+helm template kconmon-ng oci://ghcr.io/esdmitrii/charts/kconmon-ng -f my-values.yaml \
+  --set prometheusRule.enabled=true \
+  --show-only templates/observability/prometheusrule.yaml | yq '.spec' > kconmon-rules.yaml
+promtool check rules kconmon-rules.yaml
 ```
 
-Fourteen rules, thirteen of them on by default; `KconmonExternalAgentDown` ships off
-because its job only exists once external agents are
-[scraped](external-agents.md#scraping-external-agents). `expr`/`for`/`severity`
-above are what the chart renders at its default knob values; the
-`annotations` are abridged; what ships carries a templated `summary` naming
-the pair (the zones, for the zone rules) and the measured value, a short
-`description` of what to check first, and a `runbook_url` into the
-[alert runbooks](reference/alerts.md).
+Render again on every chart upgrade: the rules change with the chart.
 
-`KconmonAgentsMissing` subtracts `kconmon_ng_controller_external_agents`
-from `registered`: `registered` counts external agents while `expected`
-(cluster nodes) does not, so without it one bare host would mask one
-missing cluster node. `or registered * 0` stands in for that gauge on a
-controller image older than 2.4.0, so the rule keeps firing there rather than
-matching nothing. `KconmonExternalAgentDown` reads Prometheus' own `up` for
-the external-agent job and carries the SD labels (`node`, `zone`, `instance`)
-into its annotations. It also matches a custom
-`scrapeConfig.externalAgents.jobName` that lacks `agent-external`; a
-hand-written plain-Prometheus job still needs `agent-external` in its name.
+### Running them on VictoriaMetrics
 
-**`PairWentSilent` is the only one that fires on an absence, and it exists
-because the ratio rules cannot.** A rule like `TCPChecksFailing` divides a
-pair's failing probes by that same pair's total, so a link that stops
-reporting altogether has neither a numerator nor a denominator: the division
-produces no sample at all, the rule stays quiet, and the worst failure, a
-link nobody is measuring any more, reads exactly like a link that never
-fails. It is written as `unless` rather than `rate(...) == 0` because a
-series that is no longer scraped does not go to zero, it ceases to exist, and
-`A unless B` is a difference of label sets: everything probed an hour ago,
-minus everything still being probed. The grouping is just `(source_node,
-destination_node)` on purpose: matching on the four peer labels would read a
-zone relabel as one pair disappearing and another appearing, and fire on a
-rename.
+vmalert evaluates the same rules; the chart's tests run every scenario in both
+engines. Five settings matter:
 
-The join on `kconmon_ng_probe_intended` (since 2.3.0) keeps the rule to
-pairs the plan still assigns. A pair the plan drops, because a node left or
-a sparse plan reshuffled, loses its `probe_intended` series at once while its
-counters linger for up to 10 minutes and its rate for an hour; without the
-join it would page for that hour. The second half covers a source that
-exports no plan at all: an agent older than 2.3.0, or an agent that stopped
-being scraped, whose `probe_intended` goes stale with it. The 1h lookback is
-also the alert's lifetime: once the silence is an hour old the offset window
-empties, the pair leaves the left-hand side and the alert resolves, so a node
-removed on purpose gets one bounded warning for its own outbound pairs, while
-a node that is gone for good belongs to `KconmonAgentsMissing`. The full
-reasoning, including why a rollout does not page anyone, is in the chart
-README's "Alerting rules" section.
+- `prometheusRule.resolution`: set it to max(scrape interval,
+  `-dedup.minScrapeInterval`). The chart cannot see the dedup interval, and
+  windows sized for 15s on 60s data are too short.
+- `prometheusRule.evalDelay`: keep it equal to vmalert's `-rule.evalDelay`
+  (30s by default, meant to match vmselect's `-search.latencyOffset`).
+- `-search.maxQueryLen` on vmselect (16384 bytes by default): the longest
+  built-in rule stays under 15,872 bytes at the longest metric prefix the
+  schema allows, so do not lower it.
+- Set `-remoteWrite.url` on vmalert. Recording rules require a write
+  destination. Check both recording groups if KconmonRecordsMissing fires.
+- `-remoteRead.url` on vmalert: without it vmalert forgets on a restart how
+  long each alert has been active, so a firing alert goes back to pending and
+  waits its `for` again.
 
-### One alert per node instead of one per pair
+### What the rules cost
 
-A node that stays registered while its peers cannot reach it (a host
-firewall, a NetworkPolicy, the node's CNI datapath) fails every pair that
-touches it, so one such node on a 100-node cluster raises about 200 pair
-alerts next to one `NodeUnreachable`. These inhibit rules let the node-level
-alert stand for the pairs it explains:
-
-```yaml
-inhibit_rules:
-  - source_matchers: [alertname="NodeUnreachable"]
-    target_matchers: [alertname=~"TCPChecksFailing|UDPLossHigh|PathMTUBlackHole"]
-    equal: [destination_node]
-  - source_matchers: [alertname="NodeIsolated"]
-    target_matchers: [alertname=~"TCPChecksFailing|UDPLossHigh|PathMTUBlackHole"]
-    equal: [source_node]
-```
-
-The chart does not configure Alertmanager; paste this into your Alertmanager
-configuration (with kube-prometheus-stack: `alertmanager.config.inhibit_rules`).
-
-A node that stops altogether is a different signal, and `NodeUnreachable`
-does not page for it. Its agent stops heartbeating, the controller drops it
-after `controller.agentTtl` (Helm: `config.controllerAgentTtl`, 30s) and the
-peers stop probing it. Their counters towards it freeze after a few failed
-probes, so the pair failure ratio sits above 0.5 for about a minute, short of
-the rule's five, and then the pairs have no rate at all. The dead node pages as `KconmonAgentsMissing`
-after its 10 minutes, and its own outbound pairs as `PairWentSilent`.
-`NodeUnreachable` is for the node that stays registered while traffic to it
-fails.
+Most verdict records read each pair's counters over the fast window once
+per evaluation. The node episode verdict (`kconmon:node_episode:bool`, the
+fast per-node verdict NodeNetworkFlapping counts) is the expensive one: it
+reads every pair of a node in both directions, about 1.25 million series
+reads per evaluation at 150 nodes in full mesh and about 45 thousand at 125
+nodes in sparse mode (estimates, not measured on a TSDB yet). Sparse mode
+(`topology.mode`) is what keeps a large cluster cheap; see
+[Scaling and cardinality](#scaling-and-cardinality).
 
 ## Scaling and cardinality
 
@@ -928,40 +985,71 @@ a Prometheus that stopped fitting in memory.
 ### What one pair costs
 
 Every directed pair keeps these peer-labelled families
-(`internal/metrics/prometheus.go`; each histogram uses the 13-bucket scale):
+(`internal/metrics/prometheus.go`; the histograms use the scales from the top of this page):
 
 | Families | Kind | Series per directed pair |
 | --- | --- | --- |
-| `tcp_connect_duration_seconds`, `tcp_total_duration_seconds`, `udp_rtt_seconds`, `icmp_rtt_seconds` | 4 histograms | 64: each is 13 buckets + `+Inf` + `_sum` + `_count` = 16 |
+| `tcp_connect_duration_seconds`, `tcp_total_duration_seconds`, `udp_rtt_seconds`, `icmp_rtt_seconds` | 4 histograms | 66: each is 13 buckets + `+Inf` + `_sum` + `_count` = 16, and `tcp_connect_duration_seconds` 18 with its 15 buckets (3.0.0+) |
 | `udp_jitter_seconds`, `udp_packet_loss_ratio`, `icmp_packet_loss_ratio` | 3 gauges | 3 |
 | `pmtu_bytes`, `pmtu_probe_bytes` | 2 gauges | 2 |
 | `probe_intended` | 1 gauge | 1 |
+| `pair_order` | 1 gauge | 1 |
 | `tcp_results_total`, `udp_results_total`, `icmp_results_total`, `pmtu_results_total` | 4 counters | 8, two per family by `result` |
+| `udp_packets_sent_total`, `udp_packets_received_total` | 2 counters | 2 (3.0.0+) |
 
-That is **78 active series per directed pair** with the default checkers on.
-Pairs are ordered
+That is **83 active series per directed pair** with the default checkers on
+(`TestSeriesPerDirectedPair` in `internal/agent/series_budget_test.go` counts
+them from a real registry). `tcp_failures_total` is not in the count: a pair
+has one series per reason it has failed with, so none while it is healthy and
+up to 7 more while it fails with every reason. Pairs are ordered
 (node A probes B *and* B probes A), so N nodes make N×(N−1) directed pairs:
 
-| Nodes | Directed pairs | Active series at 78/pair |
+| Nodes | Directed pairs | Active series at 83/pair |
 | --- | --- | --- |
-| 10 | 90 | ~7.0k |
-| 50 | 2,450 | ~191k |
-| 100 | 9,900 | ~772k |
+| 10 | 90 | ~7.5k |
+| 50 | 2,450 | ~203k |
+| 100 | 9,900 | ~822k |
 
 The MTR families (`mtr_triggered_total`, `mtr_hops`, `mtr_hop_rtt_seconds`)
-appear for a pair only after a failed probe triggered a trace. DNS and HTTP
+appear for a pair only after the agent selects it for an episode trace. DNS and HTTP
 scale differently (hosts × resolvers × nodes and URLs × nodes, linear in N)
 and are negligible next to the mesh.
 
-### The proven envelope
+### Topology support
 
-**50–100 nodes is the production-proven envelope at full detail.** At 100
-nodes, budget ~0.77M active series for kconmon-ng alone and size Prometheus
-accordingly. Above that the quadratic growth is unforgiving: 300 nodes is
-~7.0M series. The valve below cuts what Prometheus keeps by an order of
-magnitude by configuration alone; what it cannot change is that the agents
-still *probe* the full N×N mesh, which is what `topology.mode: sparse`
-(since v2.3.0) trims. Do not plan a 1000-node deployment on these defaults.
+| Nodes | Full mesh | Sparse | Recommended plan |
+|---|---|---|---|
+| 2 to 75 | Supported | Supported, small fleets can fall back to full | Full |
+| 76 to 150 | Experimental | Supported | Sparse |
+| Above 150 | Outside the tested range | Outside the tested range | Measure before rollout |
+
+The 75-node boundary is provisional. Helm does not know the fleet size.
+Check the deployed topology during upgrades and preserve an explicit choice.
+The chart ships `topology.mode: sparse`, `topology.sparse.autoThreshold: 76`
+and `topology.sparse.probersPerNode: 6`. That is full mesh through 75 nodes and
+sparse above. To keep full mesh for every fleet size, set
+`topology.mode: full`. In sparse mode an explicit `autoThreshold` above
+the fleet size also selects full mesh.
+
+Count directed paths before adding any extra edges for missing zone pairs.
+Full mesh uses N × (N − 1). Sparse uses N × min(k, N − 1) for k probers
+when the size threshold does not force full mesh.
+
+| Nodes | Full | Sparse, k = 4 | Sparse, k = 6 |
+|---:|---:|---:|---:|
+| 7 | 42 | 28 | 42 |
+| 20 | 380 | 80 | 120 |
+| 50 | 2450 | 200 | 300 |
+| 68 | 4556 | 272 | 408 |
+| 75 | 5550 | 300 | 450 |
+| 76 | 5700 | 304 | 456 |
+| 100 | 9900 | 400 | 600 |
+| 125 | 15500 | 500 | 750 |
+| 150 | 22350 | 600 | 900 |
+
+Changing metric detail reduces stored series. Only topology changes how
+many paths agents probe. At 125 sparse nodes, check group evaluation time
+against the one-second target under representative load.
 
 ### Levers that exist today
 
@@ -973,14 +1061,14 @@ still *probe* the full N×N mesh, which is what `topology.mode: sparse`
 
   | `agent.metrics.detail` | Per directed pair | What remains |
   | --- | --- | --- |
-  | `full` (default) | 78 series | everything |
-  | `counters-only` | 14 series | drops the four per-pair histograms; gauges and result counters stay, every pair alert keeps firing |
-  | `zone-only` | 0 series | drops every series naming a `destination_node`; the zone family (76 series per agent and destination zone), the per-agent `agent_pmtu_probe_bytes` gauge and the linear DNS/HTTP/external families stay |
+  | `full` (default) | 83 series | everything |
+  | `counters-only` | 17 series | drops the four per-pair histograms; gauges, result counters, the UDP packet counters and `tcp_failures_total` stay, every pair alert keeps firing |
+  | `zone-only` | 0 series | drops every series naming a `destination_node`; the zone family (79 series per agent and destination zone), the per-agent `agent_pmtu_probe_bytes` and CPU starvation gauges, both break counters and the linear DNS/HTTP/external families stay |
 
-  At 100 nodes: ~0.77M series at `full`, ~0.14M at `counters-only`, and at
-  `zone-only` about 30k for the zone family in four zones, linear in N. Each
-  agent exports its own view of the zone family (64 histogram series, 8
-  result counters, 4 packet counters per destination zone), and Prometheus
+  At 100 nodes: ~0.82M series at `full`, ~0.17M at `counters-only`, and at
+  `zone-only` about 31k for the zone family in four zones, linear in N. Each
+  agent exports its own view of the zone family (66 histogram series, 8
+  result counters, 4 packet counters and 1 order gauge per destination zone), and Prometheus
   keeps one set per scraped agent. The valve renders as
   `metricRelabelings` on the agent `ServiceMonitor` and, since 2.4.0, on the
   external-agent `ScrapeConfig` as well (one shared template, so a bare host
@@ -1012,8 +1100,8 @@ still *probe* the full N×N mesh, which is what `topology.mode: sparse`
   reading 0.
 - **Disable checkers you do not need** (`config.checkers.<type>.enabled`).
   Each protocol takes its whole per-pair family with it once the agents
-  restart, which a `helm upgrade` does: TCP off saves 34 series/pair (it
-  owns two of the four histograms), UDP off 20, ICMP off 19, path MTU off 4.
+  restart, which a `helm upgrade` does: TCP off saves 36 series/pair (it
+  owns two of the four histograms), UDP off 22, ICMP off 19, path MTU off 4.
 - **Drop only what you never query.** `counters-only` is the broad version of
   this; for something narrower (one histogram, one protocol) write your own
   `metric_relabel_configs` as above, or bring your own `ServiceMonitor` in
@@ -1034,22 +1122,26 @@ registered. The agent DaemonSet tolerates `node.kubernetes.io/unschedulable`,
 so a cordoned node keeps its agent; before 2.5.2 the count left cordoned nodes
 out while their agents still registered, so each cordoned node could hide one
 missing agent elsewhere. A cordoned node whose agent is gone (drained and
-powered off for maintenance) is not expected and does not fire. Two default rules cover the failure modes, and a third, off by
-default, watches the hosts outside the cluster:
+powered off for maintenance) is not expected and does not fire.
 
-- `KconmonAgentsMissing` (warning) fires when registered in-cluster agents
-  stay below the expected count for 10m: agents failing to register or
-  crash-looping. Since 2.4.0 the registered count has
-  `kconmon_ng_controller_external_agents` subtracted first, so a bare host
-  through the gateway cannot stand in for a missing node.
-- `KconmonControllerDown` (critical) fires when no controller reports itself
-  leader for 5m: the control plane is down. Agents keep probing the last peer
-  list they received, so the per-pair and zone rules still evaluate, but
-  `KconmonAgentsMissing` reads only a leader's counts and goes quiet, and
-  nodes that join or leave are not picked up.
-- `KconmonExternalAgentDown` (warning, `prometheusRule.externalAgentDown.enabled`)
-  fires when an external agent the controller's SD endpoint lists sits at
-  `up == 0` for 5m. The agent still registers, or the target would have left
-  the list, so the usual cause is the host firewall or the monitoring
-  namespace's egress policy blocking `metricsPort`; on most CNIs that egress
-  is NATed to a node IP, so the host must admit the node CIDR.
+Since 3.0.0 the agent alerts work per node from the presence gauges
+(`kconmon_ng_node_agent`, `kconmon_ng_node_agent_pod`) and the scrape's `up{node}`, not from the
+counts, and the controller watches itself through its own gauges:
+
+- [KconmonAgentsMissing](reference/alerts.md#kconmonagentsmissing): a Ready
+  node without a working agent (pod pending, crashlooping, not ready or
+  absent, or the agent lost while the node is reachable).
+- [KconmonAgentNotReporting](reference/alerts.md#kconmonagentnotreporting):
+  an agent registered and probing that Prometheus does not scrape.
+- [KconmonAgentUnresponsive](reference/alerts.md#kconmonagentunresponsive)
+  and [KconmonAgentStarved](reference/alerts.md#kconmonagentstarved): an agent
+  that does not answer its peers' TCP probes, or starves on CPU.
+- [KconmonControllerDown](reference/alerts.md#kconmoncontrollerdown),
+  [KconmonControllerNotScraped](reference/alerts.md#kconmoncontrollernotscraped)
+  and [KconmonControllerDegraded](reference/alerts.md#kconmoncontrollerdegraded):
+  no leader, no controller data, or a leader without its informers or its
+  state ConfigMap. Agents keep probing the last peer list they received, so
+  the network alerts still evaluate, but the presence facts are gone and the
+  node alerts fall back to what Prometheus and the peers see.
+- [KconmonExternalAgentDown](reference/alerts.md#kconmonexternalagentdown):
+  an external agent the controller holds lost.

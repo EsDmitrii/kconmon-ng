@@ -1,0 +1,53 @@
+# A firing NodeUplinkDegraded{n5} through a 5m scrape gap on every target, and beside a brief fast majority.
+name: uplink-gap-minority
+description: >-
+  Review blockers B1 and B2 of the uplink-trace block (13.12), on A3's private-network shape at 20%. Base
+  and @60s (B1): every target stops scraping for 5m at 15m while n5's loss lasts to 30m: one page. The
+  stale markers end every agent's process-start sample, and the verdict must not write recovery zeros
+  then. @prom: the same gap as a Prometheus outage (control). @minority and @minority-60s (B2): n1-n3 lose
+  20% to the anchors for 3m at 15m, so four nodes reach the fast form and only n5 the median verdict: n5's
+  established page stays, as no cluster page takes over. A short agent restart or rollout during
+  sustained loss must keep the original page until the link recovers. @control: the loss alone.
+source: task-review-uplink-trace.md (B1, B2)
+model: "3.0"
+row: [UT6b]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 20m, duration: 40m}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}
+  - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 14m], to: [30m, 34m]}
+profiles:
+  restart-60s:
+    cluster: {scrape: 60s, dedup: 60s, warmup: 30m}
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}
+      - {at: 17m, event: agent_crash, node: n5, restart_after: 10s}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 16m], to: [31m, 37m]}
+  rollout:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}
+      - {at: 17m, event: rollout}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, warmup: 30m}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 16m], to: [31m, 37m]}
+  prom:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}
+      - {at: 15m, event: prometheus_down, for: 5m}
+  minority:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}
+      - {at: 15m, event: upstream_loss, nodes: [n1, n2, n3], pct: 20, for: 3m, seed: 1}
+  minority-60s:
+    cluster: {scrape: 60s, dedup: 60s, warmup: 30m}
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}
+      - {at: 15m, event: upstream_loss, nodes: [n1, n2, n3], pct: 20, for: 3m, seed: 1}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 16m], to: [31m, 37m]}
+  control:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 20, pairs: false, for: 30m, seed: 3}

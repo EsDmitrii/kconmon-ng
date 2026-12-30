@@ -1,0 +1,20 @@
+# No replica hears any agent for 20 minutes while the network is fine.
+name: controller-unreachable-fleet
+description: >-
+  Card group-cluster C12 (P15, sim): every agent is cut from the controller (a Service or NetworkPolicy no
+  replica answers through) while the probes and the scrapes work. Each replica hands the Lease back once
+  and then keeps it (W1-g3 damping; the card's "every 60s" is the undamped picture), the agents read lost on
+  Ready nodes with Running pods and the pair data is clean: one KconmonAgentsMissing, as catalogue/23 pins a
+  single node, and no ClusterNetworkDown (the pairs term of the arm is what holds it back).
+source: cards/group-cluster.md section 2 line C12; cards/presence.md owner call 3; W1-g3 report
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n1, n2]}, lease_handback: true, duration: 35m}
+timeline:
+  - {at: 0, event: controller_cut, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [10m, 13m30s], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [11m, 16m], to: [20m, 24m]}

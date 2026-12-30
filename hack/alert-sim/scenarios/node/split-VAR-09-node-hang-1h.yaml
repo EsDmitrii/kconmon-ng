@@ -1,0 +1,53 @@
+# SPLIT: catalogue/09-node-hang-1h.yaml with kconmon-records in group order VAR (Prometheus, then vmalert where it differs).
+name: split-VAR-09-node-hang-1h
+description: 'SPLIT: catalogue/09-node-hang-1h.yaml with kconmon-records evaluated after kconmon-alerts (verdicts, alerts,
+  records): the alerts read the records an evaluation late and the verdicts at once, in both engines (Prometheus eval_phase,
+  vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead, which holds
+  a sample in any group order (spec 3.4).'
+source: SPLIT, hack/alert-sim/scenarios/catalogue/09-node-hang-1h.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  eval_phase:
+    kconmon-verdicts: 8s
+    kconmon-alerts: 21s
+    kconmon-records: 25s
+  vmalert_phase:
+    kconmon-verdicts: 1s
+    kconmon-alerts: 2s
+    kconmon-records: 3s
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 1h
+  restart_after: 60s
+expect:
+- alert: NodeLost
+  labels:
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 2m
+  - 4m
+  to:
+  - 1h
+  - 1h3m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeLost
+      labels:
+        node: n5
+        scope: node
+        severity: warning
+      from:
+      - 3m
+      - 6m
+      to:
+      - 1h
+      - 1h4m

@@ -33,6 +33,7 @@ export const KIND_KEY: Record<TimelineKind, InvestigateKey> = {
   annotation: "kind.annotation",
   "path-change": "kind.pathChange",
   run: "kind.run",
+  trace: "kind.trace",
   k8s: "kind.k8s",
   maintenance: "kind.maintenance",
   threshold: "kind.threshold",

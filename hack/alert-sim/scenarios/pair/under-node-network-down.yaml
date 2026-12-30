@@ -1,0 +1,22 @@
+# n5's ingress is cut for 20 minutes while its agent stays registered.
+name: under-node-network-down
+description: >-
+  The pair alerts stay quiet under NodeNetworkDown through its 5m pending and after it resolves:
+  every pair towards n5 is down, none pages on its own, at the default for and at the floor.
+source: alerting design 3.0, section 2.1 (one trouble, one alert)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+  "for-floor":
+    values: {prometheusRule.pairNetworkDown.for: 2m30s, prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.udpLossHigh.for: 2m30s}

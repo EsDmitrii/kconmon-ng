@@ -1,0 +1,22 @@
+name: lv-u5-one-dead
+description: 'Levels card line U5 (L5): a lone dead node: NodeLost; with the cascade wait (30s at 15s, 1m at 60s) at 4m at
+  15s, the end of NL, and inside [4m, 5m30s] at 60s. Kept at NL so a longer wait at 15s shows.'
+source: cards/levels.md section 2, line U5
+model: '3.0'
+row: L5
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 20m}
+expect:
+- alert: NodeLost
+  labels: {node: n6, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [20m, 21m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [4m, 5m30s]
+      to: [20m, 24m]

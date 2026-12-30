@@ -122,10 +122,14 @@ export function foldMatrix(
 ): Matrix {
   const nodes = new Set<string>();
   const pairs = new Set<PairKey>();
-  // The pmtu gauge keeps its last size after the pair stops producing results; only a pair with a
-  // result in the window has a path MTU.
+  // An agent before 3.0.0 keeps the pmtu gauge's last size after the pair stops producing results;
+  // only a pair with a result in the window has a path MTU.
   const measuredMtu = new Map([...mtu].filter(([k]) => fail.has(k)));
-  for (const m of [fail, rtt, loss, measuredMtu]) {
+  // Since 3.0.0 a probe without a verdict deletes the gauge, so a clean pmtu pair without a size is
+  // no data rather than a healthy cell; failures in the window still mark it.
+  const verdicts =
+    protocol === "pmtu" ? new Map([...fail].filter(([k, v]) => measuredMtu.has(k) || v > 0)) : fail;
+  for (const m of [verdicts, rtt, loss, measuredMtu]) {
     for (const k of m.keys()) {
       const [src, dst] = k.split("\0");
       nodes.add(src);
@@ -136,7 +140,7 @@ export function foldMatrix(
 
   const cells: MatrixCell[] = [...pairs].map((k) => {
     const [source, destination] = k.split("\0");
-    const cell: MatrixCell = { source, destination, failRatio: fail.has(k) ? (fail.get(k) as number) : null };
+    const cell: MatrixCell = { source, destination, failRatio: verdicts.has(k) ? (verdicts.get(k) as number) : null };
     if (rtt.has(k)) cell.rttP95 = Math.round((rtt.get(k) as number) * 1e9);
     if (loss.has(k)) cell.lossRatio = loss.get(k) as number;
     if (measuredMtu.has(k)) {

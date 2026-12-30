@@ -17,6 +17,7 @@ export type TimelineKind =
   | "annotation"
   | "path-change"
   | "run"
+  | "trace"
   | "k8s"
   | "maintenance"
   | "threshold"
@@ -232,6 +233,7 @@ export const CAUSE_WEIGHTS: Record<TimelineKind, number> = {
   maintenance: 1,
   annotation: 0,
   run: 0,
+  trace: 0,
   threshold: 0,
   alert: 0,
 };

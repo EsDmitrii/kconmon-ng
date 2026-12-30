@@ -1,0 +1,117 @@
+# Card target.md part II, row H7 (O13): one node's DNS at 0.25 to 4 times the 5% threshold, steady, and
+# stepping down 4x, 1.2x, 0.5x every 10m. The owner's contract (15.11): silence at 0.25x, at most one page
+# between 0.5x and 1.2x, exactly one from 2x.
+name: dns-hover-sweep
+description: >-
+  The hover sweep of DNSChecksFailing at 1s lookups: below a quarter of the threshold nothing pages,
+  between half and 1.2 times at most one page, from twice the threshold exactly one.
+source: card target.md (P24 re-card), O13
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: dns_fail, node: n4, ratio: 0.0125, for: 20m}
+expect_silent: true
+profiles:
+  "x05":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.025, for: 20m}
+  "x08":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.04, for: 20m}
+  "x10":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.05, for: 20m}
+  "x12":
+    # 1.2x: at most one page; this draw pages once (pinned on the first green run).
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.06, for: 20m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: 4m, to: [22m, 23m]}
+  "x2":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.10, for: 20m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 12m], to: [20m, 26m30s]}
+  # O10: young data, 6 minutes of history: no page before the long window holds the node's own lookups.
+  "x2-warmup":
+    cluster: {nodes: 7, duration: 30m, warmup: 6m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.10, for: 20m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 16m], to: [20m, 26m30s]}
+  "x4":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.20, for: 20m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 7m30s], to: [20m, 26m30s]}
+  "step":
+    cluster: {nodes: 7, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.20, for: 10m}
+      - {at: 10m, event: dns_fail, node: n4, ratio: 0.06, for: 10m}
+      - {at: 20m, event: dns_fail, node: n4, ratio: 0.025, for: 10m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 7m30s], to: [22m30s, 25m30s]}
+  "60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.0125, for: 30m}
+  "60s-x05":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.025, for: 30m}
+  "60s-x08":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.04, for: 30m}
+  "60s-x10":
+    # 1.0x: at most one page; this draw pages once, as its failure ends (pinned on the first green run).
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.05, for: 30m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: 30m30s, to: [32m, 34m]}
+  "60s-x12":
+    # 1.2x: at most one page; this draw's measured share runs 3-5.5% to 25m and 6-10% at 26m-30m: once.
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.06, for: 30m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [26m30s, 27m], to: [33m30s, 34m]}
+  "60s-x2":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.10, for: 30m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 13m], to: [30m, 37m30s]}
+  "60s-x4":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.20, for: 30m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 9m], to: [30m, 37m30s]}
+  "60s-step":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.20, for: 10m}
+      - {at: 10m, event: dns_fail, node: n4, ratio: 0.06, for: 10m}
+      - {at: 20m, event: dns_fail, node: n4, ratio: 0.025, for: 10m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 9m], to: [20m, 37m30s]}
+  "young-sparse":
+    # O10 on sparse evidence: 30% for 30s every 2m (7.5%, the node hold never holds) on a node with 2m of
+    # history. No start before its lookups reach back L (mutant start-young pages within minutes).
+    cluster: {nodes: 7, duration: 30m, warmup: 2m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 2m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 4m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 6m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 8m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 10m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 12m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 14m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 16m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+      - {at: 18m, event: dns_fail, node: n4, ratio: 0.3, for: 30s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [8m, 10m], to: [22m30s, 24m]}

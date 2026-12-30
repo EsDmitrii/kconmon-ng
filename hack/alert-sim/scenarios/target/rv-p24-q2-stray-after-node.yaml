@@ -1,0 +1,83 @@
+# Reviewer probe (p24-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-p24-q2-stray-after-node
+description: probe, one stray failed lookup after a node's DNS outage that paged and resolved
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 35m
+timeline:
+- at: 0
+  event: dns_fail
+  node: n7
+  for: 10m
+- at: 16m
+  event: dns_fail
+  node: n7
+  for: 5s
+expect:
+- alert: DNSChecksFailing
+  labels:
+    node: n7
+    host: kubernetes.default.svc.cluster.local
+    resolver: system
+    scope: target
+    severity: warning
+  from:
+  - 3m
+  - 5m
+  to:
+  - 10m
+  - 12m
+profiles:
+  podnet:
+    timeline:
+    - at: 0
+      event: pod_net_down
+      node: n7
+      for: 10m
+    - at: 16m
+      event: dns_fail
+      node: n7
+      for: 5s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n7
+        scope: node
+        severity: critical
+      from:
+      - 5m
+      - 7m
+      to:
+      - 10m
+      - 12m
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      duration: 50m
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: n7
+      for: 15m
+    - at: 24m
+      event: dns_fail
+      node: n7
+      for: 5s
+    expect:
+    - alert: DNSChecksFailing
+      labels:
+        node: n7
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from:
+      - 6m
+      - 10m
+      to:
+      - 15m
+      - 20m
+source: harvested from persist/probes/p24-review/c1/sc/q2-stray-after-node.yaml

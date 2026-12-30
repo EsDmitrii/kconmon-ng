@@ -1,0 +1,80 @@
+# Battery of DG5 (card degraded, Amendment 3; the Fable review of the degraded block, blocker B1): a loss in
+# bursts is one ongoing trouble and pages NodeNetworkDegraded once (spec 2.1, 2.4), at 15s and at 60s. A node
+# that has been in kconmon:node_degraded:ratio for its alert's `for` keeps its last value while more than
+# `threshold` of its pairs in one direction lost past lossFloor on average over gapBridge + E, so the pause
+# between bursts does not end the page. The price (owner's ruling via the coordinator, 12.12): every recovery
+# resolves later by the keep; the End pins it moved carry `step: END`.
+family: degraded
+card: cards/degraded.md
+cells:
+  # B1: the P32b shape (3m30s every 9m) at 60s; 5m bursts at 15s and 60s; the End price at 15s and 60s
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  # card target part III: the 60s profiles back at the 9m cadence (NodeNetworkDegraded pages once)
+  - target/dns-bursty-loss.yaml@9m-60s
+  - target/external-bursty-loss.yaml@9m-60s
+  # F1 at 60s: nodes in the record before the cluster alert arms page nothing, so the keep holds none of
+  # them (vmalert paged ClusterNetworkDegraded when the keep read the record instead of the owner state)
+  - degraded/cluster-degraded-fresh-install.yaml@60s
+  # a pair counts in the keep past its own bar: an everyday loss the record does not count keeps nobody
+  # (the keep on lossFloor held all seven nodes into ClusterNetworkDegraded, and the 3% chronic NIC n6)
+  - group/cluster-degraded-over-baseline.yaml@
+  - history/chronic-loss-one-node.yaml@3pct
+  # the gate's O12 stray after a node cut: a node down within 15m is not kept (vmalert paged NodeNetworkDegraded)
+  - degraded/down-then-stray.yaml
+  # the record with the keep stays under vmselect's query limit with the sim's rule-hole terms on every read
+  - degraded/cluster-chronic-tail.yaml@hole-5m
+  # H2 holds under the keep: the 0.5x step is under the floor on average, so its probe noise keeps nothing
+  - node/degraded-hover.yaml@h2
+  - node/degraded-hover.yaml@h2-60s
+readers: []
+mutants:
+  # B1: no keep, the node leaves the record in every pause and pages once per burst
+  - id: no-member-keep
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $val := printf "max(%s) by (node) * on (node) %s or max(%s) by (node) and on (node) (%s) and on (node) (%s) unless on (node) max_over_time(kconmon:node_down:bool[15m:%s]) %s" $vals $k $ms $paged (join " or " $keeps) $t.evaluationInterval (include "kconmon-ng.node.downAny" .) -}}
+    new: |-
+      {{- $val := printf "max(%s) by (node) * on (node) %s" $vals $k -}}
+    cell: degraded/bursty-loss.yaml@
+  - id: no-member-keep-15s
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $val := printf "max(%s) by (node) * on (node) %s or max(%s) by (node) and on (node) (%s) and on (node) (%s) unless on (node) max_over_time(kconmon:node_down:bool[15m:%s]) %s" $vals $k $ms $paged (join " or " $keeps) $t.evaluationInterval (include "kconmon-ng.node.downAny" .) -}}
+    new: |-
+      {{- $val := printf "max(%s) by (node) * on (node) %s" $vals $k -}}
+    cell: degraded/bursty-loss-5m.yaml@
+  # the keep on the peak fast loss instead of the mean: H2's 0.5x step holds the node on its probe noise
+  - id: keep-on-peak
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $km := printf "avg_over_time((%s < 0.5%s)[%s:%s])" (include "kconmon-ng.recRead" (list $ "last" "kconmon:pair_udp_loss:ratio_fast"))
+    new: |-
+      {{- $km := printf "max_over_time((%s < 0.5%s)[%s:%s])" (include "kconmon-ng.recRead" (list $ "last" "kconmon:pair_udp_loss:ratio_fast"))
+    cell: node/degraded-hover.yaml@h2
+  # the keep on the node's time in the record instead of its owner state: F1's first-hour members are kept
+  - id: keep-without-owner
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- if (include "kconmon-ng.prometheusRule.clusterNetworkDegraded" . | fromJson).enabled -}}
+      {{- $paged = printf
+    new: |-
+      {{- if false -}}
+      {{- $paged = printf
+    cell: degraded/cluster-degraded-fresh-install.yaml@60s
+  # the keep's pairs against lossFloor instead of their bar: the everyday 5% of every node keeps all seven
+  - id: keep-on-floor
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $kr = printf "(%s > on (source_zone, destination_zone) group_left () %s and %s) > on (source_node, destination_node) (%v * %s or on (source_node, destination_node) -%s)" $km $thr $mot (float64 $b.ownBaselineFactor) $pl $fallback -}}
+    new: |-
+      {{- $kr = printf "(%s > %v and %s) > on (source_node, destination_node) (%v * %s or on (source_node, destination_node) -%s)" $km $floor $mot (float64 $b.ownBaselineFactor) $pl $fallback -}}
+    cell: group/cluster-degraded-over-baseline.yaml@
+  # the keep without its node_down guard: the outage's tail and a 30s stray keep n5 into a page
+  - id: keep-after-down
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $val := printf "max(%s) by (node) * on (node) %s or max(%s) by (node) and on (node) (%s) and on (node) (%s) unless on (node) max_over_time(kconmon:node_down:bool[15m:%s]) %s" $vals $k $ms $paged (join " or " $keeps) $t.evaluationInterval (include "kconmon-ng.node.downAny" .) -}}
+    new: |-
+      {{- $val := printf "max(%s) by (node) * on (node) %s or max(%s) by (node) and on (node) (%s) and on (node) (%s)" $vals $k $ms $paged (join " or " $keeps) -}}
+    cell: degraded/down-then-stray.yaml

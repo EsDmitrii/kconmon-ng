@@ -1,0 +1,22 @@
+# The controller runs degraded (403 on pods) when the node of its leader hangs for 20 minutes.
+name: controller-degraded-leader-node-hang
+description: >-
+  The leader dies with the node it runs on, still holding that node's registration. The standby takes
+  over degraded, reads the kept set its predecessor left on the Lease and keeps the hung node listed
+  lost, though it never registers with it: NodeLost takes its network branch, pages in spec 2.4 time
+  and holds for the whole hang.
+source: alerting design 3.0, section 3.1 (owner decision 14.11, final review O-a)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: -5m, event: controller_degraded, reason: forbidden, for: 35m}
+  - {at: 0, event: node_hang, node: n1, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [2m, 5m], to: [20m, 23m]}
+  - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 1m], to: [30m, 31m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [3m, 7m], to: [20m, 25m]}
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [0s, 2m30s], to: [30m, 32m30s]}

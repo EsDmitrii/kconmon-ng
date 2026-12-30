@@ -1,0 +1,42 @@
+# The pairs between the two segments lose 5% for 20 minutes; gateways and anchors clean.
+name: uplink-segment-loss
+description: >-
+  uplink-trace card U3: S7, every pair between s1 (n1-n4, gateway 198.51.100.1) and s2 (n5-n7,
+  198.51.100.2) loses 5% both ways. The base pages (gen.py observe on integ 5181e49) carry the locus
+  `between segment <gateway> and the others` on node pages, the source's on pair pages.
+source: uplink-trace card section 2 (U3)
+model: "3.0"
+row: [UT6a]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: interseg_loss, pct: 5, for: 20m, seed: 3}
+expect:
+  # NodeNetworkDegraded ends later since integ 9170a58/417855f (its own stay band): re-pinned by UT6b, the same
+  # windows on 417855f without UT6b's rules.
+  - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [13m, 16m], to: [21m, 25m], annotations: {locus: between segment 198.51.100.2 and the others}}
+  - {alert: NodeNetworkDegraded, labels: {node: n6}, from: [13m, 15m30s], to: [21m30s, 25m30s], annotations: {locus: between segment 198.51.100.2 and the others}}
+  - {alert: NodeNetworkDegraded, labels: {node: n7}, from: [12m, 15m30s], to: [21m, 25m], annotations: {locus: between segment 198.51.100.2 and the others}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [13m30s, 16m], to: [23m30s, 29m], annotations: {locus: between segment 198.51.100.2 and the others}}
+      - {alert: NodeNetworkDegraded, labels: {node: [n6, n7]}, from: [12m, 15m], to: [23m30s, 29m], annotations: {locus: between segment 198.51.100.2 and the others}}
+  # O8 removes a firing peer. The last firing evaluation precedes the
+  # drain or lands on it, depending on the engine. No second episode is
+  # allowed when the maintenance sample ages out. Other peers stay up.
+  drain:
+    timeline: &drain
+      - {at: 0, event: interseg_loss, pct: 5, for: 20m, seed: 3}
+      - {at: 17m, event: node_remove, node: n7, drained: true}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [13m, 16m], to: [21m, 25m], annotations: {locus: between segment 198.51.100.2 and the others}}
+      - {alert: NodeNetworkDegraded, labels: {node: n6}, from: [13m, 15m30s], to: [21m30s, 25m30s], annotations: {locus: between segment 198.51.100.2 and the others}}
+      - {alert: NodeNetworkDegraded, labels: {node: n7}, from: [12m, 15m30s], to: [16m30s, 17m], strict_bounds: true, annotations: {locus: between segment 198.51.100.2 and the others}}
+  drain-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: *drain
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5}, from: [13m30s, 16m], to: [23m30s, 29m], annotations: {locus: between segment 198.51.100.2 and the others}}
+      - {alert: NodeNetworkDegraded, labels: {node: n6}, from: [12m, 15m], to: [23m30s, 29m], annotations: {locus: between segment 198.51.100.2 and the others}}
+      - {alert: NodeNetworkDegraded, labels: {node: n7}, from: [12m, 15m], to: [16m30s, 17m], strict_bounds: true, annotations: {locus: between segment 198.51.100.2 and the others}}

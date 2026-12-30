@@ -1,0 +1,52 @@
+name: lv-a2-r13-hold-split
+description: 'Levels card line A2 (L4): a 3m (150s) zone split in the hold phase while a fourth node flaps (60s): one CND
+  to the End.'
+source: cards/levels.md section 2, line A2
+model: '3.0'
+row: L4
+cluster:
+  nodes: 13
+  zones:
+    zone-a: [n01, n02, n03, n04]
+    zone-b: [n05, n06, n07, n08]
+    zone-c: [n09, n10, n11, n12]
+    zone-d: [n13]
+  controller:
+    nodes: [n13]
+  prometheus: n13
+  coredns: [n13]
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+timeline:
+- {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+- {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+- {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+- {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 8m}
+- {at: 12m, event: iptables, node: n12, direction: ingress, scope: probes, for: 8m}
+- at: 9m
+  event: zone_partition
+  zones: [zone-a, zone-b]
+  for: 3m
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [3m, 7m]
+  to: [20m, 24m]
+profiles:
+  split150:
+    timeline:
+    - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 8m}
+    - {at: 12m, event: iptables, node: n12, direction: ingress, scope: probes, for: 8m}
+    - at: 9m30s
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 150s
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]

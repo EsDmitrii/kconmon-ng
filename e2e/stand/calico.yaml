@@ -1,0 +1,24 @@
+---
+# tigera-operator chart values for the rules stand. IPIP explicitly: the PMTU the agents should find
+# (1480 on kind's 1500 bridge) depends on the encapsulation. Typha and kube-controllers run on the
+# control plane with the metrics stack, out of the chaos scenarios' way.
+installation:
+  controlPlaneReplicas: 1
+  controlPlaneNodeSelector:
+    node-role.kubernetes.io/control-plane: ""
+  controlPlaneTolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  calicoNetwork:
+    ipPools:
+      - cidr: 10.244.0.0/16
+        encapsulation: IPIP
+        natOutgoing: Enabled
+        nodeSelector: all()
+apiServer:
+  enabled: false
+goldmane:
+  enabled: false
+whisker:
+  enabled: false

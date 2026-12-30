@@ -1,0 +1,12 @@
+# Planned maintenance 25m: cordon, deregister, power off.
+name: timing-maintenance-25m-cordon
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: N-1 PairWentSilent from 15m. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: -2m, event: cordon, node: n5, for: 32m}
+  - {at: 0, event: reboot, node: n5, for: 25m}
+expect:
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 15m, to: 25m30s}

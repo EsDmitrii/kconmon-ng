@@ -91,6 +91,10 @@ type Ingester struct {
 	// sink is nil unless WithEventSink was passed to NewIngester.
 	sink EventSink
 
+	// traces is nil unless WithTraceSink was passed; traceBackfill is how far back a reconnect reads.
+	traces        TraceSink
+	traceBackfill time.Duration
+
 	// connectGrace defaults to the connectGrace const. Overridable via
 	// export_test.go so a test can stretch it far enough that a promotion can
 	// only have come from a received event. Never changed after Run starts.
@@ -129,6 +133,8 @@ func (i *Ingester) Run(ctx context.Context) {
 		slog.Info("realtime event ingestion disabled: no controller gRPC address configured")
 		return
 	}
+	// Exported from the start: a replica that never reaches the controller reads 0, not absent.
+	i.setConnected(false)
 
 	backoff := i.initialBackoff
 	for {
@@ -232,6 +238,16 @@ func (i *Ingester) consume(ctx context.Context, stream pb.EventStream_WatchEvent
 		}()
 	}
 
+	if i.traces != nil && i.ctrl != nil {
+		backfillCtx, stopBackfill := context.WithCancel(ctx)
+		var wg sync.WaitGroup
+		wg.Go(func() { i.backfillTraces(backfillCtx, gate.established) })
+		defer func() {
+			stopBackfill()
+			wg.Wait()
+		}()
+	}
+
 	grace := time.AfterFunc(i.connectGrace, gate.markConnected)
 	defer grace.Stop()
 
@@ -243,6 +259,13 @@ func (i *Ingester) consume(ctx context.Context, stream pb.EventStream_WatchEvent
 		// An event in hand is the strongest possible proof of a live stream, so
 		// it promotes the ingester ahead of the grace period.
 		gate.markConnected()
+		if tc := ev.GetTraceCompleted(); tc != nil {
+			// A trace is run history, not a live-feed event: it goes to the run store only.
+			if i.traces != nil {
+				i.recordTrace(ctx, tc)
+			}
+			continue
+		}
 		i.publish(ctx, ev)
 	}
 }

@@ -1,0 +1,27 @@
+name: lv-u4-stall-as-long-as-for
+description: 'Levels card line U4 (L1): a lone stall as long as NodeLost''s `for`: nothing pages. The stall that just
+  fits the `for` is 3m here, not ln''s 3m30s: a 3m15s stall pages NodeLost for one evaluation on integ a290f9e too
+  (rule `for` 2m), in both engines. Since L5''s cascade wait (node.lostFor) a 3m stall never meets the condition, so
+  @wait and @60s-wait hold the stall that now just fits: 3m30s at 15s (3m45s pages in vmalert) and 4m at 60s (4m30s
+  pages in both). There the condition holds for one evaluation and only the rule''s one-evaluation `for` keeps it
+  quiet.'
+source: cards/levels.md section 2, line U4
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 15m}
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 3m, recover: resume}
+expect_silent: true
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect_silent: true
+  wait:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 3m30s, recover: resume}
+    expect_silent: true
+  60s-wait:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 4m, recover: resume}
+    expect_silent: true

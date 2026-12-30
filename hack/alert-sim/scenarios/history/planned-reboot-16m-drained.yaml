@@ -1,0 +1,17 @@
+# Replay: a node of a 6-node cluster is cordoned, drained and rebooted with Deregister; it is back after 16m.
+name: planned-reboot-16m-drained
+description: >-
+  Spec 4.2: nothing. Inputs from the 2.5.2 backtest and the node's history: cordon and drain two
+  minutes before the shutdown, a graceful Deregister, the node NotReady and its agent unscraped for
+  the 16 minutes, uncordon after it is back. 2.5.2 paged five PairWentSilent from the rebooted node
+  (planned-reboot-16m-drained-2.5.2); in 3.0 the agent is departed and the node in maintenance.
+source: alerting design 3.0, section 4.2; inputs from the 2.5.2 backtest of the real planned reboot
+model: "3.0"
+cluster: {nodes: 6}
+timeline:
+  - {at: -2m, event: drain, node: n3, for: 20m}
+  - {at: 0, event: reboot, node: n3, for: 16m}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}

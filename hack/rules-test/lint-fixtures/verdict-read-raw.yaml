@@ -1,0 +1,15 @@
+# 3.0 layout: an alert reads a verdict record raw, not through a range over two evaluations.
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: max_over_time(kconmon_ng_tcp_up[1m:30s]) == bool 0
+  - name: kconmon-alerts
+    interval: 30s
+    rules:
+      - alert: PairNetworkDown
+        expr: kconmon:pair_down:bool{source_node!=""} == 1
+        for: 3m
+        labels: {severity: warning, scope: pair}
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pairnetworkdown"}

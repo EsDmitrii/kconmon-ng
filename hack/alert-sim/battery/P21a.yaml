@@ -1,0 +1,111 @@
+# Task P21a (card pair-identity, step I1): PairNetworkDown, TCPChecksFailing and UDPLossHigh page one series
+# per unordered pair, labels in byte order from the agent's pair_order gauge, the direction at the start of the
+# summary. gen.py folds the model 3.0 expectations of these alerts onto that series (the entries still list
+# the broken directions), so the existing files are the card table as they are.
+family: pair
+card: cards/pair-identity.md
+cells:
+  # I1, I10 (@no-order), I11 (@order-late)
+  - catalogue/21-pair-blocked-10m.yaml
+  # I2 (@forward), I3 (the base), I4 (@second-joins), I5 (@first-leaves), O1 on I3 (@gap90s)
+  - pair/pair-oneway.yaml
+  # I6
+  - pair/tcf-hover.yaml
+  - pair/tcf-recovery.yaml
+  - catalogue/22-tcp-policy-pair.yaml
+  # I7 (@uneven, @full-both)
+  - pair/udp-loss.yaml
+  # I8 (@plus-block)
+  - catalogue/22-tcp-policy-one-agent.yaml
+  # I9
+  - node/half-cut-after-lost.yaml
+  - pair/pair-down-hover.yaml
+  - group/three-nodes-pair-cut.yaml
+  - pair/tcf-then-cut.yaml
+  - pair/tcf-beside-band.yaml
+base:
+  - spec: catalogue/21-pair-blocked-10m.yaml
+    subject: n3
+    pair_gap_before_repair: [60s]  # 4m of evidence before the gap, versus 2m at 15s.
+  - spec: pair/pair-oneway.yaml
+    subject: n6
+    pair_gap_before_repair: [60s]
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+readers: [node, agent]
+mutants:
+  # no wrapper on one alert: two series
+  - id: pnd-no-canon
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      - alert: PairNetworkDown
+        expr: |-
+          {{- include "kconmon-ng.compact" (include "kconmon-ng.pair.canon" (list $ $cond "node")) | nindent 4 }}
+    new: |-
+      - alert: PairNetworkDown
+        expr: |-
+          {{- include "kconmon-ng.compact" $cond | nindent 4 }}
+    cell: catalogue/21-pair-blocked-10m.yaml
+  - id: tcf-no-canon
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      - alert: TCPChecksFailing
+        expr: |-
+          {{- include "kconmon-ng.compact" (include "kconmon-ng.pair.canon" (list $ $cond "node")) | nindent 4 }}
+    new: |-
+      - alert: TCPChecksFailing
+        expr: |-
+          {{- include "kconmon-ng.compact" $cond | nindent 4 }}
+    cell: pair/tcf-hover.yaml
+  - id: udp-no-canon
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      - alert: UDPLossHigh
+        expr: |-
+          {{- include "kconmon-ng.compact" (include "kconmon-ng.pair.canon" (list $ $cond "node")) | nindent 4 }}
+    new: |-
+      - alert: UDPLossHigh
+        expr: |-
+          {{- include "kconmon-ng.compact" $cond | nindent 4 }}
+    cell: pair/udp-loss.yaml
+  # swap where first is 1: the forward direction lands on the reversed labels
+  - id: swap-on-1
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- $re := printf "0%s" (repeat (len $l) ",(.*)") -}}'
+    new: '{{- $re := printf "1%s" (repeat (len $l) ",(.*)") -}}'
+    cell: pair/pair-oneway.yaml@forward
+  # zone labels not swapped: the reverse direction keeps its zones on the swapped nodes
+  - id: zones-not-swapped
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- range $i, $n := $l -}}'
+    new: '{{- range $i, $n := slice $l 0 2 -}}'
+    cell: pair/pair-oneway.yaml
+  # no default for a pair without the gauge: n6 -> n3 pages nothing
+  - id: no-default
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: 'last_over_time(%s[%s])or on(%s)last_over_time(%s[%s])^0)^0" $by $order $window $by $any $window -}}'
+    new: 'last_over_time(%s[%s]))^0" $by $order $window -}}'
+    cell: catalogue/21-pair-blocked-10m.yaml@no-order
+  # default 0 instead of 1: both directions fold onto one series
+  - id: default-0
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: 'last_over_time(%s[%s])or on(%s)last_over_time(%s[%s])^0)^0" $by $order $window $by $any $window -}}'
+    new: 'last_over_time(%s[%s])or on(%s)last_over_time(%s[%s])*0)^0" $by $order $window $by $any $window -}}'
+    cell: catalogue/21-pair-blocked-10m.yaml@no-order
+  # order read without the hold: a gap empties it (vmalert reads a bare selector over a short lookback)
+  - id: order-without-hold
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: 'last_over_time(%s[%s])or on(%s)last_over_time(%s[%s])^0)^0" $by $order $window $by $any $window -}}'
+    new: '%s or on(%s)%s^0)^0" $by $order $by $any -}}'
+    cell: pair/pair-oneway.yaml@gap90s
+  # sum instead of max: the loss of both directions reads 200%
+  - id: fold-sum
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: 'max by({{ join "," $l }})({{ $out }})'
+    new: 'sum by({{ join "," $l }})({{ $out }})'
+    cell: pair/udp-loss.yaml@full-both
+  # direction from the labels, not from the verdicts: n6 -> n3 reads "n3 → n6"
+  - id: direction-from-labels
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{ $r = 1 }}{{ end }}{{ if eq $f $r }}{{ $a }} ↔ {{ $b }}{{ else if eq $f 1 }}'
+    new: '{{ $r = 1 }}{{ end }}{{ if true }}{{ $a }} → {{ $b }}{{ else if eq $f 1 }}'
+    cell: pair/pair-oneway.yaml

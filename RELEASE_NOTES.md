@@ -1,3 +1,366 @@
+## kconmon-ng v3.0.0
+
+Version 3.0.0 groups related alerts by the affected cluster, zones, nodes
+or network path. It distinguishes a node that has stopped responding from
+a network outage on a live node, an unresponsive agent and an overloaded
+probe source. The controller reads Kubernetes state to determine where
+agents should be running. The console sends notifications through Slack,
+Telegram and Alertmanager webhooks.
+
+**Review your routing rules before upgrading.** Five alerts are removed.
+Other alerts change labels, severity or meaning, and probe defaults change.
+Read [Upgrading to 3.0](https://esdmitrii.github.io/kconmon-ng/alerting/upgrading-to-3.0/)
+for the migration steps and [How alerting works](https://esdmitrii.github.io/kconmon-ng/alerting/)
+for the conditions behind each alert.
+
+During a gap in rule evaluation, a continuing incident can resolve and
+fire again when evaluations resume. A loss that ends before the rules
+can confirm it may produce no notification. Check the incident timeline,
+raw probe counters and missed rule iterations when investigating a gap.
+
+### Breaking
+
+- **Check small PostgreSQL pools before upgrading.** Helm and the console
+  reject a pool that can leave every connection holding an advisory lock
+  while the tasks wait for a query connection. For each console replica,
+  start with one connection, add two for the scheduler and one for alerting.
+  Add one more for alerting with a webhook key and a Prometheus URL.
+  The default `database.maxConns` of ten covers all four tasks.
+- **Five alerts are removed, with no aliases.** `NodeUnreachable` splits
+  into `NodeLost` (the node is dead or cut off whole, warning),
+  `NodeNetworkDown` (the node is up and its network is not, critical) and
+  `NodesUnreachable` (two or more nodes at once). `NodeIsolated` becomes
+  `NodeNetworkDown` in either direction, `PairWentSilent` becomes
+  `PairNetworkDown` or `KconmonAgentsMissing`, and `ZoneChecksFailing` and
+  `ZoneLossHigh` become `ZonePartition` (critical) or `NodeNetworkDegraded`.
+  The [runbooks](https://esdmitrii.github.io/kconmon-ng/reference/alerts/)
+  keep an anchor for each old name that points to its replacement, and a
+  console rule cannot take one of the five names.
+- **Their values blocks fail the render.** `prometheusRule.nodeUnreachable`,
+  `.nodeIsolated`, `.pairWentSilent`, `.zoneChecksFailing` and
+  `.zoneLossHigh` fail `helm template` when they differ from their 2.5.2
+  defaults, and the message names the alerts and keys that replace them. A
+  block equal to the 2.5.2 defaults is accepted and ignored. Nothing is
+  translated automatically: the new alerts measure different things.
+- **New labels.** Every built-in alert carries `scope` (`cluster`, `zones`,
+  `nodes`, `node`, `pair`, `target`, `agent`, `self`). Node-level alerts,
+  `DNSChecksFailing` and `ExternalChecksFailing` included, are keyed on
+  `node`, the Kubernetes node name as kube-state-metrics writes it, instead
+  of `source_node` or `destination_node`; pair alerts keep `source_node` and
+  `destination_node`. The direction of a failure is in the summary, not in
+  the alert's identity, so a symmetric failure gives one alert. `pod`,
+  `instance` and `job` of the agent are not part of any alert's identity.
+- **Severity follows impact.** Critical: a live node with a dead network, a
+  group of unreachable nodes, a zone partition, a cluster-wide network
+  outage and missing verdict records (`KconmonRecordsMissing`).
+  Warning: a single dead node (`NodeLost`; node-level monitoring such as
+  `KubeNodeNotReady` already pages for a dead host), a pair, an agent,
+  degradation, flapping, DNS, external targets and the other kconmon-ng
+  health alerts. `KconmonControllerDown` drops from critical to warning.
+  Every rule's `severity` can still be set in values.
+- **Kept alerts changed meaning.** `UDPLossHigh` is computed from packet
+  counters over the fast window instead of the last probe's gauge.
+  `TCPChecksFailing` fires only while ping still answers (a TCP filter, a
+  dead listener); a pair that fails on the network is `PairNetworkDown`.
+  `KconmonAgentsMissing` reports individual nodes. By default, when at least
+  half the expected agents and at least two agents are missing, one cluster
+  alert replaces the individual alerts. The wait moved from `for` to
+  `podWindow` (15m) and `lostFor` (10m).
+  `KconmonExternalAgentDown` fires when the controller holds
+  the external agent lost, not on `up == 0`. `PathMTUBlackHole` stays quiet
+  under `NodePathMTUBlackHole` or `ZonePathMTUBlackHole`.
+- **Four rule groups with explicit intervals.** The chart renders
+  `kconmon-verdicts` (verdict records), `kconmon-records` (the records the
+  alerts read), `kconmon-alerts` (including `prometheusRule.additionalRules`),
+  and `kconmon-slow` (24h and 7d windows). Under vmalert every chart alert has
+  `alertgroup="kconmon-alerts"`. Records and alerts evaluate in separate
+  groups. In two Prometheus runs with 125 nodes and sparse peering, both
+  groups completed every measured evaluation in under 1s.
+- **The rule windows need the data resolution.** With `prometheusRule`
+  enabled and the chart's ServiceMonitor off, the render fails until
+  `prometheusRule.resolution` is set. On VictoriaMetrics with
+  `-dedup.minScrapeInterval`, set it to at least the dedup interval: the
+  chart cannot see dedup.
+- **Agent targets gain a `node` label.** The chart's agent ServiceMonitor
+  relabels `__meta_kubernetes_pod_node_name` to `node`, so every agent series
+  starts a new label set once and routes keyed on `node` start matching agent
+  alerts. Scraping the agents with your own PodMonitor or scrape config needs
+  [the same relabel](https://esdmitrii.github.io/kconmon-ng/metrics/#the-node-label-on-agent-targets),
+  kept off the controller's targets.
+- **Values whose meaning changed fail the render.**
+  `config.checkers.udp.timeout` (any value but `250ms`) and
+  `topology.sparse.ringDegree` or `zoneChords` (anything but `2`) are
+  removed; a hand-written agent or controller config that tunes either
+  sparse key refuses to start. `prometheusRule.kconmonAgentsMissing.for`
+  fails above half the shorter of its two windows, so a reused `10m` fails.
+  The probe timings are checked too: `checkers.tcp.timeout` and
+  `checkers.icmp.timeout` must stay below their `interval`,
+  `checkers.pmtu.interval` above 4 x its `timeout`, and `checkers.udp.interval`
+  above `packets` x `packetGap` + `probeTimeout`.
+- **A new Role.** The controller watches the agent pods and keeps planned
+  departures in a ConfigMap the chart creates: `get`, `list`, `watch` on
+  pods and `get`, `update` on that one ConfigMap by name. `rbac.create: true`
+  renders it; with `rbac.create: false`, grant it before upgrading, or the
+  leader runs degraded (below).
+
+### Added
+
+- **Alerts at every scale.**
+    - Cluster and zones: `ClusterNetworkDown`, `ClusterNetworkDegraded` (all
+      probe failures well above their 24h baseline) and `ZonePartition`,
+      one series per cluster with the zone pairs in the summary.
+    - Nodes: `NodesUnreachable` (the node list in the summary or the `nodes`
+      annotation), `NodeLost`, `NodeNetworkDown`, `NodeNetworkDegraded`,
+      `NodeNetworkLossChronic` (low loss above the zone pair's baseline over
+      24h), `NodeNetworkFlapping` (three or more short episodes in 7 days)
+      and `NodePathMTUBlackHole`.
+    - Agents: `KconmonAgentUnresponsive` (TCP fails while ping answers, for
+      at least half of its probers and at least 3), `KconmonAgentStarved`
+      (the source is short of CPU) and `KconmonAgentNotReporting`
+      (registered but not scraped).
+    - Pairs and targets: `PairNetworkDown`, `TCPProbesFailingClusterWide` (a
+      TCP policy across the cluster), `DNSFailingClusterWide` and
+      `ExternalTargetDown`.
+    - kconmon-ng itself: `KconmonControllerNotScraped`,
+      `KconmonControllerDegraded`, `KconmonRecordsMissing`, and the console's
+      `KconmonConsoleDown`,
+      `KconmonConsoleIngesterDisconnected`, `KconmonConsoleStoreErrors` and
+      `KconmonConsoleWebhookDeliveryFailing`.
+- **One page per trouble.** A level above silences the
+  alerts below it that it explains, inside the expressions, so this works
+  while alerts are pending, in vmalert, and without any Alertmanager inhibit
+  rule. At a 15s scrape a break up to 60 seconds pages nothing, `NodeLost`
+  and the group, zone and cluster alerts page 2-4 minutes after the failure
+  starts. A complete network cut raises `NodeNetworkDown` in 6-7 minutes.
+  Typical outage recovery takes up to 2 minutes. Sustained partial loss
+  can also trigger a node alert when UDP, TCP and ICMP agree. Detection
+  can take longer than for a complete cut. For timing by resolution see
+  [Guarantees](https://esdmitrii.github.io/kconmon-ng/alerting/#guarantees).
+- **A cluster outage seen from one node.** `ClusterNetworkDown` also pages
+  when Prometheus reaches one agent only and that agent sees most of the
+  cluster down while the controller holds the other agents lost on Ready
+  nodes. The summary reads `view from one node, start with <node>`: the pod
+  network died on the others, or that node is cut off. It pages 3 to 5 minutes
+  after the pod network dies at 15s, 4 to 9 at 60s.
+- **Agent presence from Kubernetes.** The controller decides per node
+  whether its agent is `registered`, `lost` (the pod exists and the agent
+  stays silent), `departed` (stopped by plan), `absent` or `not_expected`,
+  from the node, the agent pod and the agent's registration, and exports it
+  from the leader: `kconmon_ng_node_ready`, `kconmon_ng_node_schedulable`,
+  `kconmon_ng_node_agent`, `kconmon_ng_node_agent_pod`,
+  `kconmon_ng_controller_informer_synced`, `kconmon_ng_controller_degraded`
+  and `kconmon_ng_controller_state_store_errors_total`. Lost nodes stay in
+  every peer list, so their neighbours keep probing them for the whole
+  outage.
+- **Planned departures are recorded.** A stopping agent retries its
+  `Deregister` until the leader acknowledges it, which the leader does only
+  after writing the departure to the ConfigMap
+  (`controller.stateConfigMap.name`). A new leader reads it before its first
+  peer list, so a reboot right after a failover still reads as planned.
+  `agent.terminationGracePeriodSeconds` (30) bounds the retries.
+- **Degraded mode.** Without the new grant, or while its informers have not
+  synced, the leader serves peer lists from registrations as 2.5 did, but
+  keeps a node whose registration runs out without a `Deregister` listed
+  until it registers again or the mode ends (across a leader change too:
+  the set rides on the Lease), so a node that hangs meanwhile keeps being
+  probed and pages. The network alerts keep working, and
+  `KconmonControllerDegraded` fires after 5 minutes. A fixed grant is picked
+  up within a minute, without a restart.
+- **External agents have presence too**: the same states with
+  `external="true"`, and the leader keeps the external-agent registry in the
+  state ConfigMap, so a leader that never saw a host register still knows it.
+- **Measurements that tell causes apart.** `udp_packets_sent_total` and
+  `udp_packets_received_total` per pair; `tcp_failures_total` with a
+  `reason` (`timeout`, `refused`, `reset`, `unreachable`,
+  `readiness_timeout`, `readiness_status`, `other`); and the source's CPU
+  starvation, `agent_sched_latency_p99_seconds`,
+  `agent_cpu_throttled_ratio` and `agent_cpu_pressure_some_ratio`. Failures
+  seen by a starved source stay out of the network verdicts.
+  `tcp_connect_duration_seconds` gains buckets at 2 and 3 seconds.
+- **Routing labels.** `prometheusRule.additionalLabels` and a `labels` map
+  on every rule block (a `shadow: "true"` label and a route of its own run a
+  trial next to another monitor); `severity`, `scope` and `namespace` are
+  refused there.
+- **Rule timing values.** `prometheusRule.resolution`,
+  `evaluationInterval` (30s), `slowInterval` (5m) and `evalDelay` (30s, set
+  it to vmalert's `-rule.evalDelay`). The fast window is
+  max(1m, 4 x resolution); at a 60s resolution NOTES says that episodes
+  shorter than 2-3 minutes are not seen.
+- **Rules as a ConfigMap and GrafanaDashboard objects.**
+  `prometheusRule.kinds` renders the rules as a PrometheusRule, a ConfigMap
+  for a vmalert without an operator, or both; `dashboards.kinds` renders the
+  sidecar ConfigMaps, `GrafanaDashboard` objects for grafana-operator, or
+  both.
+- **Console webhook formats.** Every endpoint has a `format`: `generic` (the
+  2.x body, byte for byte, and the default for existing endpoints), `slack`,
+  `telegram` (with a `chatId`) or `alertmanager`. `console.webhooks.externalURL`
+  sets the console link those messages carry; empty falls back to the OIDC
+  redirect URL, and without OIDC NOTES says the messages carry no link.
+- **Console webhook state per endpoint.**
+  `kconmon_ng_console_webhook_endpoint_failing{endpoint}` and
+  `kconmon_ng_console_webhook_endpoint_last_delivery_timestamp_seconds{endpoint}`
+  export each enabled endpoint's row, keyed by its id; they are what
+  `KconmonConsoleWebhookDeliveryFailing` reads.
+- **Console rules and the chart's alerts.** A console rule can no longer
+  take a built-in alert name of 3.0 or one of the five removed ones, and a
+  saved rule that already has such a name is marked. The agent-missing
+  template fires per node on the chart's own `KconmonAgentsMissing`
+  condition (`kconmon:agent_missing:bool`), or on the same condition from
+  the controller's gauges when the chart's rule is off, so a lasting
+  crashloop is one page; the pair-loss template skips pairs the chart's
+  verdicts already call down.
+- **Dashboards** show each node's agent state and the new alerts.
+- **Tools for the rules.** `hack/alert-sim` plays the scenario catalogue
+  through both engines, and `hack/alerts-backtest` runs rule sets over real
+  history ([Backtest](https://esdmitrii.github.io/kconmon-ng/operations/backtest/)).
+- **Build provenance.** Images, archives, packages and SBOMs carry SLSA
+  provenance next to their cosign signatures;
+  [Verify a release](https://esdmitrii.github.io/kconmon-ng/operations/verify-a-release/)
+  has the commands.
+
+### Changed
+
+- **TCP timeout 3s** (was 1s): 1s equals the Linux initial SYN
+  retransmission timeout, so one lost SYN failed the probe. The timeout is
+  now one deadline for the connect and `/readyz` together.
+- **UDP sends one burst per probe**: `packets` packets `packetGap` (20ms)
+  apart against one deadline, `probeTimeout` (1s), instead of a wait per
+  packet. Tuning either key needs 3.0 agent images.
+- **Two controller replicas** by default, spread by a preferred
+  anti-affinity and covered by a PodDisruptionBudget, so a node that hangs
+  with the leader costs a lease expiry.
+  `controller.terminationGracePeriodSeconds` is 45, so a stopping leader can
+  write its last departures.
+- **Sparse plans by hash.** `topology.sparse.probersPerNode` (6) targets per
+  node, picked by hashing the node names instead of a ring by name plus zone
+  chords: every node also has that many probers, the nodes of one rack no
+  longer probe only each other, and every ordered zone pair keeps a probe.
+  The chart now defaults to `topology.mode: sparse` with `autoThreshold: 76`:
+  full mesh through 75 nodes, sparse above. A full-mesh fleet above 75
+  nodes moves to sparse when the upgrade adopts the new defaults.
+  Explicit topology settings and `--reuse-values` can keep it on full mesh.
+- **Alert texts.** Summaries show up to five node names inline. For a
+  longer list, check the count and the `nodes` annotation. When nodes
+  keep `ClusterNetworkDegraded` active, its summary gives the count and up
+  to five names, but it has no `nodes` annotation. Use the
+  [runbook query](https://esdmitrii.github.io/kconmon-ng/reference/alerts/#clusternetworkdegraded)
+  to list all nodes holding the alert. All series of an alert share one
+  line of `description` text, so a grouped notification can print it once.
+  The runbooks explain each alert.
+- **Probe rounds are sized to fit.** Each checker sizes its concurrency
+  from its peers, its timeout and its interval, so peers that time out do
+  not stretch the round past the interval; the agent warns once when a round
+  cannot fit.
+- **One registration per node.** An in-cluster agent's registration
+  replaces its node's older ones, and a registration from an older pod on
+  the same node is refused while the newer pod's agent is registered.
+- **Series per pair**: 82 at `agent.metrics.detail: full` (was 78), plus up
+  to 7 `tcp_failures_total` series while a pair fails, and 16 at
+  `counters-only` (was 14). Metrics change by additions only, apart from
+  `pmtu_bytes` (below), the agent's `node` label and the console's
+  cancelled store queries, which move from `result="error"` to the new
+  `result="canceled"` of `kconmon_ng_console_store_queries_total`.
+- The console's Run checks give TCP pairs at least 5 seconds, so a dead
+  pair reports the probe's own `timeout` instead of a dispatch timeout.
+- Go 1.27.5 builds the binaries and container images. Updated modules include
+  gRPC 1.85.0, `golang.org/x/net` 0.64.0, `golang.org/x/crypto` 0.60.0,
+  `client_golang` 1.25.0 and chi 5.5.0.
+
+### Fixed
+
+- **`pmtu_bytes` kept a stale size.** After a pair turned unreachable the
+  gauge kept its last size, and the matrix showed the pair green for up to 5
+  minutes. The size is now dropped as soon as a probe gives no verdict; a
+  pair with failed probes in the window keeps the colour of its failure
+  ratio, and the node dashboard's path MTU tables list a peer without a size
+  as "not measured" instead of leaving it out.
+- **`plane:pmtu` was advertised where the OS cannot run the probe.** Only
+  agents that can probe advertise it now.
+- **A late frag-needed spoiled the path MTU search.** One that arrived
+  after its datagram's timeout turned a reduced path into `unreachable`, or
+  lowered the size found (1364 bytes on a 1400-byte path). Such a refusal now
+  ends the search as reduced, and one without a size is checked once more
+  before it counts.
+- **A burst could split a single network incident into two pages.** During
+  the first hour of measurements, both directions of one link could raise
+  the loss baseline for an entire zone. The first hourly sample now needs
+  at least three distinct nodes within that zone. With only two nodes,
+  the configured loss floor applies until the second hourly sample.
+- **Recovery between losses.** At 1m resolution, evidence of recovery
+  across peers can separate two sustained incidents even while the 15m
+  median remains high. A single short burst need not reopen the alert.
+  Scrape timing and gaps can still hide a short recovery.
+- **Pending uplink alerts.** After a five-minute recording interruption,
+  gateway, anchor and peer measurements can help a node finish its
+  pending period. The normal verdict is still required to fire.
+- **Alert details during gaps.** `NodesUnreachable` can retain a node's name
+  while its verdict is missing and drops it when recovery is observed.
+  If a gateway target disappears, the segment diagnosis uses the address
+  only when the last 15 minutes identify a single gateway.
+
+### Validation limits
+
+Large simulated meshes can exceed the 10,000-sample query limit in
+`promtool test rules`. The simulator discards partial timelines. For
+eligible episode tests, CI requires all errors to match the sample limit
+at one evaluation. It checks the complete set of affected rules against
+`server_gate.py`, which allows the pair loss median alone or specific
+errors for named profiles. CI retains the original `ERROR` and reruns
+the complete scenario against a Prometheus server. The server
+run must pass, and its results must agree with every query the original
+engine could evaluate. Other errors still fail CI. Local runs without
+`ALERT_SIM_SERVER_TEST` report the original error. See the
+[reproduction instructions](https://github.com/EsDmitrii/kconmon-ng/blob/main/hack/alert-sim/README.md#oversized-prometheus-scenarios-in-ci).
+
+### Docs
+
+- A new Alerting section:
+  [How alerting works](https://esdmitrii.github.io/kconmon-ng/alerting/)
+  (the contract, the levels, the labels and the guarantees with numbers),
+  [Upgrading to 3.0](https://esdmitrii.github.io/kconmon-ng/alerting/upgrading-to-3.0/)
+  and [Replacing goldpinger](https://esdmitrii.github.io/kconmon-ng/alerting/replacing-goldpinger/)
+  with a per-cluster checklist, a shadow run and the switch-over.
+- The [Alert runbooks](https://esdmitrii.github.io/kconmon-ng/reference/alerts/)
+  have a section per 3.0 alert: what it means, where to look first, what
+  silences it and its known limits.
+- [Set up alerting](https://esdmitrii.github.io/kconmon-ng/scenarios/set-up-alerting/)
+  has an Alertmanager Slack template that prints what a group of alerts has
+  in common once and one line per alert.
+
+### Upgrade notes
+
+[Upgrading to 3.0](https://esdmitrii.github.io/kconmon-ng/alerting/upgrading-to-3.0/)
+has the old-to-new alert table, the commands and the full checklist. In
+short:
+
+1. Search routes, silences, inhibit rules, Grafana and runbooks for the
+   five removed names and the labels they matched, and plan the
+   replacements; then test the routes with `amtool config routes test`.
+   Templates and silences that match the old `summary` or `description`
+   text need the new wording.
+2. Run `helm template` with your values first: a 2.5.2 value whose meaning
+   changed fails it and names the key to set instead.
+3. Set `prometheusRule.resolution` when the chart's ServiceMonitor is off,
+   and on VictoriaMetrics with dedup in any case.
+4. With `rbac.create: false`, grant the new Role before upgrading.
+5. `--reuse-values` keeps the 2.5.2 defaults (one controller replica, the
+   1s TCP timeout, `kconmonAgentsMissing.for: 10m`, which fails the render).
+   Prefer `--reset-then-reuse-values` or your values file, or set a key to
+   null to adopt its 3.0 default.
+6. Give the rollout time: `helm upgrade --timeout` or the HelmRelease
+   timeout of at least the DaemonSet's rollout, and pin the exact chart
+   version. Do not upgrade during an incident: an alert firing under its
+   2.5.2 name resolves, and its 3.0 successor pages again after its `for`.
+7. Upgrade the chart first, then the external agents: a 2.x external agent
+   does not retry its `Deregister`, so its planned stop can read as lost.
+8. After the upgrade every `for` starts over, `NodeNetworkFlapping` counts
+   from a clean 7 days, and `ClusterNetworkDegraded` has no baseline for
+   about the first half hour.
+9. `kconmon_ng_console_store_queries_total` counts a query whose caller gave
+   up (a closed browser tab, a shutdown) under `result="canceled"`, no longer
+   under `error`, so a 2.5 error-rate panel or rule reads lower after the
+   upgrade; `result=~"error|canceled"` gives the 2.5 number.
+
 ## kconmon-ng v2.5.2
 
 ### Security
@@ -185,7 +548,7 @@ component.**
   probes to a node, or a node fails to reach most of its peers, with at least
   `minPeers` (2) reporting. They catch a node that stays registered behind a
   host firewall, a NetworkPolicy or a broken CNI datapath; the
-  [inhibit rules](https://esdmitrii.github.io/kconmon-ng/metrics/#one-alert-per-node-instead-of-one-per-pair)
+  [inhibit rules](https://github.com/EsDmitrii/kconmon-ng/blob/v2.5.0/docs/metrics.md#one-alert-per-node-instead-of-one-per-pair)
   on the metrics page fold the per-pair alerts under them.
 - **Path MTU on the dashboards.** Overview opens with the key indicators in
   two rows (agents, leader, pairs, pairs with failures, black-hole and

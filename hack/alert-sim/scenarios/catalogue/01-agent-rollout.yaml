@@ -1,0 +1,20 @@
+# The agent DaemonSet rolls out one node at a time, then again with a 60s image pull.
+name: 01-agent-rollout
+description: >-
+  Spec 4.1 #1 and 2.2: an agent rollout is planned and pages nothing. Each replaced agent departs
+  with Deregister, its new pod is pending for the pull and registers again; the agent alerts read
+  departed and pending as the agent's own planned state.
+source: alerting design 3.0, section 4.1, entry 1
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: rollout, maxUnavailable: 1}
+  - {at: 10m, event: rollout, maxUnavailable: 1, pull: 60s}
+# TCPChecksFailing is the kept 2.5.2 pair rule: a 60s pull fails a pair's TCP for a minute (T4.4b).
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}
+  "lost15": {cluster: {lost_grace: 15s}}
+  "60s-lost15": {cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}}
+  "for0":
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}

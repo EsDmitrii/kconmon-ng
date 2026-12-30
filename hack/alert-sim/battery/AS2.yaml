@@ -1,0 +1,66 @@
+# Battery of AS2: the three blockers of the agent-self review (task-review-agent-self.md B1-B3), each a
+# scenario at 15s and 60s, plus the review's patch check (N1, N3 and D1, D3-D5 keep their windows). Base,
+# operators and override are the family battery's (agent-self): no battery/self.yaml or agent.yaml exists, so
+# step 5 runs the card's operators from here. Readers: the agent and self scenario directories, the readers
+# of the two terms this task changes (the deadman's premise and witness, NotReporting's cut).
+family: self
+card: cards/agent-self.md
+cells:
+  # B1. every agent starved: the fleet KconmonAgentStarved only
+  - {cell: self/records-missing-starved-fleet.yaml, step: F6}
+  # B2. ClusterNetworkDown off, vmalert alerts-before-verdicts at 60s: a healthy fleet stays quiet
+  - {cell: self/records-missing-cnd-off.yaml, step: F6}
+  # B3. pair blips under PairNetworkDown's for quiet nothing
+  - {cell: agent/pair-blip-not-reporting.yaml, step: P23}
+  # the review's patch check
+  - {cell: agent/pair-cut-not-reporting.yaml, step: P23}
+  - {cell: agent/pmtu-pair-unreachable-kanr.yaml, step: P23}
+  - {cell: self/records-missing-verdicts.yaml, step: F6}
+  - {cell: self/records-missing-hole.yaml, step: F6}
+  - {cell: self/records-missing-quiet.yaml, step: F6}
+base:
+  - spec: self/records-missing-verdicts.yaml
+    anchors: {firing: 10m}
+  - spec: agent/reboot-then-pending.yaml
+    subject: n6
+    # After 6m healthy, 9m of the 15m pod window is still Pending.
+    # Require a fresh missing verdict and the normal 1m alert timer.
+    # After 14m the earlier majority is gone and the original times apply.
+    pending_repeat_for: 1m
+    anchors: {firing: 20m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+override:
+  records-missing-verdicts.O10-young6m: {permanent: self/records-missing-verdicts.yaml@young-6m}
+  records-missing-verdicts.60s.O10-young6m: {permanent: self/records-missing-verdicts.yaml@60s-young-6m}
+  records-missing-verdicts.O1-gap5m.firing: {permanent: self/records-missing-verdicts.yaml@gap-5m}
+  records-missing-verdicts.60s.O1-gap5m.firing: {permanent: self/records-missing-verdicts.yaml@60s-gap-5m}
+  records-missing-verdicts.O1-gap1m30s.firing: {permanent: self/records-missing-verdicts.yaml@gap-90s}
+  records-missing-verdicts.60s.O1-gap1m30s.firing: {permanent: self/records-missing-verdicts.yaml@60s-gap-90s}
+  records-missing-verdicts.O2-promdown5m.firing: {permanent: self/records-missing-verdicts.yaml@evaluator-outage}
+  records-missing-verdicts.60s.O2-promdown5m.firing: {permanent: self/records-missing-verdicts.yaml@60s-evaluator-outage}
+readers: [agent, self]
+mutants:
+  # B1. starved agents count as scraped agents in the deadman's premise
+  - id: AS2-starved-counted
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'sum((%s) unless on (node) %s)'
+    new: 'sum((%s) unless on (node) (%s > 1))'
+    cell: self/records-missing-starved-fleet.yaml
+  # B2. node_down is kconmon-alerts' witness without ClusterNetworkDown
+  - id: AS2-node-down-alone
+    engine_errors:
+      prometheus: "the rules read kconmon:cluster_down:bool, which the 3.0 model never emits"
+      vmalert: "the rules read kconmon:cluster_down:bool, which the 3.0 model never emits"
+    step: F6
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: "{{- if (include \"kconmon-ng.prometheusRule.clusterNetworkDown\" . | fromJson).enabled -}}\n{{- if include \"kconmon-ng.node.downOn\" . -}}"
+    new: "{{- if true -}}\n{{- if include \"kconmon-ng.node.downOn\" . -}}"
+    cell: self/records-missing-cnd-off.yaml
+  # B3. a cut counts from its first evaluation, not once it has held PairNetworkDown's for
+  - id: AS2-cut-one-eval
+    step: P23
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '{{- $hold := include "kconmon-ng.rules.duration" (max $pndFor (mul 2 (int64 $t.evaluationIntervalMs))) -}}'
+    new: '{{- $hold := $t.evaluationInterval -}}'
+    cell: agent/pair-blip-not-reporting.yaml

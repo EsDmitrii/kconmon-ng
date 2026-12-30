@@ -214,7 +214,7 @@ func TestEveryAPIRouteHasAPermissionDecision(t *testing.T) {
 	s := newAuthzServer(t, authr, authz.NewPolicy(nil), Deps{})
 
 	err := chi.Walk(s.router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
-		if route == "/healthz" || route == "/readyz" || route == "/metrics" {
+		if route == "/healthz" || route == "/readyz" {
 			return nil // never authenticated by design (server.go: registered on r, outside the Group) -- deliberately outside this table
 		}
 
@@ -442,20 +442,20 @@ func TestCSRFBearerAuthedMutationExempt(t *testing.T) {
 
 // --- /healthz /readyz /metrics never authenticated ---------------------
 
-// panicAuthenticator proves /healthz, /readyz and /metrics never even reach the authenticate
-// middleware.
+// panicAuthenticator proves /healthz and /readyz never even reach the authenticate middleware
+// (/metrics is on the metrics listener only).
 type panicAuthenticator struct{ mode string }
 
 func (panicAuthenticator) Authenticate(*http.Request) (authz.Subject, error) {
-	panic("authenticate must never run for /healthz, /readyz, or /metrics")
+	panic("authenticate must never run for /healthz or /readyz")
 }
 func (p panicAuthenticator) Mode() string { return p.mode }
 
-func TestHealthzReadyzMetricsNeverAuthenticatedInAnyMode(t *testing.T) {
+func TestHealthzReadyzNeverAuthenticatedInAnyMode(t *testing.T) {
 	for _, mode := range []string{"anonymous", "local", "header", "oidc"} {
 		t.Run(mode, func(t *testing.T) {
 			s := newAuthzServer(t, panicAuthenticator{mode: mode}, nil, Deps{})
-			for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
+			for _, path := range []string{"/healthz", "/readyz"} {
 				w := doRequest(t, s, http.MethodGet, path, nil, nil)
 				if w.Code == http.StatusUnauthorized || w.Code == http.StatusForbidden {
 					t.Errorf("%s under mode=%s = %d, want neither 401 nor 403", path, mode, w.Code)
@@ -934,7 +934,7 @@ func TestInstrumentRecordsDeniedRequestsWithRoutePattern(t *testing.T) {
 
 	_ = doRequest(t, s, http.MethodGet, "/api/v1/topology", nil, nil)
 
-	w := do(t, s, "/metrics")
+	w := scrape(t, s)
 	body := w.Body.String()
 	if !strings.Contains(body, `path="/api/v1/topology"`) || !strings.Contains(body, `status="401"`) {
 		t.Errorf("metrics missing instrumentation for the denied request:\n%s", body)

@@ -1,0 +1,17 @@
+# The controller rolls out (one replica at a time, the leader last) ten minutes into a node hang.
+name: 05-controller-rollout-during-hang
+description: >-
+  Spec 4.1 #5. The lease moves twice and the replicas change names; NodeLost holds without a gap.
+source: alerting design 3.0, section 4.1, entry 5
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 30m, restart_after: 60s}
+  - {at: 10m, event: controller_rollout}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [30m, 33m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 34m]}

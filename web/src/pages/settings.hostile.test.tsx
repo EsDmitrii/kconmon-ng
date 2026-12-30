@@ -343,8 +343,12 @@ describe("the webhook form refuses what a browser can be sure about", () => {
 
   it("says everything that is wrong at once, not one thing per round trip", () => {
     const t: Translate<SettingsKey> = (key, vars) => translate(settingsDict, "en", key, vars);
-    const errors = webhookDraftErrors({ name: "", url: "", events: [], enabled: true, secret: "" }, false, t);
-    expect(Object.keys(errors).sort()).toEqual(["events", "name", "secret", "url"]);
+    const errors = webhookDraftErrors(
+      { name: "", url: "", events: [], enabled: true, format: "telegram", chatId: "", secret: "" },
+      false,
+      t,
+    );
+    expect(Object.keys(errors).sort()).toEqual(["chatId", "events", "name", "secret", "url"]);
   });
 
   it.each([
@@ -367,9 +371,10 @@ describe("the webhook form refuses what a browser can be sure about", () => {
 
   it("sends a ten-thousand-character secret verbatim, bytes and all", () => {
     const secret = ` ${"x".repeat(10_000)} `;
-    expect(webhookRequestFrom({ name: "pd", url: "https://x.test", events: [], enabled: true, secret }).secret).toBe(
-      secret,
-    );
+    expect(
+      webhookRequestFrom({ name: "pd", url: "https://x.test", events: [], enabled: true, format: "generic", chatId: "", secret })
+        .secret,
+    ).toBe(secret);
   });
 
   it("renders the 503 an endpoint with no encryption key gets, in full", async () => {

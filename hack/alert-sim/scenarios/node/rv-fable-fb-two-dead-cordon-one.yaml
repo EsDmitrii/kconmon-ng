@@ -1,0 +1,48 @@
+name: rv-fable-fb-two-dead-cordon-one
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 45m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 40m
+- at: 0
+  event: node_hang
+  node: n6
+  for: 40m
+- at: 10m
+  event: cordon
+  node: n5
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-two-dead-cordon-one.yaml
+expect:
+- alert: NodesUnreachable
+  labels:
+    namespace: default
+    scope: nodes
+    severity: critical
+  from:
+  - 2m30s
+  - 4m
+  to:
+  - 40m
+  - 42m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        namespace: default
+        scope: nodes
+        severity: critical
+      from:
+      - 3m
+      - 8m
+      to:
+      - 40m
+      - 42m

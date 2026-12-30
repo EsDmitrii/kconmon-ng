@@ -63,6 +63,84 @@ a report we want:
   its TLS handshake, or by completing more than 128 TLS handshakes before
   the agent's first RPC; the agent retries. `loadBalancerSourceRanges`, or
   `externalTrafficPolicy: Local` with tight source CIDRs, narrows this.
+- Since 3.0 the same in-cluster port also writes state. A `Deregister` that
+  names a pod UID records a planned departure in the controller's state
+  ConfigMap, and the alert rules read that pod as planned, not lost. The
+  controller records one only for a UID it already knows (a registration, an
+  agent pod its informer lists, or, while degraded, a registration it keeps
+  on the election Lease), refuses a UID longer than 64 bytes, and no longer
+  serves UIDs on `/api/v1/topology`. The call must also come from the pod it
+  names: from one of the pod's IPs as the pod informer lists them (every
+  family; IPv4-mapped IPv6 counts as IPv4). With `controller.callerBinding:
+  node` (the default) also from any address in the `status.addresses` of the
+  node the pod runs on or inside its `spec.podCIDRs`, and from where the
+  pod's registration came: kube-proxy `masqueradeAll` sends a pod's call
+  from its node's address, or on an overlay from the node's tunnel address,
+  which lies in the podCIDR with host-local IPAM (flannel) and nowhere listed
+  with Calico IPAM or a Cilium tunnel. `strict` takes the pod's IPs only. A
+  host-network agent may call from any address in its Node's
+  `status.addresses` in both modes, or from where its registration came.
+  For a pod the informer no longer lists the call must come from where its
+  registration came, else, on a degraded leader, from the address the kept
+  registration advertised. Any other caller gets `PermissionDenied` and
+  changes nothing. A `Register` is bound the same way, since the alert rules
+  read a registration as the node's agent speaking: with the pod informer,
+  its pod UID must be one the informer lists on the node the registration
+  names, and the call must come from one of that pod's addresses as above
+  (an agent older than 3.0 sends no UID: from an agent pod the informer
+  lists on that node). A UID the informer does not list yet is answered
+  `Unavailable`, and the agent retries. An address no Node and no other
+  node's agent pod has is taken on first use, logged and counted in
+  `kconmon_ng_controller_callers_unbound_total`: for a host-network agent
+  when no registration naming the node came from another address
+  (`reason="first_use"`), and under `node` for a pod-network agent that names
+  its listed pod UID when no registration of that pod came from another
+  address (`reason="first_use_pod"`); while that registration lives, its
+  calls must come from the same address. Under `node` a `Register` without a
+  pod UID (an agent older than 3.0) is also taken from any address while the
+  pod informer lists an agent pod on its node that is not given its pod UID,
+  that is during the DaemonSet rollout from 2.5.x, logged once per agent and
+  counted with `reason="legacy"`; its heartbeats follow its address, and a
+  `Deregister` without a UID records nothing. A heartbeat must come from the
+  address its registration came from; another caller is answered
+  `NotFound`. Without the informer (a degraded leader, or one before its
+  sync) a `Register` is taken from anywhere, as in 2.5, and one from neither
+  the address it advertises nor one of its node's is logged and counted with
+  `reason="unverified"`; when the informer comes, every registration is
+  checked as a new `Register` would be and the ones refused are dropped
+  (a real agent then registers again). `controller.callerBinding: off` takes `Register` and
+  `Deregister` from any caller and logs and counts each one the binding
+  would refuse (`reason="binding_off"`): for a service-mesh sidecar on the
+  controller, which hands every call over from loopback. What stays open: a
+  process that sends from the pod's own address, and under `node` from its
+  node's addresses or podCIDR: every process on the node. Through a first
+  use, anyone who reaches the port from an address nothing lists can
+  register a node once its registration has run out (a hung node), for a
+  pod-network agent if he knows its pod UID (3.0 serves it nowhere, so read
+  access to pods), and then holds the node: its own agent is refused from
+  another unlisted address while he heartbeats. The counter shows each
+  first use. On a degraded leader a forged registration holds until
+  presence is back, and the registration a `Deregister` is checked against
+  there was unauthenticated as well; with `off` nothing binds a `Register`. A host-network agent that deregisters from an
+  address that is neither its Node's nor the one it registered from (on an
+  overlay network: with a leader it has not registered with yet) is refused
+  and reads lost after a planned stop.
+  `networkPolicy.enabled` admits only agent pods, the console and, with
+  `agent.hostNetwork`, `networkPolicy.nodeCidrs` to the port; it is off by
+  default.
+- `Register` refuses, before anything reaches the registry, the peer lists
+  or the election Lease, an agent id over 507 bytes, a node or pod name or
+  zone over 253, more than 16 labels, a label key over 317 or a value over
+  63 bytes, more than 32 capabilities or one over 64 bytes, and any of these
+  (or the pod UID) with a control character. The calls after it refuse an
+  agent id past the same bound, since they log it and key streams by it.
+- The agent runs under a ServiceAccount of its own (since 3.0) that no role
+  binds, with no token mounted. The node authorizer lets a kubelet get a
+  token for any ServiceAccount a pod on its node names, so on a shared
+  account root on any node could act as the controller: read nodes and pods,
+  write the election Lease and the state ConfigMap. With
+  `serviceAccount.create: false` set `agent.serviceAccount.name` to an account
+  you manage; left empty, the agent keeps the controller's account as in 2.5.
 - The Prometheus HTTP SD endpoint (`/api/v1/prometheus/sd`, served on the
   metrics listener as well as the API port) authenticates nothing, like the
   rest of the controller API. Its body carries a fixed label set that no agent

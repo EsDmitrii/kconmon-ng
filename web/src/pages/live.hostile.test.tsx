@@ -23,11 +23,16 @@ const offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.protot
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 600 });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 900 });
+  // @tanstack/virtual-core 3.19 sizes the viewport from client*, older releases from offset*.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
 });
 
 afterAll(() => {
   if (offsetHeightDescriptor) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeightDescriptor);
   if (offsetWidthDescriptor) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
 });
 
 const json = (body: unknown) =>
@@ -49,6 +54,7 @@ function ev(seq: number, over: Partial<LiveEvent> = {}): LiveEvent {
 
 function renderPage(databaseConfigured = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["me"], { subject: { kind: "user", id: "u1" }, permissions: ["events:read", "annotations:read"] });
   qc.setQueryData(["version"], { version: "1.6.0", commit: "abc123", capabilities: ["events"] });
   qc.setQueryData(["config"], {
     auth: { mode: "anonymous", role: "admin" },
@@ -236,6 +242,7 @@ describe("the scope filter under hostile input", () => {
     stubEventsFetch(() => json({ events: [], nextCursor: "" }));
     renderPage();
     open();
+    await nextFrame();
 
     const input = box() as HTMLInputElement;
     expect(input.maxLength).toBeGreaterThan(0);

@@ -1,0 +1,51 @@
+# Card target.md part III (P32): a lossy node's DNS failures are the node's. n5 loses packets both ways, its
+# lookups to CoreDNS on n6 and n7 fail with them; NodeNetworkDegraded{n5} is the page (spec 2.1: one trouble,
+# one alert). From the duty notes on adm-kuber-10 (11.11, 27.11).
+name: dns-lossy-node
+description: >-
+  T1: n5 loses 8% both ways for 20m and 15% of its lookups fail: NodeNetworkDegraded{n5} only. T2: the same
+  DNS failure under a 1% loss, below NodeNetworkDegraded's bar: DNSChecksFailing{n5} as today. T3: n5's
+  resolver broken, pairs clean: DNSChecksFailing{n5} as today. T4: T1 with NodeNetworkDegraded off:
+  DNSChecksFailing{n5} pages (an alert that is off explains nothing). late: the lookups fail from 12m, once
+  NodeNetworkDegraded holds: nothing but that alert.
+source: card target.md part III (P32)
+model: "3.0"
+cluster: {nodes: 7, coredns: [n6, n7], duration: 35m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 20m}
+  - {at: 0, event: dns_fail, node: n5, ratio: 0.15, for: 20m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [5m, 15m], to: [20m, 25m]}
+profiles:
+  "60s":
+    cluster: {nodes: 7, coredns: [n6, n7], scrape: 60s, dedup: 60s, duration: 45m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [5m, 20m], to: [20m, 30m]}
+  "under-bar":
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 1, seed: 5, for: 20m}
+      - {at: 0, event: dns_fail, node: n5, ratio: 0.15, for: 20m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [20m, 26m30s]}
+  "resolver":
+    timeline:
+      - {at: 0, event: dns_fail, node: n5, ratio: 0.3, for: 20m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [20m, 26m30s]}
+  "nnd-off":
+    values: {prometheusRule.nodeNetworkDegraded.enabled: false}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [20m, 26m30s]}
+  # The mutant's cell: the lookups start failing once NodeNetworkDegraded{n5} holds, so the node's page
+  # explains them from the start.
+  "late":
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 25m}
+      - {at: 12m, event: dns_fail, node: n5, ratio: 0.15, for: 13m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [5m, 15m], to: [25m, 30m]}
+  "60s-nnd-off":
+    cluster: {nodes: 7, coredns: [n6, n7], scrape: 60s, dedup: 60s, duration: 45m}
+    values: {prometheusRule.nodeNetworkDegraded.enabled: false}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 11m], to: [20m, 27m30s]}

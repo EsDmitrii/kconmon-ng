@@ -29,7 +29,7 @@ const en = {
      VIEWER's locale — see lib/i18n's module doc). The engaged sentence names
      the "Load older" button, so both move together if either is reworded. */
   "description.live":
-    "Controller events pushed over the WebSocket, newest first. The browser holds the most recent {cap}; anything older is Prometheus' job.",
+    "Controller events pushed over the WebSocket, newest first. The browser holds up to {cap} recent events. Older events are available when the console database is configured.",
   "description.engaged":
     "Scrollback ending {at}, newest first. The live tail is off while the Time Machine is engaged — \"Load older\" walks back from here.",
   /* The "?" by the title (M7-5); the docs page is docs/console/events. No
@@ -45,6 +45,9 @@ const en = {
   "filters.severity.all": "All",
   "filters.type": "Type",
   "filters.type.all": "All types",
+  "denied.title": "Requires the events:read permission",
+  "denied.body": "Ask an administrator for events:read to view live events and event history.",
+  "notes.title": "Annotations",
   "filters.scope.label": "Scope contains",
   /* node-a->node-b is an EXAMPLE scope, not a word: it stays as typed in both
      languages. The hyphen arrow rather than the pretty one on PURPOSE — a
@@ -151,7 +154,7 @@ export type LiveKey = keyof typeof en;
 export const liveDict: Dictionary<LiveKey> = defineDict(en, {
   "title": "События",
   "description.live":
-    "События контроллера приходят по WebSocket, новые сверху. Браузер держит последние {cap}, а всё, что старше, уже забота Prometheus.",
+    "События контроллера приходят по WebSocket, новые сверху. Браузер хранит до {cap} последних событий. Более ранние события доступны, если настроена база данных консоли.",
   "description.engaged":
     "Прокрутка назад до {at}, новые сверху. Пока включена Машина времени, живой хвост выключен, а «Загрузить старые» уходит вглубь отсюда.",
   "help.body":
@@ -164,6 +167,9 @@ export const liveDict: Dictionary<LiveKey> = defineDict(en, {
   "filters.severity.all": "Все",
   "filters.type": "Тип",
   "filters.type.all": "Все типы",
+  "denied.title": "Нужно право events:read",
+  "denied.body": "Чтобы смотреть события в реальном времени и читать их историю, запросите у администратора право events:read.",
+  "notes.title": "Заметки",
   "filters.scope.label": "Область содержит",
   "filters.scope.placeholder": "Область — node-a->node-b",
   "filters.clear": "Сбросить фильтры",

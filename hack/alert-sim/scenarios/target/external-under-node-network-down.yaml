@@ -1,0 +1,20 @@
+# n5's egress is cut for 20 minutes; its probes to the external target fail with it.
+name: external-under-node-network-down
+description: >-
+  A node explained by the node level: NodeNetworkDown{n5} explains why n5 fails the external target and
+  its DNS, so ExternalChecksFailing and DNSChecksFailing stay silent for n5, through NodeNetworkDown's
+  pending window and after it resolves (the node record is read over factWindow).
+source: alerting design 3.0, section 2.1
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: egress, scope: all, for: 20m}
+  - {at: 0, event: external_down, target: api-gw, nodes: [n5], for: 20m}
+  - {at: 0, event: dns_fail, node: n5, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

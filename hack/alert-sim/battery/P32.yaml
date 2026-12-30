@@ -1,0 +1,20 @@
+# Battery of P32 (card target, part III): a lossy node's DNS failures are the node's. Cells T1-T4 of the card
+# (target/dns-lossy-node: base and 60s are T1, under-bar T2, resolver T3, nnd-off and 60s-nnd-off T4; late is
+# the mutant's cell). The operators perturb P24's steady mid share (the DNS alert this task changes).
+family: target
+card: cards/target.md
+cells:
+  - target/dns-lossy-node.yaml
+base:
+  - spec: target/rv-p24-q3-mid-rate.yaml
+    subject: n5
+    anchors: {pending: 1m, firing: 10m, tail: 28m, after: 37m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  # card part III: the unless dropped (P32b moved the term into one printf with the record and the bound)
+  - id: degraded-unless
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- $cond = printf "%s unless on (node) max_over_time(kconmon:node_degraded:ratio[%s]) > 0 unless on'
+    new: '{{- $degradedDropped := printf "%s unless on (node) max_over_time(kconmon:node_degraded:ratio[%s]) > 0 unless on'
+    cell: target/dns-lossy-node.yaml

@@ -1,0 +1,8 @@
+# 2.5 layout (no kconmon-verdicts group): resets() in an alert
+groups:
+  - name: kconmon-ng
+    rules:
+      - alert: KconmonCounterResets
+        expr: 'resets(kconmon_ng_udp_packets_sent_total[1h]) > 0'
+        for: 5m
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncounterresets"}

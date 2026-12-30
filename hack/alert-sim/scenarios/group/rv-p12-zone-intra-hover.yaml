@@ -1,0 +1,116 @@
+# Reviewer probe (p12-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: ClusterNetworkDown unexpected [-] 7m..7m30s
+# 11m..12m 15m30s..16m30s 20m..21m; ZonePartition 2 episodes, want 1 [-] 3m..4m30s 23m30s..25m30s; base
+# vmalert: ClusterNetworkDown unexpected [-] 7m30s..8m 12m..12m30s 16m30s..17m 21m..21m30s; ZonePartition 2
+# episodes, want 1 [-] 4m..5m 24m..26m30s; 60s prometheus: ClusterNetworkDown unexpected [-] 8m30s..9m
+# 13m..13m 17m..18m 22m..22m; ZonePartition 2 episodes, want 1 [-] 4m30s..6m 24m30s..27m; 60s vmalert:
+# ClusterNetworkDown unexpected [-] 10m..23m30s; ZonePartition 2 episodes, want 1 [-] 6m30s..7m30s 26m..28m
+name: rv-p12-zone-intra-hover
+description: 'The arbitration between ClusterNetworkDown and ZonePartition when both strict conditions hold: the
+  pairs within zones down are exactly half (twelve of 24, not past pairsShare, so the cross-zone picture explains
+  the event) and go to 58% while the extra zone-a pair is cut. One trouble, one page: the alert that takes the event
+  keeps it while the within-zone share hovers at the bar.'
+source: 'harvested from persist/probes/p12-review/c1/sc/zone-intra-hover.yaml (was: alerting design 3.0, sections
+  2.1 and 3.4 (ZonePartition wins when the cross-zone picture explains the event); triage row 12)'
+model: '3.0'
+cluster:
+  nodes: 9
+  zones:
+    zone-a:
+    - n1
+    - n2
+    - n3
+    - n4
+    zone-b:
+    - n5
+    - n6
+    - n7
+    - n8
+    zone-c:
+    - n9
+  controller:
+    nodes:
+    - n9
+  prometheus: n9
+  coredns:
+  - n9
+  duration: 35m
+timeline:
+- at: 0
+  event: zone_partition
+  zones:
+  - zone-a
+  - zone-b
+  for: 25m
+- at: 0
+  event: pair_block
+  a: n1
+  b:
+  - n3
+  - n4
+  for: 25m
+- at: 0
+  event: pair_block
+  a: n2
+  b: n3
+  for: 25m
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n7
+  - n8
+  for: 25m
+- at: 0
+  event: pair_block
+  a: n6
+  b: n7
+  for: 25m
+- at: 4m
+  event: pair_block
+  a: n2
+  b: n4
+  for: 3m
+- at: 8m30s
+  event: pair_block
+  a: n2
+  b: n4
+  for: 3m
+- at: 13m
+  event: pair_block
+  a: n2
+  b: n4
+  for: 3m
+- at: 17m30s
+  event: pair_block
+  a: n2
+  b: n4
+  for: 3m
+expect:
+- alert: ZonePartition
+  labels:
+    scope: zones
+    severity: critical
+  from:
+  - 2m
+  - 4m
+  to:
+  - 25m
+  - 28m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 25m
+      - 29m
+row: P12

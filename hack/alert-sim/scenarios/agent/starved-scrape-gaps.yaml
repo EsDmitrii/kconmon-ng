@@ -1,0 +1,51 @@
+name: agent-starved-scrape-gaps
+description: >-
+  One agent under a CPU quota of a few ms a period for 20m, no restart. Its own probes fail and its
+  /metrics scrapes fail in runs, as the stand's up series of the agent (15s: Prometheus's, 60s:
+  vmalert's, gaps of up to 7m). The page must hold to the quota's end through the gaps.
+source: stand 26b662a overload-1 artifacts (up series of the agent), task AGT2, design section 4.1 case 25
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 33m
+  duration: 35m
+  eval_phase: {kconmon-alerts: 5s, kconmon-verdicts: 19s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+  - {at: 38s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 68s, event: scrape_gap, targets: [n3], for: 90s}
+  - {at: 188s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 233s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 308s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 353s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 428s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 533s, event: scrape_gap, targets: [n3], for: 60s}
+  - {at: 638s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 683s, event: scrape_gap, targets: [n3], for: 60s}
+  - {at: 758s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 788s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 878s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 923s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 998s, event: scrape_gap, targets: [n3], for: 15s}
+  - {at: 1043s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 1103s, event: scrape_gap, targets: [n3], for: 30s}
+  - {at: 1148s, event: scrape_gap, targets: [n3], for: 30s}
+expect:
+  - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 14m30s], to: [20m30s, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, probe_fail: 0.9, for: 20m}
+      - {at: 37s, event: scrape_gap, targets: [n3], for: 120s}
+      - {at: 337s, event: scrape_gap, targets: [n3], for: 180s}
+      - {at: 577s, event: scrape_gap, targets: [n3], for: 420s}
+      - {at: 1057s, event: scrape_gap, targets: [n3], for: 180s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n3, scope: agent, severity: warning}, from: [10m, 15m], to: [20m30s, 23m30s]}

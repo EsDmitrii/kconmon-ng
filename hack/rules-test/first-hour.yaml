@@ -1,0 +1,79 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 5m
+tests:
+  - name: first hourly sample distinguishes a link from two independent paths
+    interval: 1m
+    input_series:
+      # Two directions on the same link. A single burst can affect both.
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="a",destination_zone="a",source_node="n1",destination_node="n2"}'
+        values: '_x50 0.08x80'
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="a",destination_zone="a",source_node="n2",destination_node="n1"}'
+        values: '_x50 0.08x80'
+      # Two directed series spanning three distinct nodes.
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="b",destination_zone="b",source_node="n3",destination_node="n4"}'
+        values: '_x50 0.08x80'
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="b",destination_zone="b",source_node="n4",destination_node="n5"}'
+        values: '_x50 0.08x80'
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="a",destination_zone="b",source_node="n1",destination_node="n3"}'
+        values: '_x50 0.08x80'
+    promql_expr_test:
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 75m
+        exp_samples:
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="b",destination_zone="b"}', value: 0.08}
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="a",destination_zone="b"}', value: 0.08}
+      - expr: 'kconmon:pair_loss:baseline7d{source_zone="a",destination_zone="a"}'
+        eval_time: 125m
+        exp_samples:
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="a",destination_zone="a"}', value: 0.08}
+  - name: a missing hour does not count and a zero-loss hour does
+    interval: 1m
+    input_series:
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="c",destination_zone="c",source_node="n1",destination_node="n2"}'
+        values: '_x50 0x20 stale _x89 0.08x40'
+    promql_expr_test:
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 125m
+        exp_samples: []
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 185m
+        exp_samples:
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="c",destination_zone="c"}', value: 0.04}
+  - name: a second hourly burst cannot set its own threshold
+    interval: 1m
+    input_series:
+      # Clean at 60m, burst at 120m, then a third sample at 180m.
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_node="n1",destination_node="n2"}'
+        values: '_ 0x104 0.125x19 0x34 0.25x39'
+      # Sustained loss with a brief scrape gap, then two missed hours.
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="a",destination_zone="b",source_node="n3",destination_node="n4"}'
+        values: '_ 0x74 0.125x19 stale _x3 0.125x30 stale _x128 0.25x49'
+    promql_expr_test:
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 125m
+        exp_samples: &sustained
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="a",destination_zone="b"}', value: 0.0625}
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 155m
+        exp_samples: *sustained
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 185m
+        exp_samples:
+          - {labels: 'kconmon:pair_loss:baseline7d{}', value: 0.125}
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="a",destination_zone="b"}', value: 0.0625}
+      - expr: 'kconmon:pair_loss:baseline7d{source_zone="a"}'
+        eval_time: 245m
+        exp_samples: *sustained
+  - name: the burst adjustment expires at the next boundary even when that sample is stale
+    interval: 1m
+    input_series:
+      - series: 'kconmon:pair_udp_loss:ratio_fast{source_zone="a",destination_zone="b",source_node="n1",destination_node="n2"}'
+        values: '_ 0x104 0.125x19 stale _x59 0.125x19'
+    promql_expr_test:
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 175m
+        exp_samples: []
+      - expr: kconmon:pair_loss:baseline7d
+        eval_time: 195m
+        exp_samples:
+          - {labels: 'kconmon:pair_loss:baseline7d{source_zone="a",destination_zone="b"}', value: 0.0625}

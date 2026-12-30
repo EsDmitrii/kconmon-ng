@@ -1,0 +1,34 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+# P16/P17c, cards/degraded.md:62 M2 and DG5 A3.2 lines 745-748. Half the nodes take the page cluster-wide.
+row: E-engines
+name: rv-p16-pr-n4-two
+description: probe, N=4, two nodes lose 10% for 20m
+model: '3.0'
+cluster:
+  nodes: 4
+  duration: 30m
+timeline:
+- at: 0
+  event: loss
+  node: n3
+  pct: 10
+  seed: 3
+  for: 20m
+- at: 0
+  event: loss
+  node: n4
+  pct: 10
+  seed: 4
+  for: 20m
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [11m30s, 12m], to: [25m30s, 26m]}
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 12m30s, to: 28m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: 30m, engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-n4-two.yaml

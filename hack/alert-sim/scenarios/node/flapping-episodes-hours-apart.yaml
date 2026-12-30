@@ -1,0 +1,15 @@
+# A node stalls three times over two hours, then loses its ingress for 12 minutes.
+name: flapping-episodes-hours-apart
+description: >-
+  The flapping count spans 7 days: three stalls more than an hour apart still make the node flapping,
+  so the 12-minute cut after them, shorter than forWhenFlapping, pages nothing.
+source: alerting design 3.0, section 3.5 (NodeNetworkDown, NodeNetworkFlapping)
+model: "3.0"
+cluster: {nodes: 5, duration: 2h50m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 65m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 130m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 145m, event: iptables, node: n5, direction: ingress, scope: all, for: 12m}
+expect:
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: 2h13m}

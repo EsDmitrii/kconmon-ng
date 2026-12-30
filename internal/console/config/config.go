@@ -86,6 +86,22 @@ type WebhooksConfig struct {
 	// to detect fired/resolved edges; it lives under webhooks rather than under alerting, and the
 	// distinction is not cosmetic.
 	AlertPollInterval time.Duration `yaml:"alertPollInterval"`
+	// ExternalURL is the console's public base URL (any path prefix included, no trailing slash): the
+	// target of the links Slack, Telegram and Alertmanager-format deliveries carry. Optional; see
+	// Config.WebhookConsoleURL for the fallback.
+	ExternalURL string `yaml:"externalURL"`
+}
+
+// WebhookConsoleURL is the base URL webhook messages link to: webhooks.externalURL, else the root an
+// OIDC install already states in auth.oidc.redirectURL, else "" and the messages carry no link.
+func (c *Config) WebhookConsoleURL() string {
+	if c.Webhooks.ExternalURL != "" {
+		return c.Webhooks.ExternalURL
+	}
+	if base, ok := strings.CutSuffix(c.Auth.OIDC.RedirectURL, OIDCCallbackPath); ok {
+		return base
+	}
+	return ""
 }
 
 // DefaultWebhookAlertPollInterval is the alert-state poll cadence.
@@ -136,6 +152,9 @@ func (w *WebhooksConfig) validate(alertingEnabled bool) error {
 		return errors.New("set either webhooks.encryptionKey or webhooks.encryptionKeyFile, not both")
 	}
 	if _, err := decodeWebhookKey("webhooks.encryptionKey", w.EncryptionKey); err != nil {
+		return err
+	}
+	if err := validateBaseURL("webhooks.externalURL", w.ExternalURL); err != nil {
 		return err
 	}
 	// "Webhooks enabled" is "a key is named", which is exactly the condition cmd/console builds the
@@ -948,6 +967,30 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Alerting.validate(); err != nil {
 		return err
+	}
+	return c.validateDatabasePool()
+}
+
+// Each of these loops holds a session advisory lock while querying the same pool.
+// Reserve one more connection so at least one query can make progress even when
+// all the loops acquire their locks at once.
+func (c *Config) validateDatabasePool() error {
+	if c.Database.DSN == "" && c.Database.DSNFile == "" {
+		return nil
+	}
+	minConns := int32(1)
+	if c.Scheduler.Enabled {
+		minConns += 2 // schedule runner and external check reconciler
+	}
+	if c.Alerting.Enabled {
+		minConns++ // rule reconciler
+		if c.Prometheus.URL != "" && (c.Webhooks.EncryptionKey != "" || c.Webhooks.EncryptionKeyFile != "") {
+			minConns++ // alert webhook watcher
+		}
+	}
+	if c.Database.MaxConns < minConns {
+		return fmt.Errorf("database.maxConns must be at least %d for the enabled background tasks, got %d",
+			minConns, c.Database.MaxConns)
 	}
 	return nil
 }

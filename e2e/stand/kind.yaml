@@ -1,0 +1,32 @@
+---
+# The rules stand's cluster (e2e/stand/stand.sh). The stand installs the CNI itself. The control plane
+# runs an agent too and carries a zone. Five nodes are the smallest stand on which one, two and three
+# dead workers page three different alerts (NodeLost, NodesUnreachable, ClusterNetworkDown at the
+# floor of three), and each zone has two nodes or more: ZonePartition needs two sources towards two
+# destinations per zone pair. The metrics stack runs on the control plane and the two controller
+# replicas on the nodes labelled kconmon-stand/controller, so a chaos run can take down any three
+# of worker, worker2 and worker3 and keep its observers.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  # e2e/testdata/values.yaml allows the external checks into this range; both CNIs use it.
+  podSubnet: 10.244.0.0/16
+nodes:
+  - role: control-plane
+    labels:
+      topology.kubernetes.io/zone: zone-a
+      kconmon-stand/controller: "true"
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-a
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-b
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-b
+  - role: worker
+    labels:
+      topology.kubernetes.io/zone: zone-b
+      kconmon-stand/controller: "true"

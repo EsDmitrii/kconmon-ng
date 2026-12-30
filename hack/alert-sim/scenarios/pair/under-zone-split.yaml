@@ -1,0 +1,13 @@
+# Two of four two-node zones cannot reach each other for 20 minutes.
+name: under-zone-split
+description: >-
+  The pair alerts stay quiet under ZonePartition where no node explains its pairs: each node sees two
+  of its seven peers fail, a minority, so only the group term keeps the eight cross-zone pairs quiet.
+  The controller and Prometheus sit in a third zone, so no agent of the split zones is lost.
+source: alerting design 3.0, section 2.1 (one trouble, one alert)
+model: "3.0"
+cluster: {nodes: 8, zones: {za: [n1, n2], zb: [n3, n4], zc: [n5, n6], zd: [n7, n8]}, controller: {nodes: [n5, n6]}, prometheus: n5, duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [za, zb], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m]}

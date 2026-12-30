@@ -1,0 +1,14 @@
+# Two of seven nodes lose every probe both ways for 15 minutes; their control traffic still flows.
+name: two-nodes-cut-both-ways
+description: >-
+  Two scraped nodes cut off both ways are two node problems: NodesUnreachable. The spread arm leaves out
+  the pairs that touch a node past half of its inbound pairs either way; counting their outbound pairs
+  would read a third of the remaining pairs down and call it a cluster outage.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown spread arm, NodesUnreachable)
+model: "3.0"
+cluster: {nodes: 7, duration: 25m}
+timeline:
+  - {at: 0, event: iptables, node: n6, direction: both, scope: probes, for: 15m}
+  - {at: 0, event: iptables, node: n7, direction: both, scope: probes, for: 15m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [15m, 17m], annotations: {summary: "2 nodes unreachable: n6, n7"}}

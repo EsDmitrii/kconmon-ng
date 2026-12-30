@@ -39,6 +39,9 @@ type Metrics struct {
 	StoreQueryDuration *prometheus.HistogramVec
 	StorePoolConns     *prometheus.GaugeVec
 	EventsPersisted    *prometheus.CounterVec
+	// TracesPersisted is the trace.completed counterpart of EventsPersisted: episode traces written
+	// as runs, by result (ok, conflict, error, invalid).
+	TracesPersisted *prometheus.CounterVec
 
 	// RetentionDeleted is store.Pruner's own metric.
 	RetentionDeleted *prometheus.CounterVec
@@ -105,6 +108,11 @@ type Metrics struct {
 	// WebhookMaintenanceReadErrors counts the alert watcher's failed maintenance-window reads; the
 	// store's query counter cannot tell them apart from the HTTP API's list calls.
 	WebhookMaintenanceReadErrors *prometheus.CounterVec
+	// WebhookEndpointFailing and WebhookEndpointLastDelivery mirror each enabled endpoint's webhooks
+	// row, keyed by its id: never its name or URL, which an operator types. Every replica reads the
+	// same row, so one replica's deliveries and another's agree.
+	WebhookEndpointFailing      *prometheus.GaugeVec
+	WebhookEndpointLastDelivery *prometheus.GaugeVec
 }
 
 // New registers and returns the Console metrics under <prefix>_console_*.
@@ -172,7 +180,9 @@ func New(prefix string, reg prometheus.Registerer) *Metrics {
 		}, []string{}),
 		StoreQueries: f.NewCounterVec(prometheus.CounterOpts{
 			Name: ns + "_store_queries_total",
-			Help: "Database queries issued by the store package, by generated query name and result (ok, conflict, error).",
+			Help: "Database queries issued by the store package, by generated query name and result (ok, conflict, " +
+				"error, canceled). canceled is a caller that gave up (a closed browser tab, a shutdown), not a " +
+				"database failure; a query that ran out of its deadline is an error.",
 		}, []string{"query", "result"}),
 		StoreQueryDuration: f.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    ns + "_store_query_duration_seconds",
@@ -186,6 +196,11 @@ func New(prefix string, reg prometheus.Registerer) *Metrics {
 		EventsPersisted: f.NewCounterVec(prometheus.CounterOpts{
 			Name: ns + "_events_persisted_total",
 			Help: "Controller events written to topology_events, by result (ok, conflict, error).",
+		}, []string{"result"}),
+		TracesPersisted: f.NewCounterVec(prometheus.CounterOpts{
+			Name: ns + "_traces_persisted_total",
+			Help: "Episode traces (trace.completed and the reconnect backfill) recorded as mtr runs, by result: " +
+				"ok, conflict (already on file), error (the write failed), invalid (an unreadable report).",
 		}, []string{"result"}),
 		RetentionDeleted: f.NewCounterVec(prometheus.CounterOpts{
 			Name: ns + "_retention_deleted_total",
@@ -308,5 +323,16 @@ func New(prefix string, reg prometheus.Registerer) *Metrics {
 				"are then delivered unsuppressed (fail-open); edges already held stay held until a " +
 				"read succeeds.",
 		}, []string{}),
+		WebhookEndpointFailing: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: ns + "_webhook_endpoint_failing",
+			Help: "1 while an enabled webhook endpoint's last delivery failed after all its retries and " +
+				"none succeeded since, else 0; by endpoint id. Read from the endpoint's row, so every " +
+				"replica exports the same value; a disabled or deleted endpoint has no series.",
+		}, []string{"endpoint"}),
+		WebhookEndpointLastDelivery: f.NewGaugeVec(prometheus.GaugeOpts{
+			Name: ns + "_webhook_endpoint_last_delivery_timestamp_seconds",
+			Help: "Unix time, whole seconds, of an enabled webhook endpoint's last delivery outcome " +
+				"(success or final failure), by endpoint id; no series before its first delivery.",
+		}, []string{"endpoint"}),
 	}
 }

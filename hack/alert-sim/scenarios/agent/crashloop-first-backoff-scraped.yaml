@@ -1,0 +1,39 @@
+# The agent on n3 crashloops for an hour, 210s runs, and a 60s scrape catches its first 10s back-off.
+name: crashloop-first-backoff-scraped
+description: >-
+  A crashloop whose first short back-offs are each seen by one scrape: at 60s the crashloop first
+  counts (3 seen samples within 15m) before the 160s back-off, and the first of those samples leaves
+  the window before the next back-off is seen. The count is held for the crash hold once it has held,
+  so it is one KconmonAgentsMissing{n3}, and one page of the console's agent-missing template at the
+  chart's for and at a blank one, on the chart's record and, with the chart's rule off, on the
+  template's own condition. A count that lapsed for those two evaluations paged twice.
+source: alerting design 3.0, sections 2.1 and 5; P28 review circle 1 B1
+model: "3.0"
+cluster: {nodes: 7, duration: 75m}
+timeline:
+  - {at: 25s, event: agent_crashloop, node: n3, for: 60m, run: 210s}
+console:
+  ConsoleAgentMissing: {template: agent-missing, for: 1m}
+  ConsoleAgentMissingNow: {template: agent-missing, for: 0s}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [12m, 15m], to: [70m, 73m]}
+  - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [12m, 15m], to: [70m, 73m]}
+  - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [11m, 14m], to: [70m, 73m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [16m, 19m], to: [70m, 72m30s]}
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [16m, 19m], to: [70m, 72m30s]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [15m, 18m], to: [70m, 72m30s]}
+  "own":
+    values: {prometheusRule.kconmonAgentsMissing.enabled: false}
+    expect:
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [12m, 15m], to: [70m, 72m30s]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [11m, 14m], to: [70m, 72m30s]}
+  "60s-own":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonAgentsMissing.enabled: false}
+    expect:
+      - {alert: ConsoleAgentMissing, labels: {node: n3}, from: [16m, 19m], to: [70m, 72m30s]}
+      - {alert: ConsoleAgentMissingNow, labels: {node: n3}, from: [15m, 18m], to: [70m, 72m30s]}

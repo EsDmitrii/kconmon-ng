@@ -1,0 +1,14 @@
+# Every scrape fails for 20m.
+name: timing-scrape-gap-20m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: KconmonControllerDown critical + PairWentSilent for all 42 pairs. 3.0 target: KconmonAgentNotReporting as one series (catalogue 8).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: scrape_gap, targets: all, for: 20m}
+expect:
+  - {alert: KconmonControllerDown, labels: {}, from: 5m, to: 19m30s}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n5, n6, n7], source_node: [n1, n2, n3, n4, n5, n6, n7]}, from: 14m30s, to: 20m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n5, n6, n7], source_node: [n1, n2, n3, n4, n5, n6, n7]}, from: 15m30s, to: 20m30s, engine: vmalert}

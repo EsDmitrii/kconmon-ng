@@ -1,0 +1,85 @@
+# Battery of P18 (cards/degraded.md, step D4: rows 38 and 69; cells carry their row as `step:`). Row 69
+# (TCPChecksFailing's hold on max(2m, fast)) and row 38 (kconmon:node_tcp_degraded:ratio, NodeNetworkDegraded's
+# TCP arm, pair.overNodeTcp) are built. T4 is conntrack-full's out-hover-* profiles. Red on 8cd6ba6:
+# conntrack-full pages six TCPChecksFailing in every profile, tcf-recovery@60s ends at 20m30s (P) / 21m (V).
+family: degraded
+card: cards/degraded.md
+cells:
+  # T1 base, 60s; T2 out-only, out-only-60s
+  - {cell: degraded/conntrack-full.yaml, step: R38}
+  # T3: controls, as pinned
+  - catalogue/22-tcp-policy-one-agent.yaml
+  - catalogue/22-tcp-policy-pair.yaml
+  - pair/tcf-hover.yaml
+  - agent/tcp-policy-cluster-wide.yaml
+  - pair/tcf-beside-band.yaml
+  # T5 base, 60s
+  - {cell: pair/tcf-recovery.yaml, step: R69}
+base:
+  # Card section 3: O1, O2, O5, O9 on T2 (the TCP arm) and O4, O6 on T1.
+  - spec: degraded/conntrack-full.yaml
+    subject: n5
+operators: [O1, O2, O4, O5, O6, O9]
+readers: []
+mutants:
+  - id: tcf-hold-slow
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      {{- $hw := include "kconmon-ng.rules.duration" (max 120000 $pt.fastMs) }}
+    new: |-
+      {{- $hw := $pt.slow }}
+    cell: pair/tcf-recovery.yaml@60s
+    step: R69
+  - id: tcf-hold-fast-no-floor
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      {{- $hw := include "kconmon-ng.rules.duration" (max 120000 $pt.fastMs) }}
+    new: |-
+      {{- $hw := $pt.fast }}
+    # the 1m fast window alone drops below the hold bar between 40s bursts that the 2m window bridges: the
+    # page splits in vmalert (the base and 76s5 profiles end at the same evaluation either way)
+    cell: pair/tcf-hover.yaml@bursts
+    step: R69
+  # Row 38 (card section 8 and T4)
+  - id: tcp-arm-inbound
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      \"node\", \"$1\", \"source_node\", \"(.*)\")" (include "kconmon-ng.rec" (list . "kconmon:pair_tcp_only_down:bool"))
+    new: |-
+      \"node\", \"$1\", \"destination_node\", \"(.*)\")" (include "kconmon-ng.rec" (list . "kconmon:pair_tcp_only_down:bool"))
+    # the card names catalogue/22 (inbound to one agent); there KconmonAgentUnresponsive's verdict quiets the
+    # inbound arm too, and out-only loses its page instead
+    cell: degraded/conntrack-full.yaml@out-only
+    step: R38
+  - id: tcp-arm-not-under-agunresp
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- with include "kconmon-ng.pair.unresponsive" (list (index . 0) $quiet) -}}
+    new: |-
+      {{- with "" -}}
+    cell: degraded/conntrack-full.yaml@
+    step: R38
+  - id: tcf-without-overnodetcp
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      {{- $cond = printf "%s%s" $cond (include "kconmon-ng.pair.overNodeTcp" (list $ $pw)) }}
+    new: |-
+      {{- $cond = printf "%s" $cond }}
+    cell: degraded/conntrack-full.yaml@out-only
+    step: R38
+  - id: tcf-overnodetcp-after-15m
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: |-
+      avg by (source_node) ({{ $to }}) > 0.5
+    new: |-
+      avg by (source_node) ({{ $to }}) > 1.5
+    cell: degraded/conntrack-full.yaml@out-only
+    step: R38
+  - id: tcp-now-strict
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      (divf (float64 $v.tcpOnlyShare) 2)
+    new: |-
+      (float64 $v.tcpOnlyShare)
+    cell: degraded/conntrack-full.yaml@out-hover-1p2
+    step: R38

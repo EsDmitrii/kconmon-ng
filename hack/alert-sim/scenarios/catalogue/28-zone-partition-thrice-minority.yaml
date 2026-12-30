@@ -1,0 +1,31 @@
+# A six-node site split from a two-node site three times within an hour.
+name: 28-zone-partition-thrice-minority
+description: >-
+  Spec 4.1 #28 three times with a small zone: only its two nodes have episodes (six of seven peers
+  down), a minority of the cluster, so ZonePartition's condition is what keeps NodeNetworkFlapping off
+  them.
+source: alerting design 3.0, section 4.1, entry 28; a small site whose link drops three times
+model: "3.0"
+row: [T103]
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4, n5, n6], zone-b: [n7, n8]}, duration: 75m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+  - {at: 20m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+  - {at: 40m, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 4m30s], to: [5m, 6m]}
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [23m, 24m30s], to: [25m, 26m]}
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [43m, 44m30s], to: [45m, 46m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 75m}
+    # The first five-minute cut heals inside the minute-resolution onset
+    # window. Both engines must still record it, including on cold start.
+    expect_records:
+      - {record: "kconmon:zone_split:bool", labels: {source_zone: zone-a, destination_zone: zone-b}, max_over: [0s, 6m], value: 1}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, engine: prometheus, from: 5m, to: 6m}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, engine: prometheus, from: 25m, to: 26m}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, engine: vmalert, from: 26m30s, to: 28m}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, engine: prometheus, from: 45m, to: 46m}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, engine: vmalert, from: 46m30s, to: 48m}

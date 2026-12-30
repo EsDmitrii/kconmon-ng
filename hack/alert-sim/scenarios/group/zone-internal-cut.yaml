@@ -1,0 +1,15 @@
+# The pairs within zone-b are blocked for 20 minutes; zone-b still reaches zone-a.
+name: zone-internal-cut
+description: >-
+  A zone pair is two distinct zones: zone-b's own pairs all down is no split (and its nodes lose
+  three of seven pairs each, under a majority; 21% of the pairs, half of the pairs within zones).
+  No node or group alert pages; the 12 cut pairs are PairNetworkDown's.
+source: alerting design 3.0, section 3.5 (ZonePartition, real zone pairs)
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: [n5, n6], b: [n7, n8], for: 20m}
+  - {at: 0, event: pair_block, a: n5, b: n6, for: 20m}
+  - {at: 0, event: pair_block, a: n7, b: n8, for: 20m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n5, n6, n7, n8], destination_node: [n5, n6, n7, n8], source_zone: zone-b, destination_zone: zone-b, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}

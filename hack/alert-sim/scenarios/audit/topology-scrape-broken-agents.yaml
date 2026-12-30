@@ -1,0 +1,13 @@
+# Every agent scrape fails for good, controller still scraped.
+name: topology-scrape-broken-agents
+description: >-
+  Audit of 2.5.2 (audit-topology.md): noise: 42 PairWentSilent. 3.0 target: KconmonAgentNotReporting one series (catalogue 8).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: scrape_gap, targets: agents}
+expect:
+  - {alert: PairWentSilent, labels: {destination_node: [n000, n001, n002, n003, n004, n005, n006], source_node: [n000, n001, n002, n003, n004, n005, n006]}, from: 14m30s, to: 1h4m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n000, n001, n002, n003, n004, n005, n006], source_node: [n000, n001, n002, n003, n004, n005, n006]}, from: 15m30s, to: 1h5m, engine: vmalert}

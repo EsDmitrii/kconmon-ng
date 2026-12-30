@@ -1,0 +1,21 @@
+# Only n2, with Prometheus and the one controller, is cut from every other node, both ways, for 20 minutes.
+name: cnd-arm-prometheus-leader-node-cut
+description: >-
+  Card group-cluster C10 (owner answer 2, 15.11: the arm covers both pictures): the node's overlay or routes
+  fail, the established streams die with them, the other six agents read lost on Ready nodes with Running
+  pods and Prometheus scrapes one agent whose pairs are all down: the same data as C8, so the same page,
+  one ClusterNetworkDown whose summary says it is one node's view. Uses iptables with established: true (the
+  default filter keeps the open streams, so the agents stay registered and the base pages
+  NodeNetworkDown{n2} with KconmonAgentNotReporting).
+source: cards/group-cluster.md section 2 line C10, section 9 call 2; owner answers 15.11
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: iptables, node: n2, direction: both, scope: all, established: true, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m30s, 4m30s], to: [20m, 22m], annotations: {summary: "Cluster network down, view from one node, start with n2: 100% of its pairs, 6 nodes", nodes: "n1, n3, n4, n5, n6, n7"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [5m, 6m30s], to: [20m, 24m], annotations: {summary: "Cluster network down, view from one node, start with n2: 100% of its pairs, 6 nodes", nodes: "n1, n3, n4, n5, n6, n7"}}

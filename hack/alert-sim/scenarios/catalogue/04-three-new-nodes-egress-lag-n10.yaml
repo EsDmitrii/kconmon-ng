@@ -1,0 +1,20 @@
+# Three nodes join at N=10; their probes out fail for the first 5 minutes, their inbound pairs work.
+name: 04-three-new-nodes-egress-lag-n10
+description: >-
+  Spec 4.1 #4 with the datapath lagging one way: the new nodes are not past inboundShare, so neither
+  the pairs arm nor the spread arm drops their outbound pairs on that account, and those pairs are 30% of
+  the cluster's from three sources, the spread arm's bar. New nodes are left out of every arm as sources
+  too: a planned scale-up pages nothing (spec 2.2).
+source: alerting design 3.0, section 4.1, entry 4; spec 2.2; fix round 2 ruling (O1, new nodes out of every C arm)
+model: "3.0"
+cluster: {nodes: 10}
+timeline:
+  - {at: 0, event: node_add, node: n08, pull: 60s}
+  - {at: 0, event: node_add, node: n09, pull: 60s}
+  - {at: 0, event: node_add, node: n10, pull: 60s}
+  - {at: 0, event: iptables, node: n08, direction: egress, scope: probes, for: 5m}
+  - {at: 0, event: iptables, node: n09, direction: egress, scope: probes, for: 5m}
+  - {at: 0, event: iptables, node: n10, direction: egress, scope: probes, for: 5m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

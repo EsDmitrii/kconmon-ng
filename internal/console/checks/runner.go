@@ -175,6 +175,9 @@ func (r *Runner) Start(ctx context.Context, spec Spec, initiator authz.Subject) 
 	// Snapshotted into the spec, with the reason, so the UI reads the plan the server actually made
 	// rather than re-deriving one from the duration alone.
 	perPairTimeout := clampTimeoutFor(spec.Type, spec.Timeout)
+	if cerr := ValidateCycles(spec.Type, spec.Cycles, perPairTimeout); cerr != nil {
+		return "", cerr
+	}
 	cadence := PlanCadence(&spec, pairs, perPairTimeout)
 	rounds := cadence.SamplesPerPair
 	if spec.Duration > 0 {
@@ -522,8 +525,8 @@ func (r *Runner) Get(ctx context.Context, runID string) (Run, error) {
 }
 
 // List pages through runs.
-func (r *Runner) List(ctx context.Context, f ListFilter) (RunPage, error) {
-	return r.store.ListRuns(ctx, f)
+func (r *Runner) List(ctx context.Context, f *ListFilter) (RunPage, error) {
+	return r.store.ListRuns(ctx, *f)
 }
 
 // GetResults returns one run's per-pair results, in insertion order -- the httpapi seam for GET
@@ -1019,6 +1022,7 @@ type pairOutcome struct {
 func (r *Runner) dispatchPair(ctx context.Context, pair *Pair, spec *Spec, perPairTimeout time.Duration) pairOutcome {
 	req := controllerclient.DiagnoseRequest{
 		Source: pair.Source, Destination: pair.Destination.Label(), Type: spec.Type, Plane: spec.Plane,
+		Cycles: spec.Cycles,
 	}
 	// A node destination leaves both external fields at their zero value, and they are `omitempty`.
 	if !pair.Destination.IsNode() {

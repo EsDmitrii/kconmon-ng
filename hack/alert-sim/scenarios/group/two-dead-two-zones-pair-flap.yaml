@@ -1,0 +1,85 @@
+name: two-dead-two-zones-pair-flap
+description: G6. A single intermittent cross-zone pair is insufficient evidence of a split.
+source: cards/group-nu.md
+model: '3.0'
+cluster:
+  nodes: 9
+  zones:
+    zone-a:
+    - n1
+    - n2
+    - n3
+    - n4
+    zone-b:
+    - n5
+    - n6
+    - n7
+    - n8
+    zone-c:
+    - n9
+  controller:
+    nodes:
+    - n9
+  prometheus: n9
+  coredns:
+  - n9
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n4
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n8
+  for: 20m
+  restart_after: 60s
+- at: 0m
+  event: pair_block
+  a:
+  - n1
+  b:
+  - n5
+  for: 2m
+- at: 5m
+  event: pair_block
+  a:
+  - n1
+  b:
+  - n5
+  for: 2m
+- at: 10m
+  event: pair_block
+  a:
+  - n1
+  b:
+  - n5
+  for: 2m
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m30s
+  - 4m30s
+  to:
+  - 20m
+  - 21m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 4m
+      - 9m
+      to:
+      - 20m
+      - 24m

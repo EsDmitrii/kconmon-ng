@@ -1699,6 +1699,29 @@ describe("a run's pairs open onto the route they took", () => {
     expect(screen.getAllByText(long).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: "Open in MTR Explorer" })).not.toBeInTheDocument();
   });
+
+  it("copies an episode run's report as mtr -r text, exactly as the console rendered it", async () => {
+    const report = "kconmon-ng 3.0.0 trace: ICMP echo, 1000 bytes, 200 cycles at 1s, host network\nTrigger: gateway loss 6.0%\n";
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const episode = mtrRun({ initiatorKind: "episode", initiatorId: "node-a" });
+    episode.results = episode.results.map((r) => ({ ...r, reportText: report }));
+    renderPage(["events"], episode, RUN_ID, { onSnapshots: snapshotsBody });
+
+    await screen.findByRole("heading", { name: "Pairs" });
+    fireEvent.click(expander());
+    fireEvent.click(await screen.findByRole("button", { name: "Copy as mtr report" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0]).toEqual([report]);
+  });
+
+  it("offers no copy for an on-demand run, which has no report", async () => {
+    renderPage(["events"], mtrRun(), RUN_ID, { onSnapshots: snapshotsBody });
+    await screen.findByRole("heading", { name: "Pairs" });
+    fireEvent.click(expander());
+    expect(await screen.findByRole("link", { name: "Open in MTR Explorer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy as mtr report" })).toBeNull();
+  });
 });
 
 describe("an MTR run's probe ticks open the trace they walked", () => {

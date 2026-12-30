@@ -1,0 +1,19 @@
+# Two zones split while the controller runs in zone-a and Prometheus in zone-b.
+name: 28-controller-prometheus-split
+description: >-
+  Spec 4.1 #28, the controller and Prometheus in different zones: Prometheus sees neither the
+  controller nor zone-a's agents, so zone-a's nodes are NodeLost through the network branch, and the
+  zone pair is measured from zone-b alone. One ZonePartition; the unscraped controller is the split's,
+  so KconmonControllerNotScraped stays quiet under it.
+source: alerting design 3.0, section 4.1, entry 28
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, controller: {nodes: [n1, n2]}, prometheus: n7, duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

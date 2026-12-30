@@ -1,0 +1,18 @@
+# Prometheus and the rule engine run on the node that hangs for 10 minutes.
+name: 47-rule-stack-on-hung-node
+description: >-
+  Spec 4.1 #47, outside the 3.0 guarantees (spec section 10): with the stack on the hung node nothing
+  is scraped or evaluated, so nothing can page for the hang. Modelled as Prometheus down for the hang
+  and the reboot: the engines see no samples. What this pins is that nothing fires once the stack is
+  back.
+source: alerting design 3.0, section 4.1, entry 47
+model: "3.0"
+cluster: {nodes: 7, prometheus: n5}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 10m, restart_after: 20s}
+  - {at: 0, event: prometheus_down, for: 10m30s}
+# Evaluations while the stack is down are dropped: assert from once it is back.
+assert: {from: 13m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

@@ -1,0 +1,36 @@
+# One node pair blocked both ways for 20s, 40s and 60s, ten minutes apart; then TCP alone for 60s on
+# every pair.
+name: 20-pair-blip
+description: >-
+  Spec 4.1 #20 and 2.4: a break under 60s pages nothing. The pair verdict rises for about as long as
+  the break and the record read adds two evaluations, so no pair alert reaches its for, at the
+  default and at the floor the render takes (60s + 3 evaluations); the cluster-wide TCP blip stays
+  under TCPProbesFailingClusterWide's 2m.
+source: alerting design 3.0, section 4.1, entry 20
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 20s}
+  - {at: 10m, event: pair_block, a: n3, b: n6, for: 40s}
+  - {at: 20m, event: pair_block, a: n3, b: n6, for: 60s}
+  - {at: 30m, event: tcp_block, for: 60s}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "shifted":
+    timeline:
+      - {at: 15s, event: pair_block, a: n3, b: n6, for: 20s}
+      - {at: 10m15s, event: pair_block, a: n3, b: n6, for: 40s}
+      - {at: 20m15s, event: pair_block, a: n3, b: n6, for: 60s}
+      - {at: 30m15s, event: tcp_block, for: 60s}
+  "for-floor":
+    values: {prometheusRule.pairNetworkDown.for: 2m30s, prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.udpLossHigh.for: 2m30s}
+  "60s-for-floor":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.pairNetworkDown.for: 2m30s, prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.udpLossHigh.for: 2m30s}
+  # Resolution 30s: the fast window is 2m and increase() extrapolates over the 90s it covers, so a 60s
+  # break still raises the verdict; the floor there is 2m for the pair alerts, 1m30s for the cluster one.
+  "30s-for-floor":
+    cluster: {scrape: 30s}
+    values: {prometheusRule.pairNetworkDown.for: 2m, prometheusRule.tcpChecksFailing.for: 3m, prometheusRule.udpLossHigh.for: 2m, prometheusRule.tcpProbesFailingClusterWide.for: 1m30s}

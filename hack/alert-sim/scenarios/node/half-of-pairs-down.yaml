@@ -1,0 +1,22 @@
+# A node loses exactly half of its pairs, both ways, for 20 minutes.
+name: half-of-pairs-down
+description: >-
+  NodeNetworkDown needs more than half of a node's pairs in one direction down (spec 3.4: a strict
+  majority). n5 is cut from three of its six peers, so each direction is at exactly 0.5 and nothing
+  node-level fires. The controller, Prometheus and CoreDNS run on nodes n5 still reaches, so its
+  agent stays registered and scraped.
+source: alerting design 3.0, sections 3.4 and 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7]}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+# The six cut pairs are PairNetworkDown's: no node or group explains them.
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [4m, 8m], to: [23m, 25m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [4m, 8m], to: [23m, 25m30s]}

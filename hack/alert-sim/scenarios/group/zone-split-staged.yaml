@@ -1,0 +1,166 @@
+# A zone split whose two directions start 30 s apart (a staged ACL: zone-a -> zone-b first).
+name: zone-split-staged
+description: >-
+  The cluster record rises with the first direction (every zone-b node has 4 of its 7 inbound pairs
+  down), the zone record only with both, an evaluation or two later. ClusterNetworkDown reads its own
+  record at once at any Prometheus group phase, so the zone term that silences it must too:
+  ZonePartition only, in both group orders.
+source: alerting design 3.0, section 2.1 and 3.4 (ZonePartition wins); e2e stand group phases
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: loss, src: n1, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n1, dst: n8, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n2, dst: n8, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n8, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n5, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n6, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n7, pct: 100, for: 20m}
+  - {at: 0, event: loss, src: n4, dst: n8, pct: 100, for: 20m}
+  - {at: 30, event: loss, src: n5, dst: n1, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n5, dst: n2, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n5, dst: n3, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n5, dst: n4, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n6, dst: n1, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n6, dst: n2, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n6, dst: n3, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n6, dst: n4, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n7, dst: n1, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n7, dst: n2, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n7, dst: n3, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n7, dst: n4, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n8, dst: n1, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n8, dst: n2, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n8, dst: n3, pct: 100, for: 1170s}
+  - {at: 30, event: loss, src: n8, dst: n4, pct: 100, for: 1170s}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [1m, 6m], to: [19m, 25m]}
+profiles:
+  "stand":
+    cluster: {eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "stand-calico":
+    cluster: {eval_phase: {kconmon-alerts: 22s, kconmon-verdicts: 24s}}
+  "stand-gap15":
+    cluster: {eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+    - {at: 0, event: loss, src: n1, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n8, pct: 100, for: 20m}
+    - {at: 15, event: loss, src: n5, dst: n1, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n5, dst: n2, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n5, dst: n3, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n5, dst: n4, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n6, dst: n1, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n6, dst: n2, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n6, dst: n3, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n6, dst: n4, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n7, dst: n1, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n7, dst: n2, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n7, dst: n3, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n7, dst: n4, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n8, dst: n1, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n8, dst: n2, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n8, dst: n3, pct: 100, for: 1185s}
+    - {at: 15, event: loss, src: n8, dst: n4, pct: 100, for: 1185s}
+  "stand-gap45":
+    cluster: {eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+    - {at: 0, event: loss, src: n1, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n8, pct: 100, for: 20m}
+    - {at: 45, event: loss, src: n5, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n5, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n5, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n5, dst: n4, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n4, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n4, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n4, pct: 100, for: 1155s}
+  "phase0-gap45":
+    timeline:
+    - {at: 0, event: loss, src: n1, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n1, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n2, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n3, dst: n8, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n5, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n6, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n7, pct: 100, for: 20m}
+    - {at: 0, event: loss, src: n4, dst: n8, pct: 100, for: 20m}
+    - {at: 45, event: loss, src: n5, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n5, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n5, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n5, dst: n4, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n6, dst: n4, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n7, dst: n4, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n1, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n2, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n3, pct: 100, for: 1155s}
+    - {at: 45, event: loss, src: n8, dst: n4, pct: 100, for: 1155s}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 9m], to: [19m, 26m]}
+  # The e2e stand's vmalert at 60s (T5.2b): its group phases and node graces. The simulator runs 45 to 70s ahead
+  # of the stand here (triage row 20, F11): the pins are the simulator's.
+  # vmalert ends with Prometheus at 60s since group-nu: a zone's tail lets go once the node record reads 0 (GNM).
+  "stand-60s":
+    cluster: {scrape: 60s, dedup: 60s, node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 19s, kconmon-verdicts: 3s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 5m30s, to: 23m, engine: prometheus, row: T14}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 6m30s, to: 23m, engine: vmalert, row: T14}

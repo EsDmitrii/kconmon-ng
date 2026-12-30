@@ -1,0 +1,108 @@
+# REG1: the two cells FLOOR turned red on Prometheus at 60s (degraded-cluster-onset-staggered.60s.O11-onset3m, uplink-adm-kuber-10-1111.60s.O12-stray30s).
+# The entry bar alone engages on 0.8 x the floor; the share and the peer exclusion stay on the floor. FLOOR's cells stay cards here.
+family: degraded
+card: cards/degraded.md
+cells:
+  - node/rv-p16-pr-all-1p2.yaml@
+  - node/rv-p16-pr-all-1p2.yaml@60s
+  - degraded/cluster-moderate-loss.yaml@all-1p2-60s
+  - degraded/cluster-moderate-loss.yaml@all-1p5
+  - degraded/cluster-moderate-loss.yaml@all-1p5-60s
+  - degraded/cluster-moderate-loss.yaml@half-3pct
+  - degraded/cluster-moderate-loss.yaml@half-3pct-60s
+  - degraded/cluster-moderate-loss.yaml@lone-over-wide-60s
+  - node/rv-p16-pr-three-30.yaml@
+  - node/rv-p16-pr-three-30.yaml@60s
+  - group/cluster-down-with-loss.yaml
+  - group/cluster-down-then-fresh-loss.yaml
+  - group/ff-repair-fresh-degraded.yaml
+  - degraded/recovered-before-three.yaml
+  - degraded/strong-loss-recovery.yaml
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  - target/dns-bursty-loss.yaml
+  - target/external-bursty-loss.yaml
+  - degraded/cluster-degraded-fresh-install.yaml@60s
+  - group/cluster-degraded-over-baseline.yaml@
+  - history/chronic-loss-one-node.yaml@3pct
+  - degraded/down-then-stray.yaml
+  - degraded/cluster-chronic-tail.yaml@hole-5m
+  - node/degraded-hover.yaml@h2
+  - node/degraded-hover.yaml@h2-60s
+  - node/degraded-three-lossy.yaml@60s
+  - node/degraded-three-lossy.yaml@38-60s
+  - node/degraded-three-lossy.yaml@blip-9m
+  - node/degraded-three-lossy.yaml@joiner
+  - pair/udp-loss.yaml@
+  - pair/pair-down-hover.yaml@
+  - degraded/degraded-cluster-onset-stagger-60s.yaml
+  - degraded/uplink-stray-after-loss.yaml
+base:
+  - spec: degraded/degraded-cluster-onset-staggered.yaml
+    repeat6m_pulse: true
+    # M2, degraded A1.5. At 15s the first three nodes can page
+    # before the fourth joins. Require consecutive handover ticks.
+    early_nodes:
+      base:
+        O11-onset3m:
+          - {engine: prometheus, node: n1, from: 11m30s, to: 14m}
+          - {engine: vmalert, node: n1, from: 11m, to: 14m30s}
+          - {engine: vmalert, node: [n2, n4], from: 12m30s, to: 14m30s}
+        O12-repeat6m:
+          - {engine: prometheus, node: n1, from: 30m30s, to: 40m30s}
+          - {engine: prometheus, node: [n2, n3], from: 31m, to: 40m30s}
+          - {engine: vmalert, node: n1, from: 30m30s, to: 32m30s}
+        O12-repeat14m:
+          - {engine: vmalert, node: [n1, n2, n3], from: 46m30s, to: 48m30s}
+      60s:
+        O11-onset3m:
+          - {engine: vmalert, node: n1, from: 13m, to: 17m}
+          - {engine: vmalert, node: [n2, n4], from: 14m, to: 17m}
+    # On a warm 15m median the cluster takes n1 five minutes into the repeat.
+    repeat6m_cluster_onset:
+      base: {vmalert: 5m}
+    subject: n1
+  - spec: history/uplink-adm-kuber-10-1111.yaml
+    # U1 O12 repeats the same packet losses at a different wall time.
+    repeat_uplink_draws: true
+    # At 60s the 15m median still contains the first loss. Check the same
+    # re-entry times with the uplink checker disabled.
+    repeat6m_uplink_control: true
+    repeat6m_node_onset:
+      60s:
+        by_node:
+          n10: {prometheus: [4m30s, 4m30s], vmalert: [5m30s, 5m30s]}
+    subject: n10
+    render: {neighbours: [prometheusRule.kconmonAgentUnresponsive.enabled]}
+operators: [O11, O12]
+# M2 repeats use the same timeline and handover checks as P16.
+override:
+  degraded-cluster-onset-staggered.60s.O12-repeat14m:
+    permanent: degraded/repeat-staggered-onset.yaml@60s-repeat14m
+  degraded-cluster-onset-staggered.60s.O12-repeat6m:
+    permanent: degraded/repeat-staggered-onset.yaml@60s-repeat6m
+  degraded-cluster-onset-staggered.60s.O12-stray30s:
+    permanent: degraded/repeat-staggered-onset.yaml@60s-stray30s
+  degraded-cluster-onset-staggered.O12-repeat14m:
+    permanent: degraded/repeat-staggered-onset.yaml@repeat14m
+  degraded-cluster-onset-staggered.O12-repeat6m:
+    permanent: degraded/repeat-staggered-onset.yaml@repeat6m
+  degraded-cluster-onset-staggered.O12-stray30s:
+    permanent: degraded/repeat-staggered-onset.yaml@
+readers: []
+mutants:
+  - id: share-and-exclusion-on-the-entry-bar
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $wide := printf $wideOf $med $floor '
+    new: '{{- $wide := printf $wideOf $med (printf "%.6g" (mulf $floor 0.8)) '
+    cell: degraded/uplink-stray-after-loss.yaml
+  - id: exclusion-on-the-entry-bar-onsets
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $wide := printf $wideOf $med $floor '
+    new: '{{- $wide := printf $wideOf $med (printf "%.6g" (mulf $floor 0.8)) '
+    cell: degraded/degraded-cluster-onset-stagger-60s.yaml
+  - id: entry-bar-on-the-floor
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'in $wideK -}}'
+    new: 'in $wide -}}'
+    cell: node/rv-p16-pr-all-1p2.yaml@

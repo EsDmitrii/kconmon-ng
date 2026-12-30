@@ -1,0 +1,80 @@
+# Reviewer probe (p1-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: ClusterNetworkDown 2 episodes, want 1 [-]
+# 4m30s..15m 20m30s..21m; base vmalert: ClusterNetworkDown ends at 17m, want 20m..24m [-]
+name: rv-p1-p1r-blip
+description: 'Review probe for triage row 13: the cluster-down-zone-blip-hold layout at 60s, the three nodes cut
+  to 20m instead of 16m, so the zone record (from a 2m30s split at 13m) ends well inside ClusterNetworkDown''s hold
+  phase.'
+source: 'harvested from persist/probes/p1-review/c1/sc/p1r-blip.yaml (was: review probe)'
+model: '3.0'
+cluster:
+  nodes: 13
+  zones:
+    zone-a:
+    - n01
+    - n02
+    - n03
+    - n04
+    zone-b:
+    - n05
+    - n06
+    - n07
+    - n08
+    zone-c:
+    - n09
+    - n10
+    - n11
+    - n12
+    zone-d:
+    - n13
+  controller:
+    nodes:
+    - n13
+  prometheus: n13
+  coredns:
+  - n13
+  duration: 28m
+  scrape: 60s
+  dedup: 60s
+timeline:
+- at: 0
+  event: iptables
+  node: n03
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 0
+  event: iptables
+  node: n04
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 0
+  event: iptables
+  node: n08
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 0
+  event: iptables
+  node: n12
+  direction: ingress
+  scope: probes
+  for: 10m
+- at: 13m
+  event: zone_partition
+  zones:
+  - zone-a
+  - zone-b
+  for: 2m30s
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 3m
+  - 7m
+  to:
+  - 20m
+  - 24m

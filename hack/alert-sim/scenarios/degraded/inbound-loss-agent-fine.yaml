@@ -1,0 +1,17 @@
+# A loss on a node whose agent is fine: NodeNetworkDegraded still pages.
+name: inbound-loss-agent-fine
+description: >-
+  The control of starved-inbound-loss: 8% loss both ways on one node for 40m, its agent healthy and
+  scraped. Attributing a starved agent's failures to the agent must not hide a real loss on a node.
+source: task STV
+model: "3.0"
+cluster: {nodes: 7, duration: 50m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8.0, seed: 11, for: 40m}
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 12m30s], to: [44m, 46m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [10m, 16m], to: [44m, 50m]}

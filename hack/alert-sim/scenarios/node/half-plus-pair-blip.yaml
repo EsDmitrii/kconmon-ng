@@ -1,0 +1,23 @@
+# A node loses exactly half of its pairs for 20 minutes; a fourth pair blips for 40s a minute into it.
+name: half-plus-pair-blip
+description: >-
+  Spec 4.1 #20: a pair blip of 40s pages nothing, and half the pairs down is not a majority. The blip
+  makes four of six for under a minute, an episode far shorter than `for`, so the bar stays at a
+  strict majority.
+source: alerting design 3.0, sections 2.4, 3.4 and 4.1 #20
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+  - {at: 1m, event: pair_block, a: n5, b: n4, for: 40s}
+# The six cut pairs are PairNetworkDown's; at 15s the blip is a fast episode of n5, which explains its
+# pairs until groupRead after it, and their for runs from there on the fast verdict.
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [6m, 8m], to: [20m, 22m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [6m, 8m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [4m, 8m], to: [23m, 25m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [4m, 8m], to: [23m, 25m30s]}

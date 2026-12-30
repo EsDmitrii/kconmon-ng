@@ -1,0 +1,193 @@
+# The built-in rules kconmon-ng 2.5.2 shipped (charts/kconmon-ng at 2dceb59), rendered by
+# `gen.py render` with every prometheusRule block enabled. Frozen: the model 2.5.2 scenarios are the
+# model-calibration suite and run against this file, whatever the chart renders today.
+---
+# Source: kconmon-ng/templates/observability/prometheusrule.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kconmon-ng
+  labels:
+    helm.sh/chart: kconmon-ng-2.5.2
+    app.kubernetes.io/name: kconmon-ng
+    app.kubernetes.io/instance: kconmon-ng
+    app.kubernetes.io/version: "2.5.2"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  groups:
+    - name: kconmon-ng
+      rules:
+        - alert: UDPLossHigh
+          expr: "kconmon_ng_udp_packet_loss_ratio > 0.5"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: Check whether {{ $labels.source_node }} loses packets to its other peers
+              too or only to this one.
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#udplosshigh
+            summary: UDP loss {{ $labels.source_node }} -> {{ $labels.destination_node }} at {{
+              $value | humanizePercentage }}
+        - alert: TCPChecksFailing
+          expr: "sum by (source_node, destination_node, source_zone, destination_zone) (rate(kconmon_ng_tcp_results_total{result=\"fail\"}[5m])) / sum by (source_node, destination_node, source_zone, destination_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0.05"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: If UDP and ICMP fail on the same pair, suspect the path; if only TCP
+              fails, a listener or network policy.
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#tcpchecksfailing
+            summary: TCP checks failing {{ $labels.source_node }} -> {{ $labels.destination_node
+              }} at {{ $value | humanizePercentage }} of probes
+        - alert: PathMTUBlackHole
+          expr: "min by (source_node, destination_node, source_zone, destination_zone) (min_over_time(kconmon_ng_pmtu_bytes[10m])) and on (source_node, destination_node, source_zone, destination_zone) (\n  (\n    sum by (source_node, destination_node, source_zone, destination_zone)\n    (rate(kconmon_ng_pmtu_results_total{result=\"fail\"}[10m]))\n    /\n    sum by (source_node, destination_node, source_zone, destination_zone)\n    (rate(kconmon_ng_pmtu_results_total[10m]))\n    > 0.5\n  )\n  or\n  (\n    sum by (source_node, destination_node, source_zone, destination_zone)\n    (rate(kconmon_ng_pmtu_results_total{result=\"fail\"}[30m]))\n    /\n    sum by (source_node, destination_node, source_zone, destination_zone)\n    (rate(kconmon_ng_pmtu_results_total[30m]))\n    > 0.1\n    and on (source_node, destination_node, source_zone, destination_zone)\n    sum by (source_node, destination_node, source_zone, destination_zone)\n    (increase(kconmon_ng_pmtu_results_total{result=\"fail\"}[30m]))\n    >= 2\n    and on (source_node, destination_node, source_zone, destination_zone)\n    sum by (source_node, destination_node, source_zone, destination_zone)\n    (increase(kconmon_ng_pmtu_results_total{result=\"fail\"}[10m]))\n    > 0\n  )\n)"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: Larger packets are dropped without ICMP frag-needed, so big transfers
+              stall while pings pass. Compare the MTU of the interfaces on {{ $labels.source_node
+              }} with the CNI overhead.
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
+            summary: 'Path MTU black hole {{ $labels.source_node }} -> {{ $labels.destination_node
+              }}: only packets up to {{ $value }} bytes get through'
+        - alert: ZonePathMTUBlackHole
+          expr: "(\n  (\n    sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total{result=\"fail\"}[10m]))\n    /\n    sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total[10m]))\n    > 0.5\n  )\n  or\n  (\n    sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total{result=\"fail\"}[30m]))\n    /\n    sum by (source_zone, destination_zone) (rate(kconmon_ng_zone_pmtu_results_total[30m]))\n    > 0.1\n    and on (source_zone, destination_zone)\n    sum by (source_zone, destination_zone) (increase(kconmon_ng_zone_pmtu_results_total{result=\"fail\"}[30m]))\n    >= 2\n    and on (source_zone, destination_zone)\n    sum by (source_zone, destination_zone) (increase(kconmon_ng_zone_pmtu_results_total{result=\"fail\"}[10m]))\n    > 0\n  )\n) unless on (source_zone, destination_zone) count by (source_zone, destination_zone) (kconmon_ng_pmtu_results_total)"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: Large packets between the zones are dropped without ICMP frag-needed.
+              The console Matrix shows which node pairs.
+            investigateUrl: /investigate?kind=zone-pair&scope={{ $labels.source_zone }}->{{ $labels.destination_zone
+              }}
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonepathmtublackhole
+            summary: Path MTU black hole zone {{ $labels.source_zone }} -> zone {{ $labels.destination_zone
+              }} in {{ $value | humanizePercentage }} of probes
+        - alert: NodeUnreachable
+          expr: "(\n  count by (destination_node, destination_zone) (\n    (\n      sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total{result=\"fail\"}[5m]))\n      /\n      sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total[5m]))\n    ) > 0.5\n  )\n  /\n  count by (destination_node, destination_zone) (\n    sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0\n  )\n) > 0.5 and on (destination_node, destination_zone) count by (destination_node, destination_zone) (\n  sum by (source_node, destination_node, destination_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0\n) >= 2"
+          for: 5m
+          labels:
+            namespace: default
+            severity: critical
+          annotations:
+            description: 'Its agent still runs, but peers cannot reach it over TCP. Check the
+              node itself first: the CNI agent, the host firewall, kubelet.'
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodeunreachable
+            summary: Node {{ $labels.destination_node }} unreachable from {{ $value | humanizePercentage
+              }} of its peers
+        - alert: NodeIsolated
+          expr: "(\n  count by (source_node, source_zone) (\n    (\n      sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total{result=\"fail\"}[5m]))\n      /\n      sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total[5m]))\n    ) > 0.5\n  )\n  /\n  count by (source_node, source_zone) (\n    sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0\n  )\n) > 0.5 and on (source_node, source_zone) count by (source_node, source_zone) (\n  sum by (source_node, destination_node, source_zone) (rate(kconmon_ng_tcp_results_total[5m])) > 0\n) >= 2"
+          for: 5m
+          labels:
+            namespace: default
+            severity: critical
+          annotations:
+            description: 'The node''s own egress is broken: check its CNI agent, routes and network
+              policy, not the peers.'
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodeisolated
+            summary: Node {{ $labels.source_node }} cannot reach {{ $value | humanizePercentage
+              }} of its peers
+        - alert: PairWentSilent
+          expr: "( ( sum by (source_node, destination_node) (rate(kconmon_ng_tcp_results_total[1h] offset 5m)) > 0 unless sum by (source_node, destination_node) (rate(kconmon_ng_tcp_results_total[5m])) > 0 ) and on (source_node, destination_node) (kconmon_ng_probe_intended == 1) ) or ( ( sum by (source_node, destination_node) (rate(kconmon_ng_tcp_results_total[1h] offset 5m)) > 0 unless sum by (source_node, destination_node) (rate(kconmon_ng_tcp_results_total[5m])) > 0 ) unless on (source_node) kconmon_ng_probe_intended )"
+          for: 10m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: The other rules say nothing about this pair now. Check the agent pod
+              on {{ $labels.source_node }} and its scrape target; a removed node clears within
+              an hour.
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pairwentsilent
+            summary: No probe results {{ $labels.source_node }} -> {{ $labels.destination_node
+              }} for about 15m
+        - alert: DNSChecksFailing
+          expr: "sum by (source_node, source_zone, host, resolver) (rate(kconmon_ng_dns_results_total{result=\"fail\"}[5m])) / sum by (source_node, source_zone, host, resolver) (rate(kconmon_ng_dns_results_total[5m])) > 0.05"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: 'A resolver problem, not a peer link: check CoreDNS and the node''s resolv.conf
+              first.'
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#dnschecksfailing
+            summary: DNS failing on {{ $labels.source_node }} for {{ $labels.host }} via {{ $labels.resolver
+              }} at {{ $value | humanizePercentage }}
+        - alert: ExternalChecksFailing
+          expr: "sum by (source_node, source_zone, target, target_kind, check_type) (rate(kconmon_ng_external_results_total{result=\"fail\"}[5m])) / sum by (source_node, source_zone, target, target_kind, check_type) (rate(kconmon_ng_external_results_total[5m])) > 0.1"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: Probes to the {{ $labels.target_kind }} target fail. A probe the allowlist
+              refused is counted in external_denied_total instead.
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#externalchecksfailing
+            summary: External target {{ $labels.target }} failing from {{ $labels.source_node
+              }} at {{ $value | humanizePercentage }}
+        - alert: ZoneChecksFailing
+          expr: "sum by (source_zone, destination_zone) ( label_replace(rate(kconmon_ng_zone_tcp_results_total{result=\"fail\"}[5m]), \"proto\", \"tcp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_udp_results_total{result=\"fail\"}[5m]), \"proto\", \"udp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_icmp_results_total{result=\"fail\"}[5m]), \"proto\", \"icmp\", \"\", \"\") ) / sum by (source_zone, destination_zone) ( label_replace(rate(kconmon_ng_zone_tcp_results_total[5m]), \"proto\", \"tcp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_udp_results_total[5m]), \"proto\", \"udp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_icmp_results_total[5m]), \"proto\", \"icmp\", \"\", \"\") ) > 0.05"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: The Zone Heatmap dashboard shows which protocol and direction fail; the
+              console Matrix shows the node pairs.
+            investigateUrl: /investigate?kind=zone-pair&scope={{ $labels.source_zone }}->{{ $labels.destination_zone
+              }}
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonechecksfailing
+            summary: Zone checks failing {{ $labels.source_zone }} -> {{ $labels.destination_zone
+              }} at {{ $value | humanizePercentage }} of probes
+        - alert: ZoneLossHigh
+          expr: "(sum by (source_zone, destination_zone) ( label_replace(rate(kconmon_ng_zone_udp_packets_sent_total[5m]), \"proto\", \"udp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_icmp_packets_sent_total[5m]), \"proto\", \"icmp\", \"\", \"\") ) - sum by (source_zone, destination_zone) ( label_replace(rate(kconmon_ng_zone_udp_packets_received_total[5m]), \"proto\", \"udp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_icmp_packets_received_total[5m]), \"proto\", \"icmp\", \"\", \"\") )) / sum by (source_zone, destination_zone) ( label_replace(rate(kconmon_ng_zone_udp_packets_sent_total[5m]), \"proto\", \"udp\", \"\", \"\") or label_replace(rate(kconmon_ng_zone_icmp_packets_sent_total[5m]), \"proto\", \"icmp\", \"\", \"\") ) > 0.1"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: UDP and ICMP loss across all pairs between the zones; UDPLossHigh names
+              a single broken pair.
+            investigateUrl: /investigate?kind=zone-pair&scope={{ $labels.source_zone }}->{{ $labels.destination_zone
+              }}
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonelosshigh
+            summary: Packet loss {{ $labels.source_zone }} -> {{ $labels.destination_zone }} at
+              {{ $value | humanizePercentage }}
+        - alert: KconmonAgentsMissing
+          expr: "(kconmon_ng_controller_expected_agents - (kconmon_ng_controller_registered_agents - (kconmon_ng_controller_external_agents or kconmon_ng_controller_registered_agents * 0)) > 0) and (kconmon_ng_controller_leader == 1)"
+          for: 10m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: 'Nodes without an agent are not probed at all. Check the agent DaemonSet:
+              scheduling, crash loops, gRPC to the controller.'
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonagentsmissing
+            summary: '{{ $value }} kconmon-ng agent(s) missing'
+        - alert: KconmonControllerDown
+          expr: "absent(kconmon_ng_controller_leader == 1)"
+          for: 5m
+          labels:
+            namespace: default
+            severity: critical
+          annotations:
+            description: Agents keep probing a frozen topology. Check the controller Deployment,
+              its lease and its scrape target.
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown
+            summary: No kconmon-ng controller has reported itself leader for 5m
+        - alert: KconmonExternalAgentDown
+          expr: "up{job=~\".*agent-external.*\"} == 0"
+          for: 5m
+          labels:
+            namespace: default
+            severity: warning
+          annotations:
+            description: 'It still registers with the gateway, so the host is up: usually its
+              firewall blocks the metrics port from the cluster''s node CIDR.'
+            runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonexternalagentdown
+            summary: External kconmon-ng agent {{ $labels.node }} is not answering scrapes
+

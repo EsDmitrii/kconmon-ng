@@ -1,0 +1,20 @@
+# Four of seven agents are not scraped; scraping comes back one node every 2 minutes from 14m.
+name: fleet-recovery-not-scraped
+description: >-
+  KconmonAgentNotReporting's fleet series holds through a recovery node by node, as
+  agent/fleet-recovery-staggered for KconmonAgentsMissing: one page for the cluster, none per node.
+source: alerting design 3.0, sections 2.1, 2.4 and 3.5 (KconmonAgentNotReporting); T4.4a1 review B1
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: [n6], for: 14m}
+  - {at: 0, event: scrape_gap, targets: [n5], for: 16m}
+  - {at: 0, event: scrape_gap, targets: [n4], for: 18m}
+  - {at: 0, event: scrape_gap, targets: [n3], for: 20m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [10m, 12m], to: [20m, 21m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [10m, 13m], to: [20m, 22m]}

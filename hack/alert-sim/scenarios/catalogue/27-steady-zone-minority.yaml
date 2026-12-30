@@ -1,0 +1,18 @@
+# A steady 1% between a five-node site and a one-node site.
+name: 27-steady-zone-minority
+description: >-
+  Spec 4.1 #27, the second half, where the cross-zone pairs are a minority of all pairs: a cluster
+  median would be 0 and page n6; its zone pair's baseline is 1% and keeps it quiet.
+source: alerting design 3.0, section 4.1, entry 27; a steady loss between two sites
+model: "3.0"
+cluster: {nodes: 6, zones: {zone-a: [n1, n2, n3, n4, n5], zone-b: [n6]}, duration: 2h}
+timeline:
+  - {at: -70m, event: loss, pair: [n1, n6], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n2, n6], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n3, n6], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n4, n6], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n5, n6], pct: 1, seed: 3}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 2h}

@@ -1,0 +1,40 @@
+# Task MINOR (FIX-FULL rule defect 1 "Minority", progress.md item 28-thrice-minority@60s): a node a zone or cluster
+# event explains does not page its own alert through the heal and the ageing of its verdicts, when the upper alert
+# fired after the node had left NodesUnreachable's count (scraped again). kconmon:node_owner:state turns such a node 5
+# (coming back) at the evaluation ClusterNetworkDown or ZonePartition has fired, as it does a node the alert took.
+# cells: the catalogue file that showed it, FIX-FULL's reduction of it (its known mark dropped) and this task's reduced
+#   file (60s profiles red on the base in vmalert; the 15s base and the real faults of n7 inside and after a split as
+#   on the base); the levels and zone guards whose nodes leave the count during or after an upper event (held node,
+#   staggered heal, an agent restarted behind an egress cut, a dead pod network). lv-u7 and lv-a4 (joins under
+#   ClusterNetworkDown) are left to battery/levels.yaml: Prometheus stops on the sample cap there (H-promtool-cap).
+# readers: kconmon:node_owner:state is read by the five level alerts and itself only (cards/levels.md section 6).
+family: levels
+card: cards/levels.md
+cells:
+- catalogue/28-zone-partition-thrice-minority.yaml
+- group/ff-minority-repeated-split.yaml
+- group/minority-split-heal.yaml
+- group/minority-owner-heal.yaml
+- group/lv-d4-zone-split-node-left-down.yaml
+- group/lv-d3-zone-split-staggered-end.yaml
+- node/ingress-cut-agent-crash.yaml
+- catalogue/28-two-zones.yaml
+- catalogue/28-zone-partition-thrice.yaml
+- catalogue/11-pod-net-down.yaml
+readers:
+- node
+- group_nu
+- group_cluster
+mutants:
+- id: back-needs-owner
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $back = printf "%s or %s and on () (%s) unless on (node) %s" $back $nd (join " or " $upFired) $rebooted -}}'
+  new: ''
+  cell: group/minority-owner-heal.yaml
+  term: 'a returning node can enter state 5 without a previous owner when an upper alert fires'
+- id: back-not-on-zone
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- if ne (index . 0) 2 -}}'
+  new: '{{- if eq (index . 0) 3 -}}'
+  cell: group/minority-owner-heal.yaml
+  term: 'ZonePartition''s firing among the upper alerts that make a node out of the count 5'

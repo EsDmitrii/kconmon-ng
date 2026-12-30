@@ -1,0 +1,18 @@
+# Two nodes with hostNetwork agents; one node's pod network dies for 15 minutes.
+name: two-nodes-hostnetwork-pod-net-down
+description: >-
+  The hostNetwork branch of NodeNetworkDown takes the same checker floor as every node verdict: one
+  peer is one view, so at N=2 nothing node-level fires (spec 3.4). The agent cannot reach the
+  controller's pod either and is lost on a Ready node: KconmonAgentsMissing{n2}, the only page.
+source: alerting design 3.0, section 3.4
+model: "3.0"
+cluster: {nodes: 2, hostNetwork: true, prometheus: n1, controller: {nodes: [n1]}, coredns: [n1]}
+timeline:
+  - {at: 0, event: pod_net_down, node: n2, for: 15m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n2, scope: agent, severity: warning}, from: [11m, 13m], to: [15m, 16m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n2, scope: agent, severity: warning}, from: [11m, 15m], to: [15m, 18m]}

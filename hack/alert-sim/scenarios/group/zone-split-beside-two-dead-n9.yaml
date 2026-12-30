@@ -1,0 +1,217 @@
+name: zone-split-beside-two-dead-n9
+description: G5. A forming zone split takes both hangs before NodesUnreachable pages. Off-grid End includes the last
+  agent restarting at 21m plus the 4m coarse recovery bound.
+source: cards/group-nu.md
+model: '3.0'
+cluster:
+  nodes: 9
+  zones:
+    zone-a:
+    - n1
+    - n2
+    - n3
+    - n4
+    zone-b:
+    - n5
+    - n6
+    - n7
+    - n8
+    zone-c:
+    - n9
+  controller:
+    nodes:
+    - n9
+  prometheus: n9
+  coredns:
+  - n9
+  duration: 30m
+timeline:
+- at: 0
+  event: pair_block
+  a:
+  - n1
+  - n2
+  - n3
+  - n4
+  b:
+  - n5
+  - n6
+  - n7
+  - n8
+  for: 20m
+- at: 0
+  event: node_hang
+  node: n4
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n8
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: ZonePartition
+  labels:
+    scope: zones
+    severity: critical
+  from:
+  - 3m
+  - 4m
+  to:
+  - 20m
+  - 22m
+profiles:
+  lost15:
+    cluster:
+      lost_grace: 15s
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 4m30s
+      - 6m30s
+      to:
+      - 20m
+      - 24m
+  60s-lost15:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      lost_grace: 15s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 4m30s
+      - 6m30s
+      to:
+      - 20m
+      - 24m
+  stand:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 21s
+        kconmon-verdicts: 8s
+      vmalert_phase:
+        kconmon-alerts: 19s
+        kconmon-verdicts: 3s
+  stand-60s:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 21s
+        kconmon-verdicts: 8s
+      vmalert_phase:
+        kconmon-alerts: 19s
+        kconmon-verdicts: 3s
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 24m
+  nufor:
+    cluster: {}
+    values:
+      prometheusRule.nodesUnreachable.for: 1m30s
+      prometheusRule.clusterNetworkDown.for: 1m30s
+      prometheusRule.zonePartition.for: 1m30s
+  nufor-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 4m30s
+      - 6m30s
+      to:
+      - 20m
+      - 24m
+    values:
+      prometheusRule.nodesUnreachable.for: 2m
+      prometheusRule.clusterNetworkDown.for: 2m
+      prometheusRule.zonePartition.for: 2m
+  calico:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 22s
+        kconmon-verdicts: 24s
+      vmalert_phase:
+        kconmon-alerts: 3s
+        kconmon-verdicts: 19s
+  calico-60s:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 22s
+        kconmon-verdicts: 24s
+      vmalert_phase:
+        kconmon-alerts: 3s
+        kconmon-verdicts: 19s
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 24m
+  offgrid-60s:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 23s
+        kconmon-verdicts: 24s
+      vmalert_phase:
+        kconmon-alerts: 3s
+        kconmon-verdicts: 19s
+      scrape: 60s
+      dedup: 60s
+      scrape_phase:
+        n2: 45s
+        n3: 35s
+        n4: 20s
+        n5: 50s
+      lost_grace: 15s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 25m

@@ -1,0 +1,37 @@
+# Reviewer probe (t43d-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeLost unexpected [node=n6] 3m..4m; base
+# vmalert: NodeLost unexpected [node=n6] 3m30s..5m
+name: rv-t43d-t43dr3-carry-staggered-60s
+description: review probe, two-dead-staggered's left-out 60s +90 s profile, integ vs ee4fa41
+source: 'harvested from persist/probes/t43d-review/c3/t43dr3-carry-staggered-60s.yaml (was: T4.3d review circle
+  3)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+  evict_grace: 0s
+  node_grace: 50s
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 90s
+  event: node_hang
+  node: n7
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 3m
+  - 8m
+  to:
+  - 19m
+  - 25m

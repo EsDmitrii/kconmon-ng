@@ -1,0 +1,27 @@
+# Full-size packets from n2 to n4 vanish for 30 minutes.
+name: 29-pmtu-pair
+description: >-
+  A black hole on one path only: PathMTUBlackHole{n2 → n4}; n2 has one failing pair of six, under the
+  node share, and one source is no zone pair's.
+source: alerting design 3.0, section 3.5 (PathMTUBlackHole)
+model: "3.0"
+cluster: {zones: 2, duration: 45m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n2, n4], for: 30m}
+expect:
+  - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 8m30s, to: [33m, 35m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 12m], to: [33m, 37m]}
+  shift:
+    timeline:
+      - {at: 15s, event: pmtu_hole, pair: [n2, n4], for: 30m}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m30s, 9m30s], to: [33m15s, 35m15s]}
+  # The lowest for the render accepts: pmtu.interval + resolution + evaluationInterval.
+  for-floor:
+    values: {prometheusRule.pathMtuBlackHole.for: 1m45s}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 6m], to: [33m, 35m]}

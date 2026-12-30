@@ -1,0 +1,37 @@
+# The flaps of 19-triple-flaps, for the NodeNetworkFlapping part.
+name: 19-triple-flaps-flapping
+description: >-
+  Spec 4.1 #19, the flapping part: from the third episode NodeNetworkFlapping{node} for each of the
+  three, counted at the end of each fast node episode in 7d: no agent restarted, so all four count.
+source: alerting design 3.0, section 4.1, entry 19
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap at N=12.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+row: [T25, T103]
+cluster: {nodes: 12, duration: 75m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n04, n05, n06], for: 2m}
+  - {at: 20m, event: segment_isolate, nodes: [n04, n05, n06], for: 5m}
+  - {at: 40m, event: segment_isolate, nodes: [n04, n05, n06], for: 3m}
+  - {at: 55m, event: segment_isolate, nodes: [n04, n05, n06], for: 5m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [22m, 24m], to: [25m, 27m]}
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [57m, 59m], to: [59m, 61m]}
+  - {alert: NodeNetworkFlapping, labels: {node: [n04, n05, n06], scope: node, severity: warning}, from: [40m, 52m], to: end}
+profiles:
+  # vmalert at 60s dedup: the 2m episode window still holds every isolation.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 75m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 23m30s, to: 24m30s, engine: prometheus, row: T25}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 58m30s, to: 59m30s, engine: prometheus, row: T25}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 24m30s, to: 26m, engine: vmalert, row: T25}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 59m30s, to: 1h1m, engine: vmalert, row: T25}
+      - {alert: NodeNetworkFlapping, labels: {node: [n04, n05, n06], scope: node, severity: warning}, from: [46m30s, 47m30s], to: end}
+  # The slow group's 5m cadence and vmalert's delay, at their worst.
+  "lag":
+    slow_lag: 5m30s

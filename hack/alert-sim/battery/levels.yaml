@@ -1,0 +1,469 @@
+# Levels lane battery (cards/levels.md, steps L1-L5), built 15.11 on integ 81fdcbb.
+# cells: every line of the card's behaviour table as a scenario (lv-*.yaml, both engines, 15s and 60s
+#   profiles, episode oracle), plus the guards section 3 names. Each lv- file carries `row: L<step>`, the
+#   step that must turn it green; the base matrix lists which are red on integ.
+# Exercise the section 3 operators on every compatible base, including cross-checks
+# beyond X1-X6. The D1 O14 minimum is a render rejection at both resolutions.
+# readers: section 6, from `deps.py readers` over the 15s and 60s renders (battery/levels/readers-*.txt):
+#   kconmon:node_down:bool and the cluster/zone records are read by alerts of every family below.
+# mutants: section 8. Each replacement names the rule file and the term it breaks.
+# Not a cell here: U10 (render refused, both keys named) is chart-render-check's (lg's cases plus the two
+#   CND/ZP directions, added at L4); its mutant is checked there, not in gate step 7 (see for-order-missing).
+#   O13 is not generated: the A1 share is a set of pair blocks, not one parameter, so its levels are the
+#   profiles of lv-a1-zone-share-levels.yaml; NU's
+#   count hover is F1/F2 (lv-f1-second-node-flaps.yaml) and the guards below.
+family: levels
+card: cards/levels.md
+cells:
+- {cell: group/lv-a1-zone-intra-hover.yaml, step: L4}
+- {cell: group/lv-a1-zone-share-levels.yaml, step: L4}
+- {cell: group/lv-a2-cluster-down-zone-blip-hold.yaml, step: L4}
+- {cell: group/lv-a2-r13-hold-split.yaml, step: L4}
+- {cell: group/lv-a3-cluster-down-zone-blip-early.yaml, step: L4}
+- {cell: group/lv-a4-cluster-down-during-scale-up.yaml, step: L4}
+- {cell: group/lv-a4-healthy-joins-beside-three-dead.yaml, step: L4}
+- {cell: group/lv-a5-zone-then-cluster.yaml, step: L4}
+- {cell: group/lv-d1-group-shrinks-to-one.yaml, step: L3}
+- {cell: group/lv-d2-cluster-shrinks-past-cap.yaml, step: L3}
+- {cell: group/lv-d3-three-ingress-staggered-end.yaml, step: L1}
+- {cell: group/lv-d3-two-ingress-staggered-end.yaml, step: L1}
+- {cell: group/lv-d3-zone-split-staggered-end.yaml, step: L1}
+- {cell: group/lv-d4-pod-net-back-probes-still-cut.yaml, step: L1}
+- {cell: group/lv-d4-pod-net-staggered-end.yaml, step: L1}
+- {cell: group/lv-d4-pod-net-together-end.yaml, step: L1}
+- {cell: group/lv-d4-zone-split-node-left-down.yaml, step: L1}
+- {cell: group/lv-d6-group-then-one-rebreaks.yaml@, step: L1}
+- {cell: group/lv-d6-group-then-one-rebreaks.yaml@60s, step: L1}
+- {cell: group/lv-d6-group-then-one-rebreaks.yaml@ingress, step: L1}
+- {cell: group/lv-d6-group-then-one-rebreaks.yaml@in-hold-short, step: L3}
+- {cell: group/lv-d6-group-then-one-rebreaks.yaml@in-hold-long, step: L3}
+- {cell: group/lv-d6-lone-beside-cnd-hold.yaml, step: L3}
+- {cell: group/lv-d7-stall-as-long-as-for-beside-hang.yaml, step: L1}
+- {cell: group/lv-f1-second-node-flaps.yaml@, step: L3}
+- {cell: group/lv-f1-second-node-flaps.yaml@60s, step: L3}
+- {cell: group/lv-f1-second-node-flaps.yaml@short, step: L2}
+- {cell: group/lv-f1-second-node-flaps.yaml@short-60s, step: L2}
+- {cell: group/lv-o14-render-variants.yaml, step: L1}
+- {cell: group/lv-u1-two-dead.yaml, step: L1}
+- {cell: group/lv-u2-second-node-joins.yaml, step: L2}
+- {cell: group/lv-gap-before-confirmation.yaml, step: L2}
+- {cell: group/lv-u3-other-node-cut.yaml@, step: L2}
+- {cell: group/lv-u3-other-node-cut.yaml@60s, step: L2}
+# A 4m cut at 60s holds NodesUnreachable's own condition for its for: NU pages and holds n09 to its End (L3).
+- {cell: group/lv-u3-other-node-cut.yaml@60s-cut-4m, step: L3}
+- {cell: group/lv-u7-cluster-down-after-one-node.yaml, step: L4}
+- {cell: group/lv-u7-zone-split-after-one-node.yaml, step: L4}
+- {cell: group/lv-u8-nodes-then-cluster.yaml, step: L2}
+- {cell: group/lv-u9-nodes-beside-cluster-stall.yaml, step: L2}
+- {cell: group/lv-x3x4-group-shrinks-to-one-in-hold.yaml, step: L3}
+- {cell: node/lv-d3-two-dead-staggered-end.yaml@, step: L1}
+- {cell: node/lv-d3-two-dead-staggered-end.yaml@60s, step: L1}
+- {cell: node/lv-d3-two-dead-staggered-end.yaml@stand, step: L1}
+# Dead nodes back 3m apart: the one left outlasts NodeLost's for, which is D1's shape (the card: at L1
+# NodesUnreachable to +2m, then NodeLost; one page from L3's hold).
+- {cell: node/lv-d3-two-dead-staggered-end.yaml@end-3m, step: L3}
+- {cell: node/lv-d3-two-dead-staggered-end.yaml@end-3m-60s, step: L3}
+- {cell: node/lv-d3-two-dead-staggered-end.yaml@stand-end-3m, step: L3}
+- {cell: node/lv-d5-fb-nu-staggered-recovery.yaml, step: L3}
+- {cell: node/lv-d5-fb-staggered-recovery-n12.yaml, step: L3}
+- {cell: node/lv-d5-fb-staggered-recovery-slow-n12.yaml, step: L3}
+- {cell: node/lv-ingress-cut-one-evaluation-dip.yaml, step: L1}
+- {cell: node/lv-u4-hang-beside-a-stall.yaml, step: L1}
+- {cell: node/lv-u4-stall-as-long-as-for.yaml, step: L1}
+- {cell: node/lv-u5-one-dead.yaml, step: L5}
+- {cell: node/lv-u5-two-dead-staggered.yaml, step: L5}
+- {cell: node/lv-u6-lost-recover-then-group.yaml, step: L1}
+- {cell: node/lv-x3x4-fb-nu-staggered-recovery-in-hold.yaml, step: L3}
+- node/scrape-gap-during-hang.yaml
+- group/scrape-gap-during-cluster-outage.yaml
+- group/rv-fable-gap-split-one-left.yaml@
+- {cell: group/rv-fable-gap-split-one-left.yaml@60s, step: L5}
+# The 60s profiles of the two gap guards were `known: T5` (triage row 5: a lone NodeLost at 60s before the
+# group alert) until the cascade wait of step L5 (line U5) turned them green.
+- group/rv-fable-gap-cordoned-cluster.yaml@
+- {cell: group/rv-fable-gap-cordoned-cluster.yaml@60s, step: L5}
+- node/prometheus-restart-during-hang.yaml
+- group/prometheus-restart-during-zone-partition.yaml
+- group/two-ingress-agent-crash.yaml
+- node/ingress-cut-agent-crash.yaml
+- group/controller-down-two-dead.yaml
+- group/three-dead-stagger-n7.yaml@
+- group/three-dead-stagger-n7.yaml@st60
+- group/three-dead-stagger-n7.yaml@60s-st45
+- group/three-dead-stagger-n7.yaml@60s-st60
+- group/three-dead-stagger-n7.yaml@60s-st90
+- group/cluster-threshold-hover.yaml
+- group/cluster-hover-partial-node.yaml
+- group/egress-flaps-beside-two-dead-n7.yaml
+- group/zone-split-asym-onset-60s.yaml
+base:
+- spec: group/lv-u1-two-dead.yaml
+  subject: n6
+- spec: group/lv-u2-second-node-joins.yaml
+  subject: n6
+  # At 60s the 1m scrape is the first lost+NotReady sample. Missing it
+  # erases the single-node phase. NodeLost is pending at 4m (fires at
+  # 4m30s with for: 30s), before the second node hangs at 6m.
+  gap_pending: {60s: 4m}
+  gap_handover:
+    60s: {from: NodeLost, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 3e, vmalert: 7e}}
+  anchors:
+    pending: 1m
+    firing: 5m
+    tail: 12m
+    after: 29m
+- spec: group/lv-u3-other-node-cut.yaml
+  subject: n09
+  anchors:
+    firing: 9m
+    tail: 20m
+- spec: group/lv-d1-group-shrinks-to-one.yaml
+  subject: n5
+  anchors:
+    pending: 1m30s
+    firing: 6m
+    tail: 15m
+    after: 30m
+  render:
+    for: prometheusRule.nodesUnreachable.for
+    for_min: 30s
+    neighbours:
+    - prometheusRule.nodeLost.enabled
+    - prometheusRule.nodeNetworkDown.enabled
+    - prometheusRule.clusterNetworkDown.enabled
+    - prometheusRule.zonePartition.enabled
+- spec: group/lv-d3-two-ingress-staggered-end.yaml
+  anchors:
+    firing: 10m
+    tail: 18m
+- spec: node/lv-d5-fb-staggered-recovery-n12.yaml
+  subject: n12
+  anchors:
+    pending: 1m
+    firing: 5m
+    tail: 20m
+    after: 28m
+operators:
+- O1
+- O2
+- O3
+- O4
+- O5
+- O6
+- O7
+- O8
+- O9
+- O10
+- O11
+- O12
+- O14
+override:
+  lv-u2-second-node-joins.O3-hole5m.pending:
+    permanent: group/lv-u2-second-node-joins.yaml@pending-hole5m
+  lv-u2-second-node-joins.O3-hole5m.firing:
+    permanent: group/lv-u2-second-node-joins.yaml@firing-hole5m
+  lv-u2-second-node-joins.O3-hole2m.firing:
+    permanent: group/lv-u2-second-node-joins.yaml@firing-hole2m
+  lv-u2-second-node-joins.60s.O3-hole5m.pending:
+    permanent: group/lv-u2-second-node-joins.yaml@pending-hole5m-60s
+  lv-u2-second-node-joins.60s.O3-hole5m.firing:
+    permanent: group/lv-u2-second-node-joins.yaml@firing-hole5m-60s
+  lv-u2-second-node-joins.60s.O3-hole2m.firing:
+    permanent: group/lv-u2-second-node-joins.yaml@firing-hole2m-60s
+  lv-u3-other-node-cut.O1-gap5m.firing:
+    permanent: group/lv-u3-other-node-cut.yaml@scrape-gap
+  lv-u3-other-node-cut.O2-promdown5m.firing:
+    permanent: group/lv-u3-other-node-cut.yaml@prom-down
+  lv-u3-other-node-cut.O9-scrapephase7-13:
+    permanent: group/lv-u3-other-node-cut.yaml@scrape-phase
+  lv-u3-other-node-cut.O12-repeat6m:
+    permanent: group/lv-u3-other-node-cut.yaml@repeat6m
+  lv-u3-other-node-cut.O12-repeat14m:
+    permanent: group/lv-u3-other-node-cut.yaml@repeat14m
+  lv-u3-other-node-cut.60s.O9-scrapephase7-13:
+    permanent: group/lv-u3-other-node-cut.yaml@scrape-phase-60s
+  lv-u3-other-node-cut.60s.O12-repeat6m:
+    permanent: group/lv-u3-other-node-cut.yaml@repeat6m-60s
+  lv-u3-other-node-cut.60s.O12-repeat14m:
+    permanent: group/lv-u3-other-node-cut.yaml@repeat14m-60s
+  lv-u1-two-dead.O11-onset3m:
+    permanent: group/lv-u1-two-dead.yaml@onset3m
+  lv-u1-two-dead.60s.O11-onset3m:
+    permanent: group/lv-u1-two-dead.yaml@onset3m-60s
+  lv-d1-group-shrinks-to-one.O11-onset3m:
+    permanent: group/lv-d1-group-shrinks-to-one.yaml@onset3m
+  lv-d1-group-shrinks-to-one.60s.O11-onset3m:
+    permanent: group/lv-d1-group-shrinks-to-one.yaml@onset3m-60s
+  lv-d1-group-shrinks-to-one.O14-for-min:
+    skip: 'render rejection tested in chart-render-check.py, levels D1 O14 for-min at 15s: 30s is below the 1m30s plausibility floor'
+  lv-d1-group-shrinks-to-one.60s.O14-for-min:
+    skip: 'render rejection tested in chart-render-check.py, levels D1 O14 for-min at 60s: 30s is below the 2m plausibility floor'
+readers:
+- node
+- group_nu
+- group_cluster
+- degraded
+- pair
+- pmtu
+- agent
+- target
+- self
+mutants:
+- id: lost-solo-proof-dropped
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: 'count(%s) == 1 and on (node) max_over_time(%s_node_ready[%s]) == 0'
+  new: 'count(%s) == 1 and on (node) max_over_time(%s_node_ready[%s]) == 99'
+  cell: group/lv-u2-second-node-joins.yaml@pending-hole5m-60s
+  term: lose the first page when the count resumes after a rule stall
+- id: nu-handover-bridge-dropped
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: 'sum_over_time(kconmon:nodes_unreachable:bool[%s]) >= %d'
+  new: 'sum_over_time(kconmon:nodes_unreachable:bool[%s]) >= 99 * %d'
+  cell: group/lv-u3-other-node-cut.yaml@scrape-phase
+  term: resolve NU between the first firing and the visible owner
+- id: p2-m1
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- if ge $f $e -}}"
+  new: "{{- if lt $f 0 -}}"
+  cell: node/lv-u4-hang-beside-a-stall.yaml@s40
+  term: 'held(): NodeLost''s hold counts points of its condition over `for` (P2 M1)'
+- id: p2-m2
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: "{{- if lt (include \"kconmon-ng.rules.ms\" (list \"for\" (index . 1)) | int64) (int64 $t.evaluationIntervalMs) -}}"
+  new: "{{- if true -}}"
+  cell: node/lv-u4-hang-beside-a-stall.yaml@stand-s100
+  term: 'node.ruleFor: the rule `for` back to the alert''s `for` (P2 M2)'
+- id: p2-m5-rule-for-0
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: "{{- $t.evaluationInterval -}}"
+  new: "0s"
+  cell: node/lv-u4-stall-as-long-as-for.yaml@wait
+  term: "node.ruleFor: the rule `for` 0 instead of one evaluation (task-P2-report M5); since L5's wait a 3m stall never
+    meets the condition, @wait is the stall that now just fits"
+- id: p2-m5
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $out = printf \"(%s) and on (node) sum_over_time(last_over_time(%s[%s])%s) >= scalar(count_over_time(vector(1)%s))\" $out $rec (include \"kconmon-ng.rules.duration\" (add $t.gapBridgeMs $e)) $w $w -}}"
+  new: "{{- $out = printf \"(%s)\" $out -}}"
+  cell: group/lv-d4-pod-net-staggered-end.yaml@end-3m-60s
+  term: NodeNetworkDown's record hold (P2 M5)
+- id: p2-m6
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $out -}}\n{{- end -}}\n{{- end -}}\n\n{{/* Keep the pre-ownership"
+  new: "{{- end -}}\n{{- end -}}\n\n{{/* Keep the pre-ownership"
+  cell: node/lv-d3-two-dead-staggered-end.yaml@
+  term: the group tail (P2 M6)
+- id: p2-m3b
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $took = append $took $take -}}"
+  new: "{{- $took = append $took (printf \"%s unless on () vector(1)\" $take) -}}"
+  cell: group/lv-d1-group-shrinks-to-one.yaml
+  term: the take of a node by its group (P2 M3b)
+- id: p2-ma
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  # With group suppression active, remove only the owner check after the pending-group guard.
+  old: 'unless on (node) %s >= 2" $out (join " or " $d) $self $owner -}}'
+  new: '" $out (join " or " $d) $self -}}'
+  cell: group/lv-d1-group-shrinks-to-one.yaml@
+  term: "P2 MA: node alerts without `unless owner >= 2`"
+- id: p2-mc
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "(include \"kconmon-ng.group.tail\" (list $ 3))"
+  new: "\"\""
+  cell: group/lv-d3-three-ingress-staggered-end.yaml@nu-off
+  term: "P2 MC: ClusterNetworkDown without its tail"
+- id: p2-md
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "(include \"kconmon-ng.group.tail\" (list $ 4))"
+  new: "\"\""
+  cell: group/lv-d3-zone-split-staggered-end.yaml@nu-off
+  term: "P2 MD: ZonePartition without its tail"
+- id: p2-mh
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $f = add (mul (div (add $f $e -1) $e) $e) $e (div $e 2) -}}"
+  new: "{{- $f = add (mul (div (add $f $e -1) $e) $e) (div $e 2) -}}"
+  cell: group/lv-u3-other-node-cut.yaml@
+  term: "P2 MH: a take at `for` instead of `for` + one evaluation (lv-d7's stall no longer catches it once vmalert reads the record exactly; U3's 2m cut holds NodesUnreachable's condition one evaluation short of its for)"
+- id: p2-mq
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: " or 0 * group by (node) (%s)\" (join \" or \" $terms) (include \"kconmon-ng.rec\" (list . \"kconmon:node_down:bool\"))) -}}"
+  new: "\" (join \" or \" $terms)) -}}"
+  cell: group/lv-d6-group-then-one-rebreaks.yaml@ingress
+  term: "P2 MQ: kconmon:node_owner:state without its zeros"
+- id: p2-m9-no-zeros
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: " or 0 * group by (node) (label_replace(%s, \\\"node\\\", \\\"$1\\\", \\\"destination_node\\\", \\\"(.*)\\\"))\" (include \"kconmon-ng.node.networkDown\" $) (include \"kconmon-ng.rec\" (list $ \"kconmon:pair_down:bool\")))"
+  new: "\" (include \"kconmon-ng.node.networkDown\" $))"
+  cell: node/lv-ingress-cut-one-evaluation-dip.yaml@relapse
+  term: kconmon:node_network_down:bool without its zeros
+- id: own-beats-nu-take
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $terms = append $terms (printf \"2 * group by (node) (%s == 1) and on () %s and on (node) %s\" $self (include \"kconmon-ng.levels.fired\" (list . \"kconmon:nodes_unreachable:bool\" $nu.for)) $in) -}}"
+  new: ""
+  cell: group/lv-u2-second-node-joins.yaml
+  term: 'rule 2 below rule 5: a node that paged keeps own when NU fires'
+- id: fired-subquery
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "min_over_time({{ index . 1 }}[{{ include \"kconmon-ng.rules.duration\" $f }}]) == 1"
+  new: "min_over_time({{ include \"kconmon-ng.rec\" (list (index . 0) (index . 1)) }}[{{ include \"kconmon-ng.rules.duration\" (sub $f (div $e 2)) }}:{{ $t.evaluationInterval }}]) == 1"
+  cell: group/lv-u3-other-node-cut.yaml@
+  term: "levels.fired as the subquery of L1: vmalert reads it one sample short, so a NodesUnreachable condition one evaluation short of its for takes the node that paged"
+- id: own-nnd-out-of-count
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $keep = printf \"(%s or %s)\" $keep $nnHeld -}}"
+  new: "{{- $keep = $in -}}"
+  cell: node/ingress-cut-agent-crash.yaml
+  step: L2
+  term: "rule 5 (L2 amendment): a node of its own whose NodeNetworkDown condition held its for stays its own out of the count (an agent restarted behind an egress cut is held lost and leaves the count)"
+- id: d-terms-not-lifted
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $out = printf "(%s) unless on (node) ((%s) unless %s) unless on (node) %s >= 2" $out (join " or " $d) $self $owner -}}'
+  new: '{{- $out = printf "(%s) unless on (node) (%s) unless on (node) %s >= 2" $out (join " or " $d) $owner -}}'
+  cell: group/lv-u2-second-node-joins.yaml
+  term: drop `unless on (node) owner == 1` from the D terms of NodeLost
+- id: d-terms-not-lifted-nnd
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $out = printf "(%s) unless on (node) ((%s) unless %s) unless on (node) %s >= 2" $out (join " or " $d) $self $owner -}}'
+  new: '{{- $out = printf "(%s) unless on (node) (%s) unless on (node) %s >= 2" $out (join " or " $d) $owner -}}'
+  cell: group/lv-u3-other-node-cut.yaml@
+  term: drop `unless on (node) owner == 1` from the D terms of NodeNetworkDown
+- id: upper-take-beats-own
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $terms = append $terms (printf \"group by (node) (%s == 1 and on (node) %s)\" $self $keep) -}}"
+  new: "{{- $terms = append $terms (printf \"(%s) and on (node) %s or group by (node) (%s == 1 and on (node) %s)\" (join \" or \" $took) $in $self $keep) -}}"
+  cell: group/lv-u7-cluster-down-after-one-node.yaml
+  term: "rule 1 without `prev is not 1`: the upper takes ahead of a node's own latch"
+- id: fired-nu-yields-at-d
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: "{{- $over = printf \"(%s) unless on () %s\" $over . -}}"
+  new: "{{- $over = printf \"(%s)\" $over -}}"
+  cell: group/lv-u9-nodes-beside-cluster-stall.yaml@stall120
+  term: drop `unless on () count(owner == 2) >= 1` from NU's upper D terms
+- id: release-at-own-for
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $terms = append $terms (printf \"(%s) and on (node) %s\" (join \" or \" $hold) $holdIn) -}}"
+  new: ""
+  cell: group/lv-d1-group-shrinks-to-one.yaml
+  term: 'rule 3 as ln: keep until the node held its own `for` with no group event'
+- id: release-at-own-for-d5
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $terms = append $terms (printf \"(%s) and on (node) %s\" (join \" or \" $hold) $holdIn) -}}"
+  new: ""
+  cell: node/lv-d5-fb-nu-staggered-recovery.yaml
+  term: the same mutant, D5's cell
+- id: no-cap
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "max_over_time({{ index . 1 }}[{{ include \"kconmon-ng.levels.cap\" (index . 0) }}]) == 1"
+  new: "vector(1)"
+  cell: group/lv-d1-group-shrinks-to-one.yaml@cap
+  term: within() without the 30m cap (levels.within)
+- id: nu-counts-held
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $counted = printf \"%s unless %s\" $counted . -}}"
+  new: ""
+  cell: node/lv-d5-fb-staggered-recovery-slow-n12.yaml
+  term: NU's condition counts nodes at 3 or 4 inside the cap
+- id: node-quiet-counts-held
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- include \"kconmon-ng.group.nodesFree\" . -}}"
+  new: "{{- include \"kconmon-ng.group.nodesCounted\" . -}}"
+  cell: group/lv-d6-lone-beside-cnd-hold.yaml
+  term: "the node alerts' quiet counts the nodes ClusterNetworkDown or ZonePartition holds (coordinator 12.12): a node dying alone beside them pages nothing"
+# cordon-releases-hold is dropped: with the cordon clause of the hold removed the episodes are the same on both engines
+# for a cordon of the held node at 6m, 12m, 15m and 20m, for a drain at 15m and for the removal at 15m (remove-held),
+# so no behaviour tells the clause from its absence now (the head cell remove-held went green without it)
+- id: past-cap-own
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "{{- $terms = append $terms (printf \"(%s) and on (node) %s%s\" $past $in $quiet) -}}"
+  new: "{{- $terms = append $terms (printf \"group by (node) (%s) and on (node) %s%s\" $past $in $quiet) -}}"
+  cell: group/lv-d2-cluster-shrinks-past-cap.yaml@two-left
+  term: 'rule 4 second half: past the cap a held group turns own'
+- id: no-value-5
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $quiet = printf " or 5 * group by (node) ((%s) and on (node) %s unless on (node) %s)" $back $nd $in -}}'
+  new: "{{- $quiet = \"\" -}}"
+  cell: group/lv-d4-pod-net-staggered-end.yaml@end-3m-60s
+  term: 'rule 7 off: a held node out of the count goes to 0, not 5'
+- id: self-read-last-sample
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: "last_over_time(kconmon:node_owner:state[{{ include \"kconmon-ng.rules.duration\" (add $t.gapBridgeMs (mul 2 (int64 $t.evaluationIntervalMs))) }}])"
+  new: "last_over_time(kconmon:node_owner:state[{{ $t.recWindow }}])"
+  cell: group/lv-d1-group-shrinks-to-one.yaml@hole5m
+  term: 'the owner''s self-read over the last sample instead of gapBridge + E (X2: run its O3 cells)'
+- id: hold-new-labels
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "{{- $z = printf \"(%s or (max(%s) or vector(0)) and on () %s)\" $z (include \"kconmon-ng.group.crossShares\" $root) . -}}"
+  new: "{{- $z = printf \"(%s or label_replace((max(%s) or vector(0)) and on () %s, \\\"held\\\", \\\"true\\\", \\\"\\\", \\\"\\\"))\" $z (include \"kconmon-ng.group.crossShares\" $root) . -}}"
+  cell: group/lv-d3-zone-split-staggered-end.yaml
+  term: the hold fires on a new label set (ZP)
+- id: hold-new-labels-cnd
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "{{- $c = printf \"(%s or %s)\" $c . -}}"
+  new: "{{- $c = printf \"(%s or label_replace(%s, \\\"held\\\", \\\"true\\\", \\\"\\\", \\\"\\\"))\" $c . -}}"
+  cell: node/lv-d5-fb-staggered-recovery-n12.yaml
+  term: the hold fires on a new label set (CND)
+- id: winner-not-kept
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "2 * group({{ $prev }} == 2 and on () {{ $any }}) or 3 * group({{ $prev }} == 3 and on () {{ $any }}) or "
+  new: ""
+  cell: group/lv-a1-zone-intra-hover.yaml
+  term: "cluster_down_wins: values 2 and 3 not kept while the event goes on (A2's split comes after ClusterNetworkDown took its nodes, which keep it unsuppressed: A1 kills it)"
+- id: no-margin
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "(addf (float64 $b.pairsShare) 0.1)"
+  new: "(float64 $b.pairsShare)"
+  cell: group/lv-a1-zone-intra-hover.yaml@zp-first
+  term: "no pairsShare + 0.1 margin: ClusterNetworkDown takes a ZonePartition event at the plain bar"
+- id: owner-by-margin
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "{{ $both }} and on () ({{ $i }} or {{ $w }})"
+  new: "{{ $both }} and on () ({{ include \"kconmon-ng.group.intra\" (list . \"held\" (addf (float64 (include \"kconmon-ng.prometheusRule.clusterNetworkDown\" . | fromJson).pairsShare) 0.1)) }} or {{ $w }})"
+  cell: group/lv-a1-zone-intra-hover.yaml
+  term: "owner set by the margin, not by the plain arbitration where a condition first holds"
+- id: within-arm-dropped
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "({{ $i }} or {{ $w }})"
+  new: "{{ $i }}"
+  cell: group/lv-a3-cluster-down-zone-blip-early.yaml@blip210
+  term: "cluster_down_wins without the within-zone node arm: a zone blip early in a cluster outage gives the event to ZonePartition, and vmalert restarts ClusterNetworkDown under the held zone read (A3)"
+# blip90 (card section 8: winner not kept etc. on A3 @blip90) is not a mutant here: A3's owner now comes from the
+# within-zone node arm, which the three wins mutants leave alone (winner-not-kept survives there); within-arm-dropped
+# is A3's mutant.
+- id: zone-now-in-hold
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "{{- include \"kconmon-ng.compact\" (printf \"%s unless on () (%s unless on () %s)\" $c $zs (include \"kconmon-ng.group.winsGate\" (list $root \"cluster\" (index . 1)))) -}}"
+  new: "{{- include \"kconmon-ng.compact\" (printf \"%s unless on () (%s unless on () %s) unless on () (%s == 1 unless on () %s)\" $c $zs (include \"kconmon-ng.group.winsGate\" (list $root \"cluster\" (index . 1))) (include \"kconmon-ng.rec\" (list $root \"kconmon:zone_split:bool\")) (include \"kconmon-ng.group.held\" (list $root \"cluster\" (include \"kconmon-ng.rules.duration\" (max $ct.recWindowMs (include \"kconmon-ng.rules.ms\" (list \"prometheusRule.clusterNetworkDown.for\" $b.for) | int64)))))) -}}"
+  cell: group/lv-a2-cluster-down-zone-blip-hold.yaml@60s
+  term: "the 60s zone-now term outside the `wins` gate"
+- id: cluster-n-floor-now
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: "{{- $c = printf \"(%s or %s)\" $c (include \"kconmon-ng.group.clusterKept\" $root) -}}"
+  new: ""
+  cell: group/lv-a4-cluster-down-during-scale-up.yaml
+  term: "group.clusterN: the floor on N now (no kept N in ClusterNetworkDown's condition)"
+- id: cluster-n-no-latch
+  file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+  old: '{{ $prev }} and on () (({{ include "kconmon-ng.group.armed" (list . "cluster") }} unless on () {{ $recovered }}) or {{ $holds }})'
+  new: "{{ $prev }}"
+  cell: group/lv-a4-healthy-joins-beside-three-dead.yaml@h12m-after-event
+  term: "group.clusterN: the self-read kept without the latch (h12m alone cannot tell: no cluster record at 1 within the cap there)"
+# for-order-missing (card section 8, U10) is not a mutant here: the refusal is a render failure, which no
+# alert-sim cell can be green on and red without, so gate step 7 cannot run it. hack/chart-render-check.py's
+# U10 cases kill it (gate step 3); checked by hand at L4 (task-L1-report.md, "L4 (12.12)").
+- id: cascade-wait-off
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: "{{- include \"kconmon-ng.rules.duration\" (add $f (max $e (int64 $t.resolutionMs))) -}}"
+  new: "{{- include \"kconmon-ng.rules.duration\" $f -}}"
+  cell: node/lv-u5-two-dead-staggered.yaml@60s-90s
+  step: L5
+  term: "L5 cascade wait off: NodeLost{n6} pages before NodesUnreachable at 60s (@60s-60s is green without the wait)"
+- id: cascade-wait-15s-off
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: "(add $f (max $e (int64 $t.resolutionMs)))"
+  new: "(add $f (ternary (int64 $t.resolutionMs) 0 (gt (int64 $t.resolutionMs) $e)))"
+  cell: node/lv-u5-two-dead-staggered.yaml@stand-90s
+  step: L5
+  term: "L5 cascade wait only at a resolution over one evaluation (the card's first form): vmalert pages NodeLost{n6} before NodesUnreachable at 15s"
+# cascade-wait-60s-at-15s (a 1m wait at 15s, the card's "rendered at 15s too" now that the 60s wait is 1m) is not a
+# mutant here: it only moves a lone NodeLost at 15s from 4m to 4m30s, and the oracle's one-evaluation tolerance
+# lets that through any window that holds the true onset (U4 @stand-s100 and the lone hangs pass with it). The two
+# mutants above kill the wait's two terms.

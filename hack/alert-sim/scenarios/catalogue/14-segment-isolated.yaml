@@ -1,0 +1,19 @@
+# Three nodes of one network segment cut off for 31m, full mesh.
+name: 14-segment-isolated
+description: >-
+  Spec 4.1 #14. One NodesUnreachable series for the group; the members' own NodeLost and every
+  pair alert are explained by it, and the healthy nodes stay quiet. N=12, not the catalogue's
+  N=7: three of seven nodes already reach the ClusterNetworkDown floor max(3, 30%·N) of spec 3.5,
+  so at N=7 the same event is a cluster verdict (14-name-neighbours-n7).
+source: alerting design 3.0, section 4.1, entry 14; a real segment isolation (3 nodes, 31 min)
+model: "3.0"
+cluster: {nodes: 12}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n08, n09, n10], for: 31m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [31m, 33m], annotations: {summary: "3 nodes unreachable: n08, n09, n10", nodes: "n08, n09, n10"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [31m, 35m]}

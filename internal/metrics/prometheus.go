@@ -14,6 +14,12 @@ var defaultBuckets = []float64{
 	0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0,
 }
 
+// tcpConnectBuckets add 2 and 3 to defaultBuckets: a lost SYN is resent after 1s and again 2s later,
+// so a connect that needed one retransmit lands in (1, 2] and one that needed two in (3, 5].
+var tcpConnectBuckets = []float64{
+	0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 2.5, 3.0, 5.0,
+}
+
 type PrometheusMetrics struct {
 	prefix string
 	reg    prometheus.Registerer
@@ -22,21 +28,32 @@ type PrometheusMetrics struct {
 	// ldflags-injected version/commit, the value is always 1.
 	BuildInfo *prometheus.GaugeVec
 
+	// Uplink holds the uplink checker's series (uplink.go).
+	Uplink *UplinkMetrics
+
 	TCPConnectDuration *prometheus.HistogramVec
 	TCPTotalDuration   *prometheus.HistogramVec
 	TCPResults         *prometheus.CounterVec
+	// TCPFailures is not preinitialized: seven reasons per pair would be paid by every healthy pair.
+	TCPFailures *prometheus.CounterVec
 
 	UDPRtt       *prometheus.HistogramVec
 	UDPJitter    *prometheus.GaugeVec
 	UDPLossRatio *prometheus.GaugeVec
 	UDPResults   *prometheus.CounterVec
+	/* The pair's loss as counters, which the alert rules divide over a window: the loss gauge is the
+	   last probe only, and a scrape interval longer than the probe's drops bursts from it. The gauge
+	   stays for dashboards. */
+	UDPPacketsSent     *prometheus.CounterVec
+	UDPPacketsReceived *prometheus.CounterVec
 
 	ICMPRtt       *prometheus.HistogramVec
 	ICMPLossRatio *prometheus.GaugeVec
 	ICMPResults   *prometheus.CounterVec
 
 	// Path MTU: the largest datagram that crossed the pair on the last probe, and whether the
-	// full-size one did. fail is a black hole; a reduced path counts as success.
+	// full-size one did. fail is a black hole; a reduced path counts as success. A probe without a
+	// verdict deletes the pair's PMTUBytes rather than leave the last size serving.
 	PMTUBytes   *prometheus.GaugeVec
 	PMTUResults *prometheus.CounterVec
 	// PMTUProbeBytes is the size the source probed the pair at, from its route to that peer. Write it
@@ -50,6 +67,13 @@ type PrometheusMetrics struct {
 	   plan, and only this family tells them apart; PairWentSilent joins on it. Only the two node
 	   names: the join needs exactly the labels the results families group by. */
 	ProbeIntended *prometheus.GaugeVec
+
+	/* PairOrder is 1 when the pair's source_node sorts before its destination_node in byte order, else
+	   0. The pair alerts fold a pair's two directions into one series with the names in that order,
+	   and no rule can compare two label values, so the order has to be exported. ZonePairOrder is the
+	   same for source_zone and destination_zone; it is never deleted, like the rest of the zone family. */
+	PairOrder     *prometheus.GaugeVec
+	ZonePairOrder *prometheus.GaugeVec
 
 	/* The zone family is the SECOND write of every peer probe, aggregated at the source into
 	   {source_zone, destination_zone}. It exists so the per-pair family can be dropped by metric
@@ -111,13 +135,25 @@ type PrometheusMetrics struct {
 	// controller stream or a heartbeat rejection, not the initial registration.
 	AgentControllerReconnects *prometheus.CounterVec
 	AgentMTRReactiveInflight  *prometheus.GaugeVec
-	// AgentMTRReactiveCoalesced counts failed probes that started NO trace,
-	// by reason: "cooldown" (a trace for that destination already ran or runs
-	// inside the cooldown window) or "saturated" (all reactive-trace slots busy).
+	// AgentMTRReactiveCoalesced counts episode traces a lossy target did not start, by reason:
+	// "cooldown" (that target was traced inside checkers.mtr.targetCooldown), "saturated" (maxConcurrent
+	// traces running) or "hourly" (maxPerHour reached).
 	AgentMTRReactiveCoalesced *prometheus.CounterVec
 	// AgentPMTUProbeBytes is the largest size this agent probes any peer at: the one probe-size series
 	// agent.metrics.detail=zone-only keeps. A reduced path is told per pair, against PMTUProbeBytes.
 	AgentPMTUProbeBytes *prometheus.GaugeVec
+	/* CPU starvation of the SOURCE: a failure taken by an agent that could not run is no verdict on
+	   the network. Per agent and labelled like AgentPMTUProbeBytes, so rules join them to pair verdicts
+	   on(source_node) and every agent.metrics.detail mode keeps them. Each is absent while its source
+	   is unreadable, never a stale or NaN reading. */
+	AgentSchedLatencyP99      *prometheus.GaugeVec
+	AgentCPUThrottledRatio    *prometheus.GaugeVec
+	AgentCPUPressureSomeRatio *prometheus.GaugeVec
+	/* A break's length as the source measured it: a scrape cannot tell a 20s CNI restart from a 30s
+	   stall shifted by one scrape interval. Per agent and labelled like the gauges above; breakTracker
+	   in internal/agent defines a break. */
+	AgentPeerBreaks     *prometheus.CounterVec
+	AgentPeerBreaksLong *prometheus.CounterVec
 
 	ControllerRegisteredAgents *prometheus.GaugeVec
 	// ControllerExternalAgents is the bare-host subset of registered agents. KconmonAgentsMissing
@@ -133,6 +169,28 @@ type PrometheusMetrics struct {
 
 	ControllerExternalSubscribers *prometheus.GaugeVec
 	ControllerExternalAssignments *prometheus.GaugeVec
+	// ControllerStateStoreErrors is preinitialized by the state store, which only the leader builds.
+	ControllerStateStoreErrors *prometheus.CounterVec
+	// ControllerCallersUnbound counts agent calls (Register, Deregister) accepted from a caller the
+	// controller could not tie to the agent pod, by call and reason.
+	ControllerCallersUnbound *prometheus.CounterVec
+
+	// The presence families: written by the leader only and deleted when it loses the lease, so a
+	// standby and the agent binary export none.
+	NodeReady       *prometheus.GaugeVec
+	NodeSchedulable *prometheus.GaugeVec
+	NodeAgent       *prometheus.GaugeVec
+	NodeAgentPod    *prometheus.GaugeVec
+	NodeMaintenance *prometheus.GaugeVec
+	// AgentContainerStarted is the decision pod's latest agent container start, on the controller's
+	// clock; absent before the first start.
+	AgentContainerStarted *prometheus.GaugeVec
+	// NodeAgentDepartedSince is present only while the node's state is departed.
+	NodeAgentDepartedSince   *prometheus.GaugeVec
+	ControllerInformerSynced *prometheus.GaugeVec
+	ControllerDegraded       *prometheus.GaugeVec
+	// ControllerKeptOverflow counts what the leader's kept set leaves off the Lease, by kind.
+	ControllerKeptOverflow *prometheus.GaugeVec
 }
 
 // peerLabels is the label order of every per-pair family, and of a pmtuProbe key.
@@ -176,7 +234,7 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 		TCPConnectDuration: factory.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    prefix + "_tcp_connect_duration_seconds",
 			Help:    "TCP connect time in seconds",
-			Buckets: defaultBuckets,
+			Buckets: tcpConnectBuckets,
 		}, peerLabels),
 		TCPTotalDuration: factory.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    prefix + "_tcp_total_duration_seconds",
@@ -187,6 +245,11 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 			Name: prefix + "_tcp_results_total",
 			Help: "Total TCP probe results",
 		}, resultPeerLabels),
+		TCPFailures: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_tcp_failures_total",
+			Help: "Failed TCP probes by reason: timeout, refused, reset, unreachable, readiness_timeout, " +
+				"readiness_status or other; a series appears on the pair's first failure with that reason",
+		}, []string{"source_node", "destination_node", "source_zone", "destination_zone", "reason"}),
 
 		UDPRtt: factory.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    prefix + "_udp_rtt_seconds",
@@ -205,6 +268,14 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 			Name: prefix + "_udp_results_total",
 			Help: "Total UDP probe results",
 		}, resultPeerLabels),
+		UDPPacketsSent: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_udp_packets_sent_total",
+			Help: "Total UDP probe packets put on the wire, per pair; loss = 1 - received/sent",
+		}, peerLabels),
+		UDPPacketsReceived: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_udp_packets_received_total",
+			Help: "Total UDP probe echoes received before the probe's deadline, per pair",
+		}, peerLabels),
 
 		ICMPRtt: factory.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    prefix + "_icmp_rtt_seconds",
@@ -221,7 +292,7 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 		}, resultPeerLabels),
 		PMTUBytes: factory.NewGaugeVec(prometheus.GaugeOpts{
 			Name: prefix + "_pmtu_bytes",
-			Help: "Largest IP datagram in bytes that crossed the pair on the last path MTU probe",
+			Help: "Largest IP datagram in bytes that crossed the pair on the last path MTU probe; absent while the last probe gave no verdict",
 		}, peerLabels),
 		PMTUResults: factory.NewCounterVec(prometheus.CounterOpts{
 			Name: prefix + "_pmtu_results_total",
@@ -237,11 +308,19 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 			Name: prefix + "_probe_intended",
 			Help: "1 for every directed pair the topology plan assigns this agent to probe; absent means unplanned, never failing",
 		}, []string{"source_node", "destination_node"}),
+		PairOrder: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_pair_order",
+			Help: "1 when source_node sorts before destination_node in byte order, else 0: the order the pair alerts carry the pair in",
+		}, peerLabels),
+		ZonePairOrder: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_zone_pair_order",
+			Help: "1 when source_zone sorts before destination_zone in byte order, else 0: the order the zone pair alerts carry the zone pair in",
+		}, zoneLabels),
 
 		ZoneTCPConnect: factory.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    prefix + "_zone_tcp_connect_seconds",
 			Help:    "TCP connect time in seconds, aggregated per zone pair",
-			Buckets: defaultBuckets,
+			Buckets: tcpConnectBuckets,
 		}, zoneLabels),
 		ZoneTCPTotal: factory.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    prefix + "_zone_tcp_total_seconds",
@@ -400,11 +479,31 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 		}, []string{}),
 		AgentMTRReactiveCoalesced: factory.NewCounterVec(prometheus.CounterOpts{
 			Name: prefix + "_agent_mtr_reactive_coalesced_total",
-			Help: "Failed probes that triggered no new reactive MTR trace, by reason (cooldown|saturated)",
+			Help: "Episode traces a lossy target did not start, by reason (cooldown|saturated|hourly)",
 		}, []string{"reason"}),
 		AgentPMTUProbeBytes: factory.NewGaugeVec(prometheus.GaugeOpts{
 			Name: prefix + "_agent_pmtu_probe_bytes",
 			Help: "Largest IP datagram size in bytes this agent probes the path MTU at, the max over its peers; compare pmtu_bytes with the per-pair pmtu_probe_bytes instead",
+		}, []string{"source_node"}),
+		AgentSchedLatencyP99: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_agent_sched_latency_p99_seconds",
+			Help: "p99 time this agent's runnable goroutines waited for a CPU over the last 30s (Go runtime /sched/latencies:seconds), the bucket's upper bound",
+		}, []string{"source_node"}),
+		AgentCPUThrottledRatio: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_agent_cpu_throttled_ratio",
+			Help: "Share of CFS periods throttled in this agent's cgroup over the last 30s (cpu.stat nr_throttled/nr_periods); 0 without a CPU limit or cpu controller, absent without a readable cpu.stat",
+		}, []string{"source_node"}),
+		AgentCPUPressureSomeRatio: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_agent_cpu_pressure_some_ratio",
+			Help: "PSI cpu some avg10 of this agent's own cgroup (cgroup v2 cpu.pressure) as a ratio: the share of the last 10s some of its tasks waited for a CPU; absent where unreadable, never the host's",
+		}, []string{"source_node"}),
+		AgentPeerBreaks: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_agent_peer_breaks_total",
+			Help: "Breaks of this agent's peer probing, counted when they end: runs of rounds in which more than half of the peers probed failed TCP and ICMP both, rounds the agent could not run included",
+		}, []string{"source_node"}),
+		AgentPeerBreaksLong: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_agent_peer_breaks_long_total",
+			Help: "Breaks of this agent's peer probing that reached agent.flap.minBreakRounds rounds, counted when they end, with agent_peer_breaks_total",
 		}, []string{"source_node"}),
 
 		ControllerRegisteredAgents: factory.NewGaugeVec(prometheus.GaugeOpts{
@@ -453,7 +552,61 @@ func NewPrometheusMetrics(prefix string, reg prometheus.Registerer) *PrometheusM
 			Name: prefix + "_controller_external_assignments",
 			Help: "Number of agents with a non-empty continuous external-check assignment",
 		}, []string{}),
+		ControllerStateStoreErrors: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_controller_state_store_errors_total",
+			Help: "Failed reads and writes of the controller state ConfigMap, by op (read|write)",
+		}, []string{"op"}),
+		ControllerCallersUnbound: factory.NewCounterVec(prometheus.CounterOpts{
+			Name: prefix + "_controller_callers_unbound_total",
+			Help: "In-cluster agent calls (register|deregister) accepted from a caller that is not an address of the agent pod or its Node, by reason " +
+				"(first_use: a hostNetwork agent's first registration from an address no Node lists; first_use_pod: the same for a " +
+				"pod-network agent naming its pod UID under callerBinding node; unverified: a registration with no pod informer " +
+				"to check it against; binding_off: controller.callerBinding off took a caller the binding would refuse; " +
+				"legacy: a registration without a pod UID while its node runs an agent pod older than 3.0)",
+		}, []string{"call", "reason"}),
+		NodeReady: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_node_ready",
+			Help: "1 if the node's Ready condition is True, from the leader's node informer",
+		}, []string{"node", "zone"}),
+		NodeSchedulable: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_node_schedulable",
+			Help: "1 unless the node is cordoned (spec.unschedulable), from the leader's node informer",
+		}, []string{"node", "zone"}),
+		NodeAgent: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_node_agent",
+			Help: "The node's agent presence, one-hot over state (registered|lost|departed|absent|not_expected)",
+		}, []string{"node", "zone", "state", "external"}),
+		NodeAgentPod: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_node_agent_pod",
+			Help: "The node's agent pod, one-hot over state (ready|not_ready|crashloop|pending|none)",
+		}, []string{"node", "state"}),
+		AgentContainerStarted: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_agent_container_started_seconds",
+			Help: "Unix time the node's agent container last started, as the controller saw it (not the node's clock), from the leader",
+		}, []string{"node"}),
+		NodeMaintenance: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_node_maintenance",
+			Help: "1 if the node is cordoned for maintenance (the cordon came before the trouble) and is NotReady or its agent departed, from the leader",
+		}, []string{"node"}),
+		NodeAgentDepartedSince: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_node_agent_departed_since_seconds",
+			Help: "Unix time the node's departed agent state rests on (the Deregister, or the pod's deletion), only while departed",
+		}, []string{"node"}),
+		ControllerInformerSynced: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_controller_informer_synced",
+			Help: "1 once the leader's informer (nodes|pods) has its initial list",
+		}, []string{"informer"}),
+		ControllerDegraded: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_controller_degraded",
+			Help: "1 for the reason (forbidden|unsynced|store) the leader runs without presence; all 0 when it does not",
+		}, []string{"reason"}),
+		ControllerKeptOverflow: factory.NewGaugeVec(prometheus.GaugeOpts{
+			Name: prefix + "_controller_kept_overflow",
+			Help: "Entries (departure|node) of the leader's kept set its Lease annotation leaves out for its size budget",
+		}, []string{"kind"}),
 	}
+
+	m.Uplink = newUplinkMetrics(prefix, factory)
 
 	// Populated here, not in cmd/main: both binaries create their registries
 	// inside their own New(), and the ldflags land in internal/config anyway.
@@ -529,6 +682,15 @@ func (m *PrometheusMetrics) ZoneResultCounter(checkType string) *prometheus.Coun
 	}
 }
 
+// PeerPacketCounters returns the per-pair (sent, received) counters of a check type that has them:
+// udp only, since an icmp probe is one echo and its results counter already counts it.
+func (m *PrometheusMetrics) PeerPacketCounters(checkType string) (sent, received *prometheus.CounterVec) {
+	if checkType == "udp" {
+		return m.UDPPacketsSent, m.UDPPacketsReceived
+	}
+	return nil, nil
+}
+
 // ZonePacketCounters returns the (sent, received) pair for a check type that counts packets on the
 // wire; tcp is a single connect, not a packet train, so inventing a packet counter for it would
 // fabricate a loss signal.
@@ -578,6 +740,8 @@ func (m *PrometheusMetrics) ForgetPlane(checkType string) {
 		m.AgentPMTUProbeBytes.Reset()
 		clear(m.pmtuProbe)
 		m.pmtuProbeMu.Unlock()
+	case "uplink":
+		m.Uplink.Forget()
 	}
 }
 
@@ -647,7 +811,10 @@ func (m *PrometheusMetrics) RetireSourceZone(sourceNode, sourceZone string) {
 }
 
 func (m *PrometheusMetrics) retirePairs(labels prometheus.Labels) {
-	for _, c := range []*prometheus.CounterVec{m.TCPResults, m.UDPResults, m.ICMPResults, m.PMTUResults, m.MTRTriggered} {
+	for _, c := range []*prometheus.CounterVec{
+		m.TCPResults, m.TCPFailures, m.UDPResults, m.ICMPResults, m.PMTUResults, m.MTRTriggered,
+		m.UDPPacketsSent, m.UDPPacketsReceived,
+	} {
 		c.DeletePartialMatch(labels)
 	}
 	for _, h := range []*prometheus.HistogramVec{m.TCPConnectDuration, m.TCPTotalDuration, m.UDPRtt, m.ICMPRtt} {
@@ -658,7 +825,7 @@ func (m *PrometheusMetrics) retirePairs(labels prometheus.Labels) {
 // forgetPairGauges drops the per-pair gauges, the ones carrying all four peer labels, that match
 // labels, probe sizes included.
 func (m *PrometheusMetrics) forgetPairGauges(labels prometheus.Labels) {
-	for _, g := range []*prometheus.GaugeVec{m.UDPLossRatio, m.UDPJitter, m.ICMPLossRatio, m.PMTUBytes, m.MTRHops} {
+	for _, g := range []*prometheus.GaugeVec{m.UDPLossRatio, m.UDPJitter, m.ICMPLossRatio, m.PMTUBytes, m.MTRHops, m.PairOrder} {
 		g.DeletePartialMatch(labels)
 	}
 	m.forgetPMTUProbe(labels)

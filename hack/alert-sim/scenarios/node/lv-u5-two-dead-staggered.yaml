@@ -1,0 +1,79 @@
+name: lv-u5-two-dead-staggered
+description: 'Levels card line U5 (L5): two nodes die 30-90s apart: NodesUnreachable only, from the first node''s NU window
+  to the second''s.'
+source: cards/levels.md section 2, line U5
+model: '3.0'
+row: L5
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: node_hang, node: n6, for: 20m}
+- {at: 45s, event: node_hang, node: n7, for: 20m}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 5m15s]
+  to: [20m45s, 22m15s]
+profiles:
+  stand-30s:
+    cluster: &id001
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    - {at: 30s, event: node_hang, node: n7, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 5m]
+      to: [20m30s, 22m]
+  stand-45s:
+    cluster: *id001
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    - {at: 45s, event: node_hang, node: n7, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 5m15s]
+      to: [20m45s, 22m15s]
+  stand-60s:
+    cluster: *id001
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    - {at: 60s, event: node_hang, node: n7, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 5m30s]
+      to: [21m, 22m30s]
+  stand-90s:
+    cluster: *id001
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    - {at: 90s, event: node_hang, node: n7, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 6m]
+      to: [21m30s, 23m]
+  60s-60s:
+    cluster: &id002 {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    - {at: 60s, event: node_hang, node: n7, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 10m]
+      to: [21m, 25m]
+  60s-90s:
+    cluster: *id002
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    - {at: 90s, event: node_hang, node: n7, for: 20m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 10m30s]
+      to: [21m30s, 25m30s]

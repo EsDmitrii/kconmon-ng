@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -362,9 +361,8 @@ func AlertNameConflict(rows []AlertRule, id, name string) error {
 			return nil
 		}
 	}
-	if slices.Contains(alerting.ChartAlertNames, alert) {
-		return fmt.Errorf("store: alert rule: name %q becomes the Prometheus alert name %q, which one of the "+
-			"chart's built-in alert rules already has; choose another name", name, alert)
+	if _, msg := alerting.ChartNameConflict(name); msg != "" {
+		return fmt.Errorf("store: alert rule: name %q %s; choose another name", name, msg)
 	}
 	for i := range rows {
 		if rows[i].ID == id || strings.EqualFold(rows[i].Name, name) {
@@ -376,6 +374,30 @@ func AlertNameConflict(rows []AlertRule, id, name string) error {
 		}
 	}
 	return nil
+}
+
+// AlertRuleNameConflict is a saved rule whose alert name the chart reserves: one an older version let
+// in, or one a chart upgrade took. Such a rule still syncs, so its page does not vanish on upgrade.
+type AlertRuleNameConflict struct {
+	ID, Name, Alert string
+	// Message is the operator-facing sentence: which alert name, why it is taken, what to do.
+	Message string
+}
+
+// ChartNameConflicts returns the rows whose alert name the chart reserves, in row order.
+func ChartNameConflicts(rows []AlertRule) []AlertRuleNameConflict {
+	var out []AlertRuleNameConflict
+	for i := range rows {
+		alert, msg := alerting.ChartNameConflict(rows[i].Name)
+		if msg == "" {
+			continue
+		}
+		out = append(out, AlertRuleNameConflict{
+			ID: rows[i].ID, Name: rows[i].Name, Alert: alert,
+			Message: fmt.Sprintf("name %q %s; rename this rule", rows[i].Name, msg),
+		})
+	}
+	return out
 }
 
 // GetAlertRule applies GetRun's UUID pre-check: a malformed id is ErrNotFound.

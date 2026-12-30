@@ -1,0 +1,19 @@
+# Two of twelve nodes hang for 20 minutes.
+name: two-dead-n12
+description: >-
+  The common small event: two dead of twelve are far below the ClusterNetworkDown floor of four and in
+  no zone at all, so no upper alert is plausible and NodesUnreachable pages after its plain for, with
+  nothing added for the band.
+source: alerting design 3.0, section 3.5 (NodesUnreachable); T4.3c (the delay of the band)
+model: "3.0"
+cluster: {nodes: 12, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n11, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n12, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "2 nodes unreachable: n11, n12"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [20m, 24m]}

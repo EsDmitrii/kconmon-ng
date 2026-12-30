@@ -931,20 +931,20 @@ function WorstPairsTable({
           {/* The rank, the RTT and the row action are the phone's secondary
               columns: at 375px Pair, Fail % and Status fit side by side
               without them, and the pair link is the row's way in. */}
-          <Th className="hidden w-10 pr-4 sm:table-cell">#</Th>
+          <Th className="hidden w-10 pr-4 @lg:table-cell">#</Th>
           {/* w-full: the pair is the one flexible column and the last to
               truncate; the figures and the badge to its right are
               content-sized. */}
-          <Th className="w-full pr-4 sm:pr-6">{t("table.pair")}</Th>
-          <Th numeric className="pr-4 sm:pr-6">
+          <Th className="w-full pr-2 @lg:pr-6">{t("table.pair")}</Th>
+          <Th numeric className="pr-2 @lg:pr-6">
             {t("table.fail")}
           </Th>
-          <Th numeric className="hidden pr-6 sm:table-cell">
+          <Th numeric className="hidden pr-6 @lg:table-cell">
             {t(protocol === "pmtu" ? "table.pathMtu" : "table.rtt")}
           </Th>
           <Th>{t("table.status")}</Th>
           {/* The investigate column carries links, not data — named for screen readers only. */}
-          <Th className="hidden pl-4 sm:table-cell">
+          <Th className="hidden pl-4 @lg:table-cell">
             <span className="sr-only">{t("table.investigate")}</span>
           </Th>
         </Tr>
@@ -971,48 +971,45 @@ function WorstPairsTable({
                 key={`${i} ${c.source} ${c.destination}`}
                 className="transition-colors duration-(--dur) ease-(--ease) hover:bg-accent/40"
               >
-                <Td className="nums hidden pr-4 text-xs text-muted-foreground sm:table-cell">{i + 1}</Td>
-                {/* max-w-0 with the header's w-full is the table-cell spelling
-                    of min-w-0 flex-1: the cell takes the slack and the two
-                    names truncate inside it (min-w-0 on each) rather than
-                    pushing the table into a sideways scroll on a phone. */}
-                <Td className="max-w-0 pr-4 sm:pr-6">
-                  {/* Two halves, each a name with its badge: one line from sm up, and on a phone
-                      the destination takes the second line (basis-full) so each name keeps
-                      enough room to be read rather than both collapsing to a letter. */}
+                <Td className="nums hidden pr-4 text-xs text-muted-foreground @lg:table-cell">{i + 1}</Td>
+                {/* On touch screens there is no hover title to distinguish endpoints
+                    with a shared prefix. Wrap each name inside the available space. */}
+                <Td className="max-w-0 pr-2 @lg:pr-6">
                   <a
                     href={pairHref}
                     data-testid="worst-pair-link"
-                    className="mono-data flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-nowrap"
+                    className="mono-data flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @4xl:flex-nowrap"
                   >
-                    <span className="flex min-w-0 max-w-full items-center gap-2">
-                      <span className="min-w-0 truncate" title={c.source}>
+                    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1 @lg:gap-2 @4xl:flex-nowrap">
+                      <span className="min-w-0 [overflow-wrap:anywhere] @4xl:truncate" title={c.source}>
                         {c.source}
                       </span>
                       {externalBadge(c.source)}
                     </span>
-                    <span className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto">
+                    <span className="flex min-w-0 basis-full items-start gap-1 @lg:gap-2 @4xl:basis-auto @4xl:items-center">
                       <span aria-hidden="true" className="shrink-0 text-muted-foreground">
                         →
                       </span>
-                      <span className="min-w-0 truncate" title={c.destination}>
-                        {c.destination}
+                      <span className="flex min-w-0 flex-wrap items-center gap-1 @lg:gap-2 @4xl:flex-nowrap">
+                        <span className="min-w-0 [overflow-wrap:anywhere] @4xl:truncate" title={c.destination}>
+                          {c.destination}
+                        </span>
+                        {externalBadge(c.destination)}
                       </span>
-                      {externalBadge(c.destination)}
                     </span>
                   </a>
                 </Td>
                 <Td
                   numeric
                   className={cn(
-                    "pr-4 font-semibold tracking-tight sm:pr-6",
+                    "pr-2 font-semibold tracking-tight @lg:pr-6",
                     failing ? "text-health-bad" : "text-health-warn",
                   )}
                 >
                   {(100 * worst).toFixed(1)}%
                 </Td>
                 {/* The second figure is a value, not a caption: it reads in the foreground. */}
-                <Td numeric className="hidden pr-6 sm:table-cell">
+                <Td numeric className="hidden pr-6 @lg:table-cell">
                   {protocol === "pmtu"
                     ? c.mtuBytes === undefined
                       ? "—"
@@ -1024,7 +1021,7 @@ function WorstPairsTable({
                     {t(failing ? "table.status.failing" : "table.status.degraded")}
                   </Badge>
                 </Td>
-                <Td className="hidden pl-4 text-right sm:table-cell">
+                <Td className="hidden pl-4 text-right @lg:table-cell">
                   <a
                     href={investigateHref}
                     data-testid="worst-pair-investigate"
@@ -1233,7 +1230,7 @@ export function OverviewPage() {
 
             {/* On first run the setup card above IS this panel's answer. */}
             {firstRun ? null : (
-            <Card asChild className="p-6">
+            <Card asChild className="@container px-3 py-6 sm:px-6">
               <section>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="flex flex-wrap items-baseline gap-2">

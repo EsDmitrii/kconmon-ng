@@ -1,0 +1,21 @@
+# n5's uplink loses 10% and its pairs 4% for 20 minutes.
+name: uplink-pairs-race
+description: >-
+  uplink-trace card A14: the pairs lose less than half of the uplink's loss (pairsCarry false) and still
+  enough for NodeNetworkDegraded{n5}. Both are 15m medians from the same onset; NodeUplinkDegraded's for
+  is NodeNetworkDegraded's plus 1m, so NodeNetworkDegraded's record resets its pending first:
+  NodeNetworkDegraded{n5} only (windows from gen.py observe on integ 5181e49). The card's second half (the
+  render fails with nodeUplinkDegraded.for equal to NodeNetworkDegraded's) is a render check, T6b's.
+source: uplink-trace card A.2 and A.3 (A14)
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 10, pairs: false, for: 20m, seed: 3}
+  - {at: 0, event: loss, node: n5, pct: 4, for: 20m, seed: 4}
+# A2: about 1.5x the floor, at the entry bar (90-probe steps at 15s)
+expect:
+  # NodeNetworkDegraded ends later since integ 9170a58/417855f (its own stay band): re-pinned by UT6b, the same
+  # windows on 417855f without UT6b's rules.
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 17m30s, to: 23m30s, engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 13m, to: 23m30s, engine: vmalert}

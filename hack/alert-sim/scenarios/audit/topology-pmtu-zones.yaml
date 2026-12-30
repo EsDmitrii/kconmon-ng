@@ -1,0 +1,17 @@
+# PMTU black hole between zones z1 and z2.
+name: topology-pmtu-zones
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate: 12 alerts. 3.0 target: ZonePathMTUBlackHole (catalogue 29).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: pmtu_hole, zones: [z1, z2]}
+expect:
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n000, n003, n006], destination_zone: auto, source_node: n004, source_zone: auto}, from: 8m, to: end}
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n001, n004], destination_zone: auto, source_node: n003, source_zone: auto}, from: 8m, to: end, engine: prometheus}
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n001, n004], destination_zone: auto, source_node: n000, source_zone: auto}, from: 8m30s, to: end}
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n000, n003, n006], destination_zone: auto, source_node: n001, source_zone: auto}, from: 9m, to: end}
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n001, n004], destination_zone: auto, source_node: n006, source_zone: auto}, from: 9m, to: end}
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n001, n004], destination_zone: auto, source_node: n003, source_zone: auto}, from: 9m, to: end, engine: vmalert}

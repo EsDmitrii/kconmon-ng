@@ -1,0 +1,21 @@
+# One source loses an external target for 60 seconds.
+name: external-blip-one-source
+description: >-
+  Spec 2.4 for ExternalChecksFailing: a break of 60 s on a single source pages nothing, shifted by a
+  scrape interval too.
+source: alerting design 3.0, section 2.4
+model: "3.0"
+cluster: {nodes: 7, zones: 2, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 60s}
+expect_silent: true
+profiles:
+  "shift":
+    timeline:
+      - {at: 15s, event: external_down, target: api-gw, nodes: [n4], for: 60s}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "60s-shift":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 60s, event: external_down, target: api-gw, nodes: [n4], for: 60s}

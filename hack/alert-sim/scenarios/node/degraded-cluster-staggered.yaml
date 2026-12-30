@@ -1,0 +1,62 @@
+# Four nodes of seven lose 10% for 20 minutes and recover one at a time, three minutes apart.
+name: degraded-cluster-staggered
+description: >-
+  A loss on most of the cluster is no node's trouble: every node has most of its pairs lossy, half the
+  nodes or more are degraded, and ClusterNetworkDegraded takes it once while NodeNetworkDegraded stays
+  quiet. Recovering one at a time, the last lossy nodes stay the cluster's: the cluster alert holds its
+  nodes while they stay in the node record, up to 30 minutes after its condition last held, and ends with
+  the last of them. The gap profiles fail every scrape for 2m (4m at 60s) while three nodes are held:
+  the node record keeps the last loss through the gap, so the page stays and no node pages after it.
+source: "alerting design 3.0, section 2.4 (hysteresis, nodes recovering one at a time do not page per node)"
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 23m}
+  - {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 26m}
+  - {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 29m}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [34m30s, 36m], engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m, to: [34m30s, 36m], engine: vmalert}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [10m30s, 12m], to: [36m30s, 39m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [37m, 39m30s], engine: vmalert}
+  # The last node loses 20 minutes longer: still inside the cap, the cluster alert holds it to its end.
+  tail-20m:
+    cluster: {duration: 55m}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 23m}
+      - {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 26m}
+      - {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 49m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [54m, 55m30s], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m, to: [54m30s, 56m], engine: vmalert}
+  # n1 recovers at 20m and n2-n4 lose on to 45m, three of seven: the cluster alert holds them. Every
+  # scrape fails for 2m at 28m (4m at 60s, inside spec 2.2's 5 minutes).
+  gap-latched:
+    cluster: {duration: 55m}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 45m}
+      - {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 45m}
+      - {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 45m}
+      - {at: 28m, event: scrape_gap, targets: all, for: 2m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [51m, 52m30s], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m, to: [51m, 52m30s], engine: vmalert}
+  gap-latched-60s:
+    cluster: {duration: 55m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 45m}
+      - {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 45m}
+      - {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 45m}
+      - {at: 28m, event: scrape_gap, targets: all, for: 4m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [10m30s, 12m], to: [52m30s, 55m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [54m, 56m30s], engine: vmalert}

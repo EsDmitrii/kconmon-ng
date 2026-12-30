@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -57,15 +58,73 @@ func TestReadyzTogglesWithSetReady(t *testing.T) {
 	}
 }
 
+// scrape reads /metrics the way Prometheus does: from the metrics listener's handler.
+func scrape(t *testing.T, s *Server) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", http.NoBody)
+	w := httptest.NewRecorder()
+	s.MetricsHandler().ServeHTTP(w, req)
+	return w
+}
+
 func TestMetricsEndpoint(t *testing.T) {
 	s := newTestServer(t)
 	_ = do(t, s, "/healthz") // generate one request to record
-	w := do(t, s, "/metrics")
+	w := scrape(t, s)
 	if w.Code != http.StatusOK {
 		t.Fatalf("metrics = %d", w.Code)
 	}
 	if !strings.Contains(w.Body.String(), "kconmon_ng_console_http_requests_total") {
 		t.Errorf("metrics output missing console http counter")
+	}
+}
+
+// The API port is the one an Ingress publishes, unauthenticated for /metrics: the exposition is
+// served on the metrics listener only.
+func TestMetricsNotOnTheAPIPort(t *testing.T) {
+	s := newTestServer(t)
+	_ = do(t, s, "/healthz")
+	w := do(t, s, "/metrics")
+	if body := w.Body.String(); strings.Contains(body, "kconmon_ng_console_") || strings.Contains(body, "# HELP") {
+		t.Errorf("GET /metrics on the API port served the exposition (%d):\n%.300s", w.Code, body)
+	}
+}
+
+// An unknown method token is counted as "other": it reaches instrument before authentication and
+// chi's 405, so taken as given it would add a series per request.
+func TestInstrumentBoundsTheMethodLabel(t *testing.T) {
+	s := newTestServer(t)
+	for i := range 50 {
+		req := httptest.NewRequestWithContext(context.Background(), "X"+strconv.Itoa(i), "/api/v1/version", http.NoBody)
+		s.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	}
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/version", http.NoBody)
+	s.Handler().ServeHTTP(httptest.NewRecorder(), req)
+
+	body := scrape(t, s).Body.String()
+	methods := map[string]bool{}
+	for line := range strings.SplitSeq(body, "\n") {
+		if !strings.HasPrefix(line, "kconmon_ng_console_http_requests_total{") {
+			continue
+		}
+		if _, rest, ok := strings.Cut(line, `method="`); ok {
+			m, _, _ := strings.Cut(rest, `"`)
+			methods[m] = true
+		}
+	}
+	if len(methods) != 2 || !methods["other"] || !methods[http.MethodGet] {
+		t.Errorf("method label values = %v, want exactly GET and other", methods)
+	}
+	for _, m := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions} {
+		if got := methodLabel(m); got != m {
+			t.Errorf("methodLabel(%q) = %q", m, got)
+		}
+	}
+	for _, m := range []string{"get", "CONNECT", "TRACE", "PROPFIND", ""} {
+		if got := methodLabel(m); got != "other" {
+			t.Errorf("methodLabel(%q) = %q, want other", m, got)
+		}
 	}
 }
 
@@ -352,7 +411,7 @@ func TestWSRouteUpgradesThroughTheMiddlewareChain(t *testing.T) {
 	_ = conn.Close()
 	metricsBody := ""
 	for time.Now().Before(deadline) {
-		metricsBody = do(t, s, "/metrics").Body.String()
+		metricsBody = scrape(t, s).Body.String()
 		if strings.Contains(metricsBody, `path="/ws"`) {
 			return
 		}

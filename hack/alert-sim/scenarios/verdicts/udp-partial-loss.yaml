@@ -1,0 +1,30 @@
+# UDP alone loses 5%, 20% and 60% of its packets on three pairs for 20m.
+name: verdict-udp-partial-loss
+description: >-
+  Loss from the packet counters, 1 - received/sent. The fast ratio is noisy (45 to 60 packets a
+  window), so its bands are four standard deviations wide; the 15m ratio has about 900 packets
+  and lands within a percent or two once the window is full. TCP and ICMP pass, so no down
+  verdict; pair_fail counts probes, and a UDP probe fails only when all five packets are lost
+  (0.6^5 is about 8% of the 60% pair's probes, a few percent of all its probes).
+source: alerting design 3.0, sections 3.2 and 3.4
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 22m}
+timeline:
+  - {at: 0, event: loss, src: n1, dst: n2, pct: 5, protocols: [udp], for: 20m}
+  - {at: 0, event: loss, src: n3, dst: n4, pct: 20, protocols: [udp], for: 20m}
+  - {at: 0, event: loss, src: n5, dst: n6, pct: 60, protocols: [udp], for: 20m}
+expect:
+  - {alert: UDPLossHigh, labels: {scope: pair, severity: warning, source_node: n5, destination_node: n6}, from: 4m30s, to: 21m}
+expect_records:
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n1, destination_node: n2}, value: [0, 0.2], from: [45s, 1m30s], to: [20m, 20m30s], else: any}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n3, destination_node: n4}, value: [0.02, 0.45], from: [45s, 1m30s], to: [20m, 20m30s], else: any}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n5, destination_node: n6}, value: [0.3, 0.9], from: [45s, 1m30s], to: [20m, 20m30s], else: any}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: [n2, n4, n6], destination_node: [n1, n3, n5]}, value: 0}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: n1, destination_node: n2}, value: [0.02, 0.08], from: [15m, 15m30s], to: [20m, 20m30s], else: any}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: n3, destination_node: n4}, value: [0.14, 0.26], from: [15m, 15m30s], to: [20m, 20m30s], else: any}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: n5, destination_node: n6}, value: [0.53, 0.67], from: [15m, 15m30s], to: [20m, 20m30s], else: any}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: [n2, n4, n6], destination_node: [n1, n3, n5]}, value: 0}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: n5, destination_node: n6}, value: [0, 0.12]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n1, n3, n5], destination_node: [n2, n4, n6]}, value: 0}
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: [n1, n3, n5], destination_node: [n2, n4, n6]}, value: 0}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

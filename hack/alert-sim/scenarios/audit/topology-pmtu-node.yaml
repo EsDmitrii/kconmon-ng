@@ -1,0 +1,13 @@
+# PMTU black hole on paths out of n003.
+name: topology-pmtu-node
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate: 6 alerts. 3.0 target: NodePathMTUBlackHole{n003} (catalogue 29).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n003}
+expect:
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n000, n001, n002, n004, n005, n006], destination_zone: auto, source_node: n003, source_zone: auto}, from: 8m, to: end, engine: prometheus}
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n000, n001, n002, n004, n005, n006], destination_zone: auto, source_node: n003, source_zone: auto}, from: 9m, to: end, engine: vmalert}

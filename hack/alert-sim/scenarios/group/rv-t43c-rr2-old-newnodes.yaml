@@ -1,0 +1,61 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: ClusterNetworkDown ends at 12m, want 24m..30m
+# [-]; NodesUnreachable unexpected [-] 14m30s..24m; base vmalert: ClusterNetworkDown ends at 12m30s, want
+# 24m..30m [-]; NodesUnreachable unexpected [-] 15m..25m; 60s prometheus: ClusterNetworkDown ends at 20m,
+# want 24m..30m [-]; NodesUnreachable unexpected [-] 22m30s..24m30s; 60s vmalert: ClusterNetworkDown ends
+# at 20m, want 24m..30m [-]; NodesUnreachable unexpected [-] 22m30s..25m
+name: rv-t43c-rr2-old-newnodes
+description: probe, the instant term's age read from unrelated episodes (new nodes)
+model: '3.0'
+cluster:
+  nodes: 14
+  duration: 30m
+timeline:
+- at: 0
+  event: node_add
+  node: n13
+  pull: 60s
+  cni_delay: 8m
+- at: 0
+  event: node_add
+  node: n14
+  pull: 60s
+  cni_delay: 8m
+- at: 4m
+  event: node_hang
+  node: n09
+  for: 20m
+  restart_after: 60s
+- at: 4m
+  event: node_hang
+  node: n10
+  for: 20m
+  restart_after: 60s
+- at: 4m
+  event: node_hang
+  node: n11
+  for: 20m
+  restart_after: 60s
+- at: 4m
+  event: node_hang
+  node: n12
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 5m
+  - 12m
+  to:
+  - 24m
+  - 30m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+source: harvested from persist/probes/t43c-review/rr2/rr2-old-newnodes.yaml
+row: R-t43c

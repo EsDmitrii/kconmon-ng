@@ -1,0 +1,64 @@
+# One node pair blocked both ways for 10m.
+name: 21-pair-blocked-10m
+description: >-
+  Spec 4.1 #21. PairNetworkDown per direction: two series, one Alertmanager group. TCP timeouts
+  and ICMP loss together make it a network verdict; nothing node- or zone-scoped fires because a
+  single pair is not a majority of either node's pairs.
+source: alerting design 3.0, section 4.1, entry 21
+model: "3.0"
+cluster: {nodes: 7, zones: 2}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [13m, 17m]}
+  # The block one scrape interval later against the scrape grid.
+  "shifted":
+    timeline:
+      - {at: 15s, event: pair_block, a: n3, b: n6, for: 10m}
+  # for at its floor, 60s + 2 x evaluationInterval + evaluationInterval.
+  "for-floor":
+    values: {prometheusRule.pairNetworkDown.for: 2m30s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [2m30s, 4m30s], to: [10m, 12m]}
+  "60s-for-floor":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.pairNetworkDown.for: 2m30s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [4m30s, 7m30s], to: [13m, 17m]}
+  # Card pair-identity I10: n6's agent exports no pair_order, as one older than 3.0: each direction keeps
+  # its labels, two series; both directions are down, so both summaries say so.
+  "no-order":
+    cluster: {nodes: 7, zones: 2, no_pair_order: [n6]}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m], direction: "n3 ↔ n6"}
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m], direction: "n6 ↔ n3"}
+  # I11: n6's agent restarts into a version with the gauge at 8m: its direction's series resolves, the
+  # trouble goes on in the canonical one, which already fires: no new page.
+  "order-late":
+    cluster: {nodes: 7, zones: 2, no_pair_order: {n6: 8m}}
+    timeline:
+      - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+      - {at: 8m, event: agent_crash, node: n6, restart_after: 10s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m], direction: "n3 ↔ n6"}
+      - {alert: PairNetworkDown, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [8m, 9m], direction: "n6 ↔ n3"}
+  # Card pair-identity O2 on I1 (task PO2): Prometheus down 5m while the page fires. The verdict is read as
+  # its last value within gapBridge, so the page holds through the outage and ends after it.
+  "promdown":
+    timeline:
+      - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+      - {at: 6m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [11m, 13m]}
+  "promdown-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+      - {at: 9m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [14m, 18m]}

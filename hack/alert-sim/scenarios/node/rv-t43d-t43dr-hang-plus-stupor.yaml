@@ -1,0 +1,76 @@
+# Reviewer probe (t43d-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43d-t43dr-hang-plus-stupor
+description: review probe, concern 4, how late a pending NodeLost pages when another node stalls
+source: 'harvested from persist/probes/t43d-review/node/t43dr-hang-plus-stupor.yaml (was: T4.3d review)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 70s
+  event: node_hang
+  node: n3
+  for: 90s
+  recover: resume
+expect:
+- alert: NodeLost
+  labels:
+    node: n6
+    scope: node
+    severity: warning
+  from:
+  - 2m
+  - 8m
+  to:
+  - 19m
+  - 22m
+profiles:
+  stand:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 21s
+        kconmon-verdicts: 8s
+  stand-s40:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 21s
+        kconmon-verdicts: 8s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 40s
+      event: node_hang
+      node: n3
+      for: 90s
+      recover: resume
+  stand-s100:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase:
+        kconmon-alerts: 21s
+        kconmon-verdicts: 8s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 100s
+      event: node_hang
+      node: n3
+      for: 90s
+      recover: resume

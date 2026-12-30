@@ -1,0 +1,53 @@
+# CoreDNS answers nothing for 10 minutes.
+name: 30-coredns-down
+description: >-
+  Spec 4.1 #30, first case. Every node fails to resolve the name with the same resolver: one
+  DNSFailingClusterWide for the name and resolver, no DNSChecksFailing per node. The node verdict holds
+  the failure over max(for, fast window + 60s + resolution) inside the expression, so the page comes
+  after that hold and the cluster alert's one-evaluation for; it resolves within the fast window of
+  recovery.
+source: alerting design 3.0, section 4.1, entry 30
+model: "3.0"
+cluster: {nodes: 7, zones: 2}
+timeline:
+  - {at: 0, event: coredns_down, for: 10m}
+expect:
+  - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, annotations: {summary: "kubernetes.default.svc.cluster.local via system: DNS failing on 7 nodes", nodes: "n1, n2, n3, n4, n5, n6, n7"}, from: [2m, 4m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, annotations: {summary: "kubernetes.default.svc.cluster.local via system: DNS failing on 7 nodes", nodes: "n1, n2, n3, n4, n5, n6, n7"}, from: [6m, 9m], to: [10m, 15m]}
+  # The outage shifted by one scrape interval against the probes and the evaluation grid.
+  "shift":
+    timeline:
+      - {at: 15s, event: coredns_down, for: 10m}
+  "60s-shift":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 60s, event: coredns_down, for: 10m}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, annotations: {summary: "kubernetes.default.svc.cluster.local via system: DNS failing on 7 nodes", nodes: "n1, n2, n3, n4, n5, n6, n7"}, from: [7m, 10m], to: [11m, 16m]}
+  # Both fors at their schema minimum: the hold inside the expression keeps its floor.
+  "for0":
+    values: {prometheusRule.dnsChecksFailing.for: 0s, prometheusRule.dnsFailingClusterWide.for: 0s}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.dnsChecksFailing.for: 0s, prometheusRule.dnsFailingClusterWide.for: 0s}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, annotations: {summary: "kubernetes.default.svc.cluster.local via system: DNS failing on 7 nodes", nodes: "n1, n2, n3, n4, n5, n6, n7"}, from: [6m, 9m], to: [10m, 15m]}
+  # The controller's lost state sooner: the denominator reads registered agents.
+  "lost15":
+    cluster: {lost_grace: 15s}
+  # Four of seven nodes fail every query (a DNS replica path they share): the summary names them.
+  "four":
+    timeline:
+      - {at: 0, event: dns_fail, node: [n1, n2, n3, n4], for: 10m}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, annotations: {summary: "kubernetes.default.svc.cluster.local via system: DNS failing on 4 nodes: n1, n2, n3, n4", nodes: "n1, n2, n3, n4"}, from: [2m, 4m], to: [10m, 11m30s]}
+  "60s-four":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: dns_fail, node: [n1, n2, n3, n4], for: 10m}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, annotations: {summary: "kubernetes.default.svc.cluster.local via system: DNS failing on 4 nodes: n1, n2, n3, n4", nodes: "n1, n2, n3, n4"}, from: [6m, 9m], to: [10m, 15m]}

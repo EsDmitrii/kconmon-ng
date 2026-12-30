@@ -1,0 +1,25 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-fable-fb-stall-then-reboot
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 60s
+  recover: resume
+- at: 3m
+  event: reboot
+  node: n5
+  for: 12m
+expect_silent: true
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-stall-then-reboot.yaml

@@ -1,0 +1,44 @@
+# Task DNSR: a node's DNS page needs current DNS evidence. The record's carry ends a gapBridge after the node's
+# last lookup, and the alert read it for a gapBridge more: a crashlooping agent paged DNSChecksFailing for one
+# evaluation (vmalert, 15s) once the cut that failed its lookups was over and no lookup followed.
+name: dns-residual-after-crashloop
+description: >-
+  n5's egress is cut 0-15m and its agent crashloops (no registration) from 12m for 30m. The cut's failed lookups
+  are the only DNS evidence and they stop at 12m: NodeNetworkDown covers the cut, KconmonAgentsMissing pages the
+  crashloop, and DNSChecksFailing stays silent. later-fault: the crashloop ends at 27m and n5 then fails every
+  lookup for 10m from 45m, which does page (the guard against a fix that silences the node for good).
+source: task DNSR (task-FULL-report row Residual DNS, task-FIX-FULL-report dns.trace finding)
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+  - {at: 12m, event: agent_crashloop, node: n5, for: 30m, registers: false}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 8m], to: [16m, 19m]}
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [27m, 31m]}
+profiles:
+  "60s":
+    cluster: {nodes: 7, duration: 50m, scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [8m, 10m], to: [20m, 22m]}
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [33m, 34m], to: [48m, 49m]}
+  "later-fault":
+    cluster: {nodes: 7, duration: 70m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+      - {at: 12m, event: agent_crashloop, node: n5, for: 15m, registers: false}
+      - {at: 45m, event: dns_fail, node: n5, for: 10m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 8m], to: [16m, 19m]}
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [29m, 31m], to: [33m, 35m]}
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [47m, 51m], to: [55m, 62m]}
+  "60s-later-fault":
+    cluster: {nodes: 7, duration: 95m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+      - {at: 12m, event: agent_crashloop, node: n5, for: 25m, registers: false}
+      - {at: 50m, event: dns_fail, node: n5, for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [8m, 10m], to: [20m, 22m]}
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [33m, 35m], to: [37m, 44m]}
+      - {alert: DNSChecksFailing, labels: {node: n5, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [65m, 69m], to: [75m, 85m]}

@@ -1,0 +1,23 @@
+# Prometheus cannot scrape n4's agent for 25 minutes; the agent is registered and probes.
+name: not-scraped-one-agent
+description: >-
+  KconmonAgentNotReporting{n4} once n4 has been registered without a scrape for 10m, gone at the
+  first scrape. Nothing else: its peers keep probing it, its own outbound pairs hold their last
+  verdict.
+source: alerting design 3.0, section 3.5 (KconmonAgentNotReporting)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: [n4], for: 25m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {node: n4, scope: agent, severity: warning}, from: [11m, 12m], to: [25m, 25m30s], annotations: {summary: "n4: agent not scraped 10m", nodes: ""}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {node: n4, scope: agent, severity: warning}, from: [10m, 13m], to: [25m, 27m], annotations: {summary: "n4: agent not scraped 10m", nodes: ""}}
+  "shift15":
+    timeline:
+      - {at: 15s, event: scrape_gap, targets: [n4], for: 25m}
+  "lost15":
+    cluster: {lost_grace: 15s}

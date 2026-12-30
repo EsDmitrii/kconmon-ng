@@ -1,0 +1,112 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 30m30s..32m
+# [node=n5]; base vmalert: NodeNetworkDown ends at 13m, want 30m30s..32m [node=n5]; 60s prometheus:
+# NodeNetworkDown ends at 14m, want 31m..34m [node=n5]; 60s vmalert: NodeNetworkDown ends at 16m, want
+# 31m..34m [node=n5]; gap prometheus: NodeNetworkDown ends at 12m, want 30m30s..32m [node=n5]; gap vmalert:
+# NodeNetworkDown ends at 13m, want 30m30s..32m [node=n5]; gap2m prometheus: NodeNetworkDown ends at 12m,
+# want 30m30s..32m [node=n5]; gap2m vmalert: NodeNetworkDown ends at 13m, want 30m30s..32m [node=n5];
+# peer-maint prometheus: NodeNetworkDown ends at 12m, want 30m30s..32m [node=n5]; PairNetwo
+name: rv-p6-band-planned
+description: 'Spec 2.2: planned events page nothing and an alert under way does not resolve on them. NodeNetworkDown holds
+  n5''s half cut through its band; a Prometheus restart, a scrape gap, an agent rollout or a peer''s maintenance during the
+  band keeps the one alert and pages nothing per pair.'
+source: 'harvested from persist/probes/p6-review/c1/tree/hack/alert-sim/scenarios/zp6r/band-planned.yaml (was: P6 review circle
+  1)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 30m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+- {at: 15m, event: prometheus_down, for: 5m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 6m30s]
+  to: [30m30s, 32m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [31m, 34m]
+  gap:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+  rollout:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 15m, event: rollout, maxUnavailable: 1, pull: 2s, step: 20s}
+  rollout-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 15m, event: rollout, maxUnavailable: 1, pull: 2s, step: 20s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [31m, 34m]
+  peer-maint:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 15m, event: cordon, node: n1, for: 12m}
+    - {at: 16m, event: reboot, node: n1, for: 5m}
+  gap2m:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3]
+      for: 30m
+    - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+    - {at: 15m, event: scrape_gap, targets: all, for: 2m}
+  strict-gap:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3, n4]
+      for: 30m
+    - {at: 15m, event: scrape_gap, targets: all, for: 5m}
+  strict-peer-maint:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3, n4]
+      for: 30m
+    - {at: 15m, event: cordon, node: n1, for: 12m}
+    - {at: 16m, event: reboot, node: n1, for: 5m}

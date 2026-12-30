@@ -1,0 +1,149 @@
+family: group_nu
+card: cards/group-nu.md
+cells:
+- group/three-of-four-hung-one-source.yaml@60s
+- group/three-of-four-hung-one-source.yaml@60s-zone-off
+- group/three-dead-one-egress-n12.yaml
+- group/crashloop-beside-two-dead.yaml
+- group/zone-split-beside-two-dead-n9.yaml
+- group/two-dead-two-zones-pair-flap.yaml
+- group/lost-node-returns-cut.yaml
+- group/two-dead-brief-third-loss.yaml
+- group/lost-node-returns-broken.yaml
+- group/two-ingress-crash-at-end.yaml
+- group/dead-nodes-in-one-zone.yaml
+- group/small-zone-isolated.yaml
+- group/node-cut-in-small-zone.yaml
+- group/nodes-grow-past-floor-n7.yaml
+- group/three-dead-stagger-n7.yaml@
+- group/three-dead-stagger-n7.yaml@60s-st45
+- group/three-dead-stagger-n7.yaml@60s-st60
+- group/three-dead-stagger-n7.yaml@st60
+- group/three-dead-phases-n7.yaml
+- catalogue/15-half-dead-n4.yaml
+- catalogue/15-half-dead.yaml
+- catalogue/15-cni-cluster.yaml
+- catalogue/17-third-unreachable.yaml
+- catalogue/28-control-plane-far-zone.yaml
+- catalogue/28-controller-prometheus-split.yaml
+- catalogue/28-cross-site.yaml
+- catalogue/28-three-zones.yaml
+- catalogue/28-two-zones.yaml
+- catalogue/28-zone-partition-thrice-minority.yaml@
+- catalogue/28-zone-partition-thrice.yaml
+- group/zoned-cluster-outage.yaml
+- group/rv-t43c-rr2-blip-after-fire.yaml
+- group/rv-t43c-rr2-hd.yaml
+- group/rv-t43c-rr2-lostgrace-n7.yaml
+- group/rv-t43c-rr2-old-ctrl.yaml
+- group/rv-t43c-rr2-phase-n7.yaml
+- group/rv-t43c-rr2-stagger-n12.yaml
+- group/rv-t43c-rr2-stagger-n7.yaml
+- group/rv-t43c-rr2-stg2-n7.yaml@
+- group/rv-t43c-rr2-stg2-n7.yaml@60s-st45
+- group/rv-t43c-rr2-stg2-n7.yaml@60s-st60
+- group/rv-t43c-rr2-stg2-n7.yaml@60s-st90
+- group/rv-t43c-rr2-stg2-n7.yaml@60s-st90-vmalert
+- group/rv-t43c-rr2-stg2-n7.yaml@60s-st120
+- group/rv-t43c-rr2-stg2-n7.yaml@60s-st120-vmalert
+- group/rv-t43c-rr2-stg2-n7.yaml@st90
+- group/rv-t43c-rr2-zero-n12.yaml
+- group/rv-t43c-rr2-zero-n7.yaml
+- group/rv-t43c-phase-two-dead-n7.yaml
+- group/rv-t43c-zsplit2dead.yaml
+- group/rv-t43d-t43dr-floor-spread-phase.yaml
+- group/rv-t43d-t43dr-two-dead-spread-phase.yaml
+- group/cluster-down-during-scale-up.yaml
+- node/hang-beside-a-stall.yaml
+- group/two-ingress-scrape-miss.yaml
+- group/other-node-stupor-nnd.yaml
+- group/other-node-stupor-nodelost.yaml
+- group/rv-t43d-t43dr2-two-ingress-scrape.yaml
+- group/two-ingress-agent-crash.yaml
+- group/rv-t43d-t43dr3-carry-crash.yaml
+- group/rv-t43d-t43dr3-carry-staggered-60s.yaml
+- node/egress-cut-then-crashloop.yaml
+- agent/band-node-alert.yaml
+- node/band-planned.yaml
+- node/band-remove.yaml@strict
+- node/band-scrape-gap.yaml
+- group/lv-u2-second-node-joins.yaml
+- group/lv-u8-nodes-then-cluster.yaml
+- group/lv-u9-nodes-beside-cluster-stall.yaml
+- group/lv-f1-second-node-flaps.yaml
+- group/lv-a4-cluster-down-during-scale-up.yaml
+- group/lv-a4-healthy-joins-beside-three-dead.yaml
+- group/lv-a5-zone-then-cluster.yaml
+- group/lv-d1-group-shrinks-to-one.yaml
+- group/lv-d2-cluster-shrinks-past-cap.yaml
+- group/lv-d3-three-ingress-staggered-end.yaml
+- group/lv-d3-two-ingress-staggered-end.yaml
+- group/lv-d3-zone-split-staggered-end.yaml
+- group/lv-d4-pod-net-back-probes-still-cut.yaml
+- group/lv-d4-pod-net-staggered-end.yaml
+- group/lv-d4-pod-net-together-end.yaml
+- group/lv-d4-zone-split-node-left-down.yaml
+- group/lv-d6-group-then-one-rebreaks.yaml
+- group/lv-d6-lone-beside-cnd-hold.yaml
+- group/lv-d7-stall-as-long-as-for-beside-hang.yaml
+- node/lv-d3-two-dead-staggered-end.yaml
+- node/lv-d5-fb-nu-staggered-recovery.yaml
+- node/lv-d5-fb-staggered-recovery-n12.yaml
+- node/lv-d5-fb-staggered-recovery-slow-n12.yaml
+base:
+- spec: group/three-dead-one-egress-n12.yaml
+  subject: n10
+- spec: catalogue/15-two-dead-n7.yaml
+  subject: n6
+- spec: catalogue/14-segment-isolated.yaml
+  subject: n08
+- spec: group/zone-split-beside-two-dead-n9.yaml
+  subject: n4
+operators:
+- O1
+- O2
+- O3
+- O4
+- O5
+- O6
+- O7
+- O8
+- O9
+- O10
+readers:
+- levels
+- node
+- pair
+- agent
+mutants:
+- id: count-egress
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: $facts $inDown $x $x
+  new: $facts (printf "(%s == 1)" $x) $x $x
+  cell: group/three-dead-one-egress-n12.yaml
+- id: long-resume
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: (add $t.fastMs $t.evaluationIntervalMs)
+  new: (add $t.fastMs $t.recWindowMs $t.evaluationIntervalMs $t.resolutionMs)
+  cell: group/lost-node-returns-cut.yaml
+- id: facts-dropped
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: $facts $inDown $x $x
+  new: $inDown $inDown $x $x
+  # The agents disappear while their pair verdicts still pass.
+  cell: group/lost-on-ready.yaml
+- id: wait-short
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: '{{- $l := add (div $t.fastMs 2) $t.resolutionMs -}}'
+  new: '{{- $l := add (div $t.fastMs 4) $t.resolutionMs -}}'
+  cell: group/three-dead-stagger-n7.yaml@
+- id: plausible-instant
+  file: charts/kconmon-ng/templates/_rules_levels.tpl
+  old: max_over_time(kconmon:nu_plausible:bool[%s]) == 1"
+  new: max_over_time(kconmon:nu_plausible:bool[%.0s30s]) == 1"
+  cell: group/two-dead-brief-third-loss.yaml
+- id: no-resumed
+  file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+  old: unless on (node) {{ include "kconmon-ng.group.resumed" . }}
+  new: ''
+  cell: node/hang-beside-a-stall.yaml

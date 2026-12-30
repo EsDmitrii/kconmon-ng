@@ -1,0 +1,24 @@
+# n3's 1G link runs saturated for 25 minutes: 4% of its packets dropped each way.
+name: 26-saturated-link
+description: >-
+  Spec 4.1 #26, the saturated link. A queue that tail-drops loses a few percent on every flow through
+  the node, both ways: n3's pairs (through its link twice) hold their median 15m loss at about 8%, past the 2% floor, and
+  NodeNetworkDegraded{n3} pages once the median turns, plus its for.
+source: alerting design 3.0, section 4.1, entry 26
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: loss, node: n3, pct: 4, seed: 5, for: 25m}
+expect:
+  # At the stand's Prometheus phase: Prometheus 12m30s..26m30s (was 11m..25m30s), vmalert 13m..27m.
+  # Degraded card A2 at 15s: the entry band (1.2x the pair bar, here the zone baseline's) takes n3 into the
+  # record at 15m30s in Prometheus, so it pages at 18m; vmalert as before. Open with the coordinator.
+  - {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, from: [12m30s, 13m], to: [28m30s, 30m], engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, from: [12m30s, 18m30s], to: [28m30s, 30m], engine: prometheus}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      # At the stand's Prometheus phase: Prometheus 12m30s..29m (was 11m..28m), vmalert 14m30s..29m.
+      - {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, from: [12m30s, 14m30s], to: [30m, 33m30s]}

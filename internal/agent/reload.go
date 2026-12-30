@@ -49,39 +49,56 @@ func buildProbes(cfg, prevCfg *config.Config, prev *probeSet) (*probeSet, error)
 		return prev.checkers[t]
 	}
 	set := &probeSet{checkers: make(map[model.CheckType]checker.Checker)}
-	add := func(t model.CheckType, sc SchedulerConfig, reused checker.Checker, build func() checker.Checker) {
+	add := func(e ScheduledChecker, built bool) {
+		if built {
+			slog.Info("checker enabled", "type", e.Checker.Name(), "interval", e.Config.Interval)
+		}
+		set.checkers[e.Checker.Name()] = e.Checker
+		set.schedule = append(set.schedule, e)
+	}
+	addPeer := func(t model.CheckType, interval time.Duration, sameBlock bool, build func() checker.PeerChecker) {
+		ch, reused := reuse(t, sameBlock).(checker.PeerChecker)
+		if !reused {
+			ch = build()
+		}
+		add(PeerSchedule(ch, SchedulerConfig{Interval: interval}), !reused)
+	}
+	addLocal := func(interval time.Duration, reused checker.Checker, build func() checker.Checker) {
 		ch := reused
 		if ch == nil {
 			ch = build()
-			slog.Info("checker enabled", "type", t, "interval", sc.Interval)
 		}
-		set.checkers[t] = ch
-		set.schedule = append(set.schedule, ScheduledChecker{Checker: ch, Config: sc})
+		add(LocalSchedule(ch, SchedulerConfig{Interval: interval}), reused == nil)
 	}
 
 	if c.TCP.Enabled {
-		add(model.CheckTCP, SchedulerConfig{Interval: c.TCP.Interval}, reuse(model.CheckTCP, c.TCP == p.TCP),
-			func() checker.Checker { return checker.NewTCPChecker(c.TCP.Timeout) })
+		addPeer(model.CheckTCP, c.TCP.Interval, c.TCP == p.TCP,
+			func() checker.PeerChecker { return checker.NewTCPChecker(c.TCP.Timeout) })
 	}
 	// grpcPort is restart-bound, so on a reload cfg still carries the port the echo server bound.
 	samePort := prevCfg != nil && cfg.GRPCPort == prevCfg.GRPCPort
 	if c.UDP.Enabled {
-		add(model.CheckUDP, SchedulerConfig{Interval: c.UDP.Interval}, reuse(model.CheckUDP, samePort && c.UDP == p.UDP),
-			func() checker.Checker { return checker.NewUDPChecker(c.UDP.Timeout, c.UDP.Packets, cfg.GRPCPort) })
+		addPeer(model.CheckUDP, c.UDP.Interval, samePort && c.UDP == p.UDP,
+			func() checker.PeerChecker {
+				return checker.NewUDPChecker(c.UDP.ProbeTimeout, c.UDP.PacketGap, c.UDP.Packets, cfg.GRPCPort)
+			})
 	}
 	if c.ICMP.Enabled {
-		add(model.CheckICMP, SchedulerConfig{Interval: c.ICMP.Interval}, reuse(model.CheckICMP, c.ICMP == p.ICMP),
-			func() checker.Checker { return checker.NewICMPChecker(c.ICMP.Timeout) })
+		addPeer(model.CheckICMP, c.ICMP.Interval, c.ICMP == p.ICMP,
+			func() checker.PeerChecker { return checker.NewICMPChecker(c.ICMP.Timeout) })
 	}
 	if c.PMTU.Enabled {
-		add(model.CheckPMTU, SchedulerConfig{Interval: c.PMTU.Interval}, reuse(model.CheckPMTU, samePort && c.PMTU == p.PMTU),
-			func() checker.Checker {
+		addPeer(model.CheckPMTU, c.PMTU.Interval, samePort && c.PMTU == p.PMTU,
+			func() checker.PeerChecker {
 				return checker.NewPMTUChecker(c.PMTU.Timeout, c.PMTU.Interval, c.PMTU.Size, cfg.GRPCPort)
 			})
 	}
+	if c.Uplink.Enabled {
+		addLocal(c.Uplink.Interval, reuse(model.CheckUplink, reflect.DeepEqual(c.Uplink, p.Uplink)),
+			func() checker.Checker { return newUplinkChecker(&c.Uplink) })
+	}
 	if c.DNS.Enabled && len(c.DNS.Hosts) > 0 {
-		add(model.CheckDNS, SchedulerConfig{Interval: c.DNS.Interval, NodeLocal: true},
-			reuse(model.CheckDNS, reflect.DeepEqual(c.DNS, p.DNS)),
+		addLocal(c.DNS.Interval, reuse(model.CheckDNS, reflect.DeepEqual(c.DNS, p.DNS)),
 			func() checker.Checker { return checker.NewDNSChecker(c.DNS.Hosts, c.DNS.Resolvers, c.DNS.Timeout) })
 	}
 	if c.HTTP.Enabled && len(c.HTTP.Targets) > 0 {
@@ -93,7 +110,7 @@ func buildProbes(cfg, prevCfg *config.Config, prev *probeSet) (*probeSet, error)
 				return nil, err
 			}
 		}
-		add(model.CheckHTTP, SchedulerConfig{Interval: c.HTTP.Interval, NodeLocal: true}, reused,
+		addLocal(c.HTTP.Interval, reused,
 			func() checker.Checker { return checker.NewHTTPChecker(c.HTTP.Timeout, httpTargets) })
 	}
 
@@ -123,16 +140,13 @@ func buildProbes(cfg, prevCfg *config.Config, prev *probeSet) (*probeSet, error)
 				"tick", checker.ExternalTick,
 			)
 		}
-		set.schedule = append(set.schedule, ScheduledChecker{
-			Checker: set.externalChecker,
-			Config:  SchedulerConfig{Interval: checker.ExternalTick, NodeLocal: true},
-		})
+		set.schedule = append(set.schedule, LocalSchedule(set.externalChecker, SchedulerConfig{Interval: checker.ExternalTick}))
 	}
 
 	if prev != nil && prev.mtr != nil && c.MTR == p.MTR {
 		set.mtr = prev.mtr
 	} else {
-		set.mtr = checker.NewMTRChecker(c.MTR.MaxHops, 1*time.Second, c.MTR.Cooldown)
+		set.mtr = checker.NewMTRChecker(c.MTR.MaxHops, 2*time.Second, c.MTR.Cooldown)
 		slog.Info("mtr checker enabled", "maxHops", c.MTR.MaxHops, "cooldown", c.MTR.Cooldown)
 	}
 	return set, nil
@@ -228,8 +242,11 @@ func (a *Agent) ApplyConfig(next *config.Config) {
 	}
 
 	// Stop what changed before anything reads the new set, so a disabled checker is silent from here on.
-	a.scheduler.SetMTRChecker(set.mtr)
+	a.scheduler.SetUplinkChecker(uplinkOf(set.checkers))
 	a.scheduler.SetCheckers(set.schedule)
+	if a.traces != nil {
+		a.traces.setLimits(traceLimitsFrom(&effective.Checkers.MTR))
+	}
 
 	a.probeMu.Lock()
 	a.cfg = &effective
@@ -306,6 +323,7 @@ func (a *Agent) newTaskExecutor(reporter taskReporter) *TaskExecutor {
 		p.external,
 	)
 	e.zone = a.scheduler.sourceZone
+	e.traces = a.traces
 	e.current = func() (map[model.CheckType]checker.Checker, *checker.MTRChecker, ExternalPolicy) {
 		p := a.probes()
 		return p.checkers, p.mtr, p.external

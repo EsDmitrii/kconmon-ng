@@ -352,6 +352,45 @@ func TestZoneHistogramsUseDefaultBuckets(t *testing.T) {
 	t.Fatal("kconmon_ng_zone_icmp_rtt_seconds not gathered")
 }
 
+// A lost SYN is resent after 1s and again 2s later, so a connect that needed a retransmit takes just
+// over 1s or 3s; the connect histograms must resolve those marks, pair and zone alike. A bucket bound
+// is a label value, so every existing bound stays: dropping one would end a series dashboards read.
+func TestTCPConnectHistogramsResolveSYNRetransmits(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewPrometheusMetrics("kconmon_ng", reg)
+	m.TCPConnectDuration.WithLabelValues("node-a", "node-b", "zone-a", "zone-b").Observe(1.05)
+	m.ZoneTCPConnect.WithLabelValues("zone-a", "zone-b").Observe(1.05)
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"kconmon_ng_tcp_connect_duration_seconds": true, "kconmon_ng_zone_tcp_connect_seconds": true}
+	for _, f := range families {
+		if !want[f.GetName()] {
+			continue
+		}
+		delete(want, f.GetName())
+		var bounds []float64
+		for _, b := range f.GetMetric()[0].GetHistogram().GetBucket() {
+			bounds = append(bounds, b.GetUpperBound())
+		}
+		for _, mark := range []float64{1, 2, 3, 5} {
+			if !slices.Contains(bounds, mark) {
+				t.Errorf("%s buckets %v lack %vs", f.GetName(), bounds, mark)
+			}
+		}
+		for _, b := range defaultBuckets {
+			if !slices.Contains(bounds, b) {
+				t.Errorf("%s buckets %v lost the existing bucket %v", f.GetName(), bounds, b)
+			}
+		}
+	}
+	for name := range want {
+		t.Errorf("%s not gathered", name)
+	}
+}
+
 // ZoneResultCounter mirrors PeerResultCounter: only the pair-probing check types have a zone
 // results counter, and the preinit path relies on nil for everything else.
 func TestZoneResultCounterMapsOnlyPeerCheckTypes(t *testing.T) {
@@ -497,6 +536,63 @@ func TestAgentSelfMetricNames(t *testing.T) {
 	} {
 		if !found[name] {
 			t.Errorf("expected self-metric %s not found", name)
+		}
+	}
+}
+
+/*
+The starvation gauges are per agent and carry only source_node, the label agent_pmtu_probe_bytes
+carries: the 3.0 rules join them to pair verdicts on(source_node), and a destination label would put
+them under the zone-only valve, which must keep them.
+*/
+func TestAgentStarvationGaugesCarryOnlySourceNode(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewPrometheusMetrics("kconmon_ng", reg)
+	m.AgentSchedLatencyP99.WithLabelValues("node-a").Set(0.002)
+	m.AgentCPUThrottledRatio.WithLabelValues("node-a").Set(0.25)
+	m.AgentCPUPressureSomeRatio.WithLabelValues("node-a").Set(0.1)
+
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{
+		"kconmon_ng_agent_sched_latency_p99_seconds": false,
+		"kconmon_ng_agent_cpu_throttled_ratio":       false,
+		"kconmon_ng_agent_cpu_pressure_some_ratio":   false,
+	}
+	for _, f := range families {
+		if _, ok := want[f.GetName()]; !ok {
+			continue
+		}
+		want[f.GetName()] = true
+		if f.GetType().String() != "GAUGE" {
+			t.Errorf("%s is a %s, want a gauge", f.GetName(), f.GetType())
+		}
+		for _, metric := range f.GetMetric() {
+			labels := make([]string, 0, len(metric.GetLabel()))
+			for _, l := range metric.GetLabel() {
+				labels = append(labels, l.GetName())
+			}
+			if !slices.Equal(labels, []string{"source_node"}) {
+				t.Errorf("%s labels = %v, want exactly [source_node]", f.GetName(), labels)
+			}
+		}
+	}
+	for name, found := range want {
+		if !found {
+			t.Errorf("%s not gathered", name)
+		}
+	}
+}
+
+// A binary that never writes them, the controller among them, exports none of the three.
+func TestAgentStarvationGaugesAbsentUntilWritten(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	NewPrometheusMetrics("kconmon_ng", reg)
+	for _, name := range gatheredNames(t, reg) {
+		if strings.HasPrefix(name, "kconmon_ng_agent_sched_") || strings.HasPrefix(name, "kconmon_ng_agent_cpu_") {
+			t.Errorf("%s exported before anything wrote it", name)
 		}
 	}
 }
@@ -672,5 +768,56 @@ func TestPMTUProbeBytesConcurrentWritesAndRetirement(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(m.AgentPMTUProbeBytes.WithLabelValues("a")); got != 1499 {
 		t.Errorf("agent_pmtu_probe_bytes = %v, want 1499, every peer's last write", got)
+	}
+}
+
+// The state store preinitializes its error series when the leader builds it; the agent binary and a
+// standby, which share this struct, export none.
+func TestControllerStateStoreErrorsUnderPrefixAndAbsentUntilUsed(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewPrometheusMetrics("custom", reg)
+	if slices.Contains(gatheredNames(t, reg), "custom_controller_state_store_errors_total") {
+		t.Fatal("state store errors exported before a store used them")
+	}
+	m.ControllerStateStoreErrors.WithLabelValues("write")
+	if !slices.Contains(gatheredNames(t, reg), "custom_controller_state_store_errors_total") {
+		t.Fatal("custom_controller_state_store_errors_total not registered under the prefix")
+	}
+}
+
+// The presence gauges are the leader's: written only by its recompute, so neither the agent binary
+// nor a standby, which share this struct, exports them. Labels are the contract the rules read.
+func TestPresenceGaugesUnderPrefixAndAbsentUntilUsed(t *testing.T) {
+	reg := prometheus.NewRegistry()
+	m := NewPrometheusMetrics("custom", reg)
+	families := map[string]struct {
+		vec    *prometheus.GaugeVec
+		labels []string
+	}{
+		"custom_node_ready":                        {m.NodeReady, []string{"node", "zone"}},
+		"custom_node_schedulable":                  {m.NodeSchedulable, []string{"node", "zone"}},
+		"custom_node_agent":                        {m.NodeAgent, []string{"node", "zone", "state", "external"}},
+		"custom_node_agent_pod":                    {m.NodeAgentPod, []string{"node", "state"}},
+		"custom_node_agent_departed_since_seconds": {m.NodeAgentDepartedSince, []string{"node"}},
+		"custom_node_maintenance":                  {m.NodeMaintenance, []string{"node"}},
+		"custom_agent_container_started_seconds":   {m.AgentContainerStarted, []string{"node"}},
+		"custom_controller_informer_synced":        {m.ControllerInformerSynced, []string{"informer"}},
+		"custom_controller_degraded":               {m.ControllerDegraded, []string{"reason"}},
+		"custom_controller_kept_overflow":          {m.ControllerKeptOverflow, []string{"kind"}},
+	}
+	for name := range families {
+		if slices.Contains(gatheredNames(t, reg), name) {
+			t.Errorf("%s exported before anything wrote it", name)
+		}
+	}
+	for name, f := range families {
+		values := make(prometheus.Labels, len(f.labels))
+		for _, l := range f.labels {
+			values[l] = "x"
+		}
+		f.vec.With(values).Set(1)
+		if !slices.Contains(gatheredNames(t, reg), name) {
+			t.Errorf("%s not registered under the prefix with labels %v", name, f.labels)
+		}
 	}
 }

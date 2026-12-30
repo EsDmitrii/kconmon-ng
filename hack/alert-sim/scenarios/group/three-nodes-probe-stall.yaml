@@ -1,0 +1,12 @@
+# Three nodes at 60s resolution; n3's probes are cut both ways for 2 minutes, its control traffic is not.
+name: three-nodes-probe-stall
+description: >-
+  A two-minute break of one node at 60s: a fast node episode, but half of the 4-minute window, so no
+  pair verdict. At three nodes n1's and n2's medians are their pair to n3; the episode leaves it out
+  and ClusterNetworkDegraded stays quiet. Nothing pages.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded)
+model: "3.0"
+cluster: {nodes: 3, prometheus: n1, scrape: 60s, dedup: 60s, duration: 20m}
+timeline:
+  - {at: 0, event: iptables, node: n3, direction: both, scope: probes, for: 2m}
+expect_silent: true

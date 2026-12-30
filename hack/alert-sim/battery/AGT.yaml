@@ -1,0 +1,22 @@
+# KconmonAgentUnresponsive under a TCP policy with a rule hole right after the first verdicts (sweep defect D1).
+family: agent
+card: cards/agent-self.md
+cells:
+  - agent/tcp-policy-rule-hole-after-onset.yaml
+  - agent/tcp-policy-cluster-wide.yaml
+  - agent/unresponsive-half-checkers.yaml
+  - agent/unresponsive-checker-floor-n4.yaml
+  - target/tcp-policy-lifted-slowly.yaml
+base:
+  - spec: agent/tcp-policy-rule-hole-after-onset.yaml
+    subject: n7
+    anchors: {pending: 1m, firing: 5m, tail: 9m, after: 14m}
+operators: [O3]
+readers: []
+mutants:
+  # the read starts a pending clock one evaluation ahead of the record that quiets the alert
+  - id: tcp-read-ahead-of-record
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: 'last_over_time(kconmon:pair_tcp_only_down:bool[%s:%s])" $t.gapBridge $t.evaluationInterval'
+    new: 'last_over_time(kconmon:pair_tcp_only_down:bool[%s])" $t.gapBridge'
+    cell: agent/tcp-policy-rule-hole-after-onset.yaml

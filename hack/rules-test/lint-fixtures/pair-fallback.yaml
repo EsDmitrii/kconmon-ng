@@ -1,0 +1,10 @@
+# Valid PromQL. The empty key puts every directed pair into one matching bucket.
+groups:
+  - name: test
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: group by (source_node, destination_node) (kconmon_ng_tcp_up)
+      - record: test:pair_fallback
+        expr: |
+          last_over_time(kconmon:pair_down:bool[1m])
+          or on () last_over_time(kconmon:pair_down:bool[5m])

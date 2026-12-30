@@ -14,8 +14,8 @@ Two layers, configured in two places:
 - **Built-in checkers** live in the agents and are configured through Helm
   (`config.checkers.*`): TCP, UDP and ICMP run out of the box on a 5s
   interval against every peer, the path MTU probe once a minute, and DNS on
-  a 5s interval from every node; HTTP is opt-in because it needs URLs only
-  you know; MTR fires reactively when a TCP, UDP or ICMP probe fails. They
+  a 1s interval from every node; HTTP is opt-in because it needs URLs only
+  you know; MTR traces selected paths during loss episodes. They
   need no database and no Console; this is the measurement core described in
   [Architecture](architecture.md).
 - **Check definitions** are Console objects (stored in PostgreSQL, managed on

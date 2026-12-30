@@ -7,11 +7,15 @@ package store_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver goose runs on
+	"github.com/pressly/goose/v3"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/console/store"
 )
@@ -281,6 +285,125 @@ func TestWebhookInvalidInputNeverReachesTheDatabase(t *testing.T) {
 	}
 	if len(hooks) != 0 {
 		t.Errorf("rejected creates left %d endpoints behind", len(hooks))
+	}
+}
+
+func TestWebhookFormatAndChatIDRoundTrip(t *testing.T) {
+	db := newWebhooksDB(t)
+	ctx := context.Background()
+
+	plain, err := db.CreateWebhook(ctx, webhookInput("legacy-receiver"))
+	if err != nil {
+		t.Fatalf("CreateWebhook(no format): %v", err)
+	}
+	if plain.Format != store.WebhookFormatGeneric || plain.ChatID != "" {
+		t.Errorf("an input without a format stored (%q, %q), want (generic, \"\")", plain.Format, plain.ChatID)
+	}
+
+	in := webhookInput("ops-telegram")
+	in.Format = store.WebhookFormatTelegram
+	in.URL = "https://api.telegram.example.com/bot123:abc/sendMessage"
+	in.ChatID = "-1001234567890"
+	created, err := db.CreateWebhook(ctx, in)
+	if err != nil {
+		t.Fatalf("CreateWebhook(telegram): %v", err)
+	}
+	got, err := db.GetWebhook(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("GetWebhook: %v", err)
+	}
+	if got.Format != store.WebhookFormatTelegram || got.ChatID != "-1001234567890" {
+		t.Errorf("GetWebhook = (%q, %q), want the telegram format and chat id back", got.Format, got.ChatID)
+	}
+
+	in.Format = store.WebhookFormatSlack
+	in.URL = "https://hooks.example.test/services/T0/B0/x"
+	in.ChatID = ""
+	updated, err := db.UpdateWebhook(ctx, created.ID, in)
+	if err != nil {
+		t.Fatalf("UpdateWebhook(slack): %v", err)
+	}
+	if updated.Format != store.WebhookFormatSlack || updated.ChatID != "" {
+		t.Errorf("UpdateWebhook = (%q, %q), want slack with the chat id cleared", updated.Format, updated.ChatID)
+	}
+
+	hooks, err := db.ListWebhooks(ctx)
+	if err != nil {
+		t.Fatalf("ListWebhooks: %v", err)
+	}
+	formats := map[string]string{}
+	for _, h := range hooks {
+		formats[h.Name] = h.Format
+	}
+	if formats["legacy-receiver"] != store.WebhookFormatGeneric || formats["ops-telegram"] != store.WebhookFormatSlack {
+		t.Errorf("ListWebhooks formats = %v", formats)
+	}
+}
+
+// Migration 00020 runs against a table that already holds endpoints: each must come out as generic
+// with no chat id, so its deliveries keep today's body, and the Down must give back the 00019 table
+// with the rows intact.
+func TestMigration00020DefaultsExistingEndpointsToGeneric(t *testing.T) {
+	dsn := testDSN(t)
+	dropSchema(t, dsn)
+	t.Cleanup(func() { dropSchema(t, dsn) })
+	ctx, cancel := context.WithTimeout(context.Background(), 4*connectTimeout)
+	defer cancel()
+
+	sqlDB, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, os.DirFS("migrations"))
+	if err != nil {
+		t.Fatalf("goose provider: %v", err)
+	}
+	if _, err = provider.UpTo(ctx, 19); err != nil {
+		t.Fatalf("migrate to 00019: %v", err)
+	}
+	const id = "6c1f7f1e-8c1a-4b55-9a51-0d3c9e1f2a77"
+	if _, err = sqlDB.ExecContext(ctx, `INSERT INTO webhooks (id, name, url, events, secret_enc)
+		VALUES ($1, 'pre-upgrade', 'https://hooks.example.test/pre', '{incident.created}', '\x01'::bytea)`, id); err != nil {
+		t.Fatalf("seed a 2.x endpoint: %v", err)
+	}
+
+	if _, err = provider.UpTo(ctx, 20); err != nil {
+		t.Fatalf("migrate to 00020: %v", err)
+	}
+	db, err := store.Open(ctx, dsn, 2, connectTimeout, false)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	got, err := db.GetWebhook(ctx, id)
+	db.Close()
+	if err != nil {
+		t.Fatalf("GetWebhook after 00020: %v", err)
+	}
+	if got.Format != store.WebhookFormatGeneric || got.ChatID != "" {
+		t.Errorf("a pre-upgrade endpoint migrated to (%q, %q), want (generic, \"\")", got.Format, got.ChatID)
+	}
+
+	if _, err := provider.DownTo(ctx, 19); err != nil {
+		t.Fatalf("roll back 00020: %v", err)
+	}
+	var cols int
+	if err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM information_schema.columns
+		WHERE table_name = 'webhooks' AND column_name IN ('format', 'chat_id')`).Scan(&cols); err != nil {
+		t.Fatalf("read columns: %v", err)
+	}
+	if cols != 0 {
+		t.Errorf("after the Down %d of the new columns remain, want 0", cols)
+	}
+	var rows int
+	if err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM webhooks WHERE id = $1`, id).Scan(&rows); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	if rows != 1 {
+		t.Errorf("the Down lost the endpoint: %d rows, want 1", rows)
+	}
+	if _, err := provider.UpTo(ctx, 20); err != nil {
+		t.Errorf("re-applying 00020 after its Down: %v", err)
 	}
 }
 

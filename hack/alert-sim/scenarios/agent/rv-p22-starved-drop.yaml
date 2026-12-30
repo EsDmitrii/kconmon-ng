@@ -1,0 +1,30 @@
+name: rv-p22-starved-drop
+description: Only n3 through n5 starve continuously. Recovery of n6 must prevent fleet aggregation.
+source: 'harvested from persist/probes/p22-review/c1/tree/hack/alert-sim/scenarios/zp22rev/starved-drop.yaml (was: review)'
+model: '3.0'
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: agent_starve, node: n3, for: 30m}
+- {at: 0, event: agent_starve, node: n4, for: 30m}
+- {at: 0, event: agent_starve, node: n5, for: 30m}
+- {at: 0, event: agent_starve, node: n6, for: 8m}
+row: P22
+expect:
+- alert: KconmonAgentStarved
+  labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}
+  from: 11m
+  to: 31m
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: KconmonAgentStarved
+      engine: prometheus
+      labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}
+      from: 11m
+      to: 33m
+    - alert: KconmonAgentStarved
+      engine: vmalert
+      labels: {namespace: default, node: [n3, n4, n5], scope: agent, severity: warning}
+      from: 11m30s
+      to: 34m

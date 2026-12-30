@@ -102,6 +102,40 @@ spec:
         - ipBlock:
             cidr: {{ . | quote }}
         {{- end }}
+    {{- /* Ports-less like the rule above: echo, or UDP where the ping socket is denied. The routers'
+           Time Exceeded replies are RELATED to these flows and need no rule of their own. */}}
+    {{- with .Values.networkPolicy.nodeCidrs }}
+    # Episode traces to the peers' NODE addresses (the provider's routers are on the underlay)
+    - to:
+        {{- range . }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+    {{- end }}
+    {{- $uplink := include "kconmon-ng.uplink" . | fromJson }}
+    {{- if $uplink.enabled }}
+    {{- if $uplink.anchors }}
+    # Uplink anchors: echo bursts and the traces to them
+    - to:
+        {{- range $uplink.anchors }}
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+        {{- end }}
+    {{- else if has $uplink.discovery (list "auto" "trace") }}
+    # Without anchors the gateway walk aims at 192.0.2.1 (TEST-NET-1): only the routers on the way answer
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.1/32"
+    {{- end }}
+    {{- /* Without uplinkEgress the helper turns discovery off (the agent probes the anchors only), so
+           an upgrade with this policy on keeps rendering; NOTES says how to turn it back on. */}}
+    {{- if ne $uplink.discovery "off" }}
+    {{- with .Values.networkPolicy.uplinkEgress }}
+    # The node's gateway, found at runtime: the operator's rules
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
     {{- if .Values.config.checkers.external.enabled }}
     {{- if not .Values.networkPolicy.externalEgress }}
     {{- fail "config.checkers.external.enabled is true and networkPolicy.enabled is true but networkPolicy.externalEgress is empty: external targets take tcp/icmp/mtr on operator-chosen ports and NetworkPolicy v1 cannot express ICMP as a port rule, so the only default the chart could render is a ports-less rule to 0.0.0.0/0 — allow-everything egress, which it will not do silently. Set networkPolicy.externalEgress to the egress rules your targets need, scoped to config.checkers.external.allowedCidrs (e.g. [{to: [{ipBlock: {cidr: 10.0.0.0/8}}]}]; omit ports on an entry to allow ICMP to that peer), or ask for the old permissive shape explicitly with [{to: [{ipBlock: {cidr: 0.0.0.0/0}}]}]" }}

@@ -1,0 +1,48 @@
+name: lv-a4-cluster-down-during-scale-up
+description: 'Levels card line A4 (L4): two joins become counted during a 4-of-12 outage: ClusterNetworkDown to the End,
+  NodesUnreachable silent; @long: a 60m outage, past the hold''s cap.'
+source: cards/levels.md section 2, line A4
+model: '3.0'
+row: L4
+cluster: {nodes: 14, duration: 30m}
+timeline:
+- {at: 0, event: node_add, node: n13, pull: 60s, cni_delay: 8m}
+- {at: 0, event: node_add, node: n14, pull: 60s, cni_delay: 8m}
+- {at: 4m, event: node_hang, node: n09, for: 20m, restart_after: 60s}
+- {at: 4m, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+- {at: 4m, event: node_hang, node: n11, for: 20m, restart_after: 60s}
+- {at: 4m, event: node_hang, node: n12, for: 20m, restart_after: 60s}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [6m, 8m]
+  to: [24m, 25m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect: &id001
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [7m, 11m]
+      to: [24m, 28m]
+  60s-lost15:
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect: *id001
+  nufor1m-60s-lost15:
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    values: {prometheusRule.nodesUnreachable.for: 2m, prometheusRule.clusterNetworkDown.for: 1m, prometheusRule.zonePartition.for: 1m}
+    expect: *id001
+  long:
+    cluster: {duration: 70m}
+    timeline:
+    - {at: 0, event: node_add, node: n13, pull: 60s, cni_delay: 8m}
+    - {at: 0, event: node_add, node: n14, pull: 60s, cni_delay: 8m}
+    - {at: 4m, event: node_hang, node: n09, for: 60m, restart_after: 60s}
+    - {at: 4m, event: node_hang, node: n10, for: 60m, restart_after: 60s}
+    - {at: 4m, event: node_hang, node: n11, for: 60m, restart_after: 60s}
+    - {at: 4m, event: node_hang, node: n12, for: 60m, restart_after: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [6m, 8m]
+      to: [64m, 65m30s]

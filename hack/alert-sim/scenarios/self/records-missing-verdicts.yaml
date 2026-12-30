@@ -1,0 +1,122 @@
+name: records-missing-verdicts
+description: >-
+  Card agent-self D1 (F6). catalogue/13-ingress-cut with no kconmon-verdicts record ever written, the
+  warm-up included: the group never evaluates (a rule hole over the whole run; it holds only records,
+  so this is the muted group of the card). Two agents and more are scraped all along, so
+  KconmonRecordsMissing fires from the first evaluation to the end. NodeNetworkDown cannot fire without
+  pair verdicts; KconmonAgentNotReporting{n5} is as on the base (backlog row F6-kanr, a non-goal).
+source: card agent-self, line D1; triage F6
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+expect:
+  - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: "kconmon:pair_down:bool", summary: "kconmon records: not written for 6m, network alerts cannot fire"}}
+  - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 12m], to: [19m30s, 20m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: "kconmon:pair_down:bool", summary: "kconmon records: not written for 7m30s, network alerts cannot fire"}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [10m, 14m], to: [19m, 23m]}
+  "evalphase8-21":
+    cluster: {eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}}
+  "agent-restart":
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 3m, event: agent_crash, node: n2, restart_after: 10s}
+  "alerts-muted":
+    description: >-
+      Card line D2: the records of the alert path evaluate empty (rule_hole mode records over the whole run;
+      they are kconmon-records' since SPLIT), the verdicts are written; KconmonRecordsMissing names
+      kconmon:node_down:bool.
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-records], mode: records, for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: "kconmon:node_down:bool", summary: "kconmon records: not written for 6m, network alerts cannot fire"}}
+      # F6, cards/agent-self.md:47 D2. L1 also needs the muted node_network_down record.
+  "leader-crash":
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 3m, event: controller_crash, replica: leader}
+  # D1 with missing scrapes. The all-agent guard clears during the gap.
+  # Require both pages, including re-arm after the observation window.
+  # O2 also interrupts evaluation, so pin the engine-specific boundaries.
+  # With only 6m of history the first page must wait for the guard.
+  gap-90s:
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 1m30s}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}, to: 10m}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 18m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [11m30s, 12m], to: [20m, 20m30s]}
+  gap-5m:
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 5m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}, to: 10m}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 22m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [11m30s, 12m], to: [20m, 20m30s]}
+  evaluator-outage:
+    row: F6
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}, to: 10m, engine: prometheus}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 16m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}, engine: prometheus}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}, to: 10m30s, engine: vmalert}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 22m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}, engine: vmalert}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [11m30s, 12m], to: [20m, 20m30s]}
+  young-6m:
+    cluster: {warmup: 6m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 1m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 6m, network alerts cannot fire'}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [11m30s, 12m], to: [20m, 20m30s]}
+  60s-gap-90s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 1m30s}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}, to: 10m}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 20m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [10m30s, 11m30s], to: [20m, 21m]}
+  60s-gap-5m:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 5m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}, to: 10m}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 23m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [10m30s, 11m30s], to: [20m, 21m]}
+  60s-evaluator-outage:
+    row: F6
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -70m, event: rule_hole, groups: [kconmon-verdicts], for: end}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}, to: 11m30s, engine: prometheus}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 23m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}, engine: prometheus}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: -2m, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}, to: 10m30s, engine: vmalert}
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 23m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}, engine: vmalert}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [10m30s, 11m30s], to: [20m, 21m]}
+  60s-young-6m:
+    cluster: {scrape: 60s, dedup: 60s, warmup: 6m}
+    expect:
+      - {alert: KconmonRecordsMissing, labels: {scope: self, severity: critical}, from: 2m30s, annotations: {records: 'kconmon:pair_down:bool', summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'}}
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [10m30s, 11m30s], to: [20m, 21m]}

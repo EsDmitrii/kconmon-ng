@@ -1,0 +1,208 @@
+# Every node loses 5% of its packets for 20 minutes.
+name: cluster-moderate-loss
+description: >-
+  A loss every node shares, past NodeNetworkDegraded's floor (2%) and under ClusterNetworkDegraded's
+  failure bar (10%): every pair is degraded, so every node is in NodeNetworkDegraded's record and its half
+  guard keeps the nodes quiet. ClusterNetworkDegraded's second arm takes that same signal, half the nodes
+  or more in the record, and pages once for the cluster instead of nothing at all. Once its condition has
+  held its for, the cluster alert holds the nodes it took while they stay in the record, up to 30 minutes
+  after its condition last held, so a count dipping under half does not page it again. The thin-loss
+  profiles fill the record node by node: a node that pages before half the cluster is in the record hands
+  over when the cluster alert fires. The armA and own profiles put a node with a loss of its own beside a
+  cluster loss: the node page hands over when the cluster alert fires, and the cluster alert holds that
+  node to its recovery or to the cap (the NodesUnreachable rule, owner call 2 of the degraded card).
+source: alerting design 3.0, sections 2.1 (one trouble, one alert) and 3.5 (ClusterNetworkDegraded)
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+  - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+  - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+  - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+  - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+  - {at: 0, event: loss, node: n7, pct: 5, seed: 7, for: 20m}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [25m30s, 27m], engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m30s, to: [25m30s, 27m], engine: vmalert}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [10m30s, 12m], to: [27m30s, 30m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [29m, 31m30s], engine: vmalert}
+  half-3pct:
+    cluster: {duration: 40m}
+    timeline: &half3
+      - {at: 0, event: loss, node: n1, pct: 3, seed: 1, for: 30m}
+      - {at: 0, event: loss, node: n2, pct: 3, seed: 2, for: 30m}
+      - {at: 0, event: loss, node: n3, pct: 3, seed: 3, for: 30m}
+      - {at: 0, event: loss, node: n4, pct: 3, seed: 4, for: 30m}
+    # Four lossy nodes of seven at 3%: the typical pair reads past the stay bar (0.8 x floor) in both engines, so the
+    # record fills at once and ClusterNetworkDegraded takes the loss; no node pages first (FLOOR). Pinned as observed.
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 14m30s, to: [34m, 35m30s], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [34m, 35m30s], engine: vmalert}
+  half-3pct-60s:
+    cluster: {duration: 40m, scrape: 60s, dedup: 60s}
+    timeline: *half3
+    expect:
+      # A2: the entry band holds the first half of the nodes a minute longer in Prometheus
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [11m30s, 14m], to: [36m, 38m30s], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 14m30s, to: [37m, 39m30s], engine: vmalert}
+  all-1p2-60s:
+    cluster: {duration: 40m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 1.2, seed: 41, for: 30m}
+      - {at: 0, event: loss, node: n2, pct: 1.2, seed: 42, for: 30m}
+      - {at: 0, event: loss, node: n3, pct: 1.2, seed: 43, for: 30m}
+      - {at: 0, event: loss, node: n4, pct: 1.2, seed: 44, for: 30m}
+      - {at: 0, event: loss, node: n5, pct: 1.2, seed: 45, for: 30m}
+      - {at: 0, event: loss, node: n6, pct: 1.2, seed: 46, for: 30m}
+      - {at: 0, event: loss, node: n7, pct: 1.2, seed: 47, for: 30m}
+    # Every pair at 1.2x the floor, the node band's entry bar: the cluster band (degraded card A2.2) judges
+    # every node on the stay terms while the typical pair is past the floor, so the record fills at once and
+    # the cluster alert takes the loss; no node pages first.
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [15m, 18m], to: [34m, 36m30s]}
+  all-1p5:
+    cluster: {duration: 40m}
+    timeline: &all1p5
+      - {at: 0, event: loss, node: n1, pct: 1.5, seed: 1, for: 30m}
+      - {at: 0, event: loss, node: n2, pct: 1.5, seed: 2, for: 30m}
+      - {at: 0, event: loss, node: n3, pct: 1.5, seed: 3, for: 30m}
+      - {at: 0, event: loss, node: n4, pct: 1.5, seed: 4, for: 30m}
+      - {at: 0, event: loss, node: n5, pct: 1.5, seed: 5, for: 30m}
+      - {at: 0, event: loss, node: n6, pct: 1.5, seed: 6, for: 30m}
+      - {at: 0, event: loss, node: n7, pct: 1.5, seed: 7, for: 30m}
+    # A2 with the owner's rule of 12.12 (three lossy nodes of seven page as nodes): pinned as observed, both engines
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 15m, to: [34m, 35m30s], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [33m30s, 35m], engine: vmalert}
+  all-1p5-60s:
+    cluster: {duration: 40m, scrape: 60s, dedup: 60s}
+    timeline: *all1p5
+    expect:
+      # degraded card A2: CNDeg alone in both engines (scratch: P 15m..34m, V 16m30s..35m); the head paged
+      # NodeNetworkDegraded{n3} first in vmalert
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [14m30s, 16m], to: [32m, 35m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [16m, 17m30s], to: [36m, 38m30s], engine: vmalert}
+  # n7 loses 10% of its own for 45m; n1-n6 lose 16% from 15m for 6m, past the failure bar (the sources
+  # arm). n7 pages, hands over to the cluster alert when it fires, and the cluster alert holds n7 to its
+  # recovery (inside the cap): two pages, no third.
+  armA-beside-chronic:
+    cluster: {duration: 50m}
+    timeline: &armA
+      - {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 45m}
+      - {at: 15m, event: loss, node: n1, pct: 16, seed: 5, for: 6m}
+      - {at: 15m, event: loss, node: n2, pct: 16, seed: 5, for: 6m}
+      - {at: 15m, event: loss, node: n3, pct: 16, seed: 5, for: 6m}
+      - {at: 15m, event: loss, node: n4, pct: 16, seed: 5, for: 6m}
+      - {at: 15m, event: loss, node: n5, pct: 16, seed: 5, for: 6m}
+      - {at: 15m, event: loss, node: n6, pct: 16, seed: 5, for: 6m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n7, scope: node, severity: warning}, from: [9m30s, 11m], to: 17m30s, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n7, scope: node, severity: warning}, from: 11m, to: 18m, engine: vmalert}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 18m, to: [49m30s, 51m]}
+  armA-beside-chronic-60s:
+    cluster: {duration: 50m, scrape: 60s, dedup: 60s}
+    timeline: *armA
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n7, scope: node, severity: warning}, from: [10m, 11m30s], to: 20m30s, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n7, scope: node, severity: warning}, from: [12m30s, 13m30s], to: 21m30s, engine: vmalert}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 20m30s, to: [47m, 50m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 22m, to: [47m, 50m], engine: vmalert}
+  # n1 loses 10% of its own for 50m and pages; n2-n7 lose 5% from 15m for 20m. The cluster alert takes the
+  # cluster's loss, n1 hands over when it fires, and the cluster alert holds n1 to its recovery (inside
+  # the cap).
+  own-then-wide:
+    cluster: {duration: 55m}
+    timeline: &otw
+      - {at: 0, event: loss, node: n1, pct: 10, seed: 11, for: 50m}
+      - {at: 15m, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+      - {at: 15m, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+      - {at: 15m, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+      - {at: 15m, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+      - {at: 15m, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+      - {at: 15m, event: loss, node: n7, pct: 5, seed: 7, for: 20m}
+    handover:  # 1e: the cluster alert fires at the next evaluation, nothing empty between (0 would ask for an overlap)
+      - {from: NodeNetworkDegraded, to: ClusterNetworkDegraded, max_gap: 1e}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 26m30s, to: [54m30s, 56m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: 11m30s, to: 26m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 26m, to: [54m30s, 56m], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: 11m30s, to: 26m, engine: vmalert}
+  own-then-wide-60s:
+    cluster: {duration: 55m, scrape: 60s, dedup: 60s}
+    timeline: *otw
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: [10m30s, 12m], to: 26m30s, engine: prometheus}
+      # degraded card A2 (row 42): n1 is a lone node, for 1m pages it a resolution earlier (scratch 12m30s..29m)
+      - {alert: NodeNetworkDegraded, labels: {node: n1, scope: node, severity: warning}, from: [12m30s, 13m30s], to: 28m30s, engine: vmalert}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [25m30s, 27m], to: [52m, 55m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 28m30s, to: [52m, 55m], engine: vmalert}
+  # Row 42's wide-loss patience (degraded card A2.3): every pair loses about 1.5%, over half the floor and
+  # under it, and n3 loses 20% more from 0 (past five times the zone baseline the background sets). The typical pair is past half the floor, so n3 waits
+  # ClusterNetworkDegraded's for in the record before its own for runs: it pages at e0 + 5E, not e0 + 2E.
+  lone-over-wide-60s:
+    cluster: {duration: 35m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -30m, event: loss, node: n1, pct: 0.75, seed: 61}
+      - {at: -30m, event: loss, node: n2, pct: 0.75, seed: 62}
+      - {at: -30m, event: loss, node: n3, pct: 0.75, seed: 63}
+      - {at: -30m, event: loss, node: n4, pct: 0.75, seed: 64}
+      - {at: -30m, event: loss, node: n5, pct: 0.75, seed: 65}
+      - {at: -30m, event: loss, node: n6, pct: 0.75, seed: 66}
+      - {at: -30m, event: loss, node: n7, pct: 0.75, seed: 67}
+      - {at: 0, event: loss, node: n3, pct: 20, seed: 68, for: 20m}
+    expect:
+      # without the patience: P 11m30s, V 13m30s
+      - {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, from: [12m30s, 13m30s], to: [30m, 32m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, from: [14m, 15m], to: [32m, 34m], engine: vmalert}
+  # Every node loses 5% for 25m and every scrape fails for 2m at 15m (4m at 60s, inside spec 2.2's 5
+  # minutes): the node record keeps the last loss through the gap, so the cluster alert pages once.
+  gap-wide:
+    cluster: {duration: 35m}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 25m}
+      - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 25m}
+      - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 25m}
+      - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 25m}
+      - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 25m}
+      - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 25m}
+      - {at: 0, event: loss, node: n7, pct: 5, seed: 7, for: 25m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 2m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [30m30s, 32m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m30s, to: [30m30s, 32m], engine: vmalert}
+  gap-wide-60s:
+    cluster: {duration: 35m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 25m}
+      - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 25m}
+      - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 25m}
+      - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 25m}
+      - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 25m}
+      - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 25m}
+      - {at: 0, event: loss, node: n7, pct: 5, seed: 7, for: 25m}
+      - {at: 15m, event: scrape_gap, targets: all, for: 4m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [10m30s, 12m], to: [32m30s, 35m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [34m, 36m30s], engine: vmalert}
+  # vmalert with -external.label, a common vmalert / vm-operator setting: the label lands on every record,
+  # so the hold record's terms must not meet a bare vector(0) on one labelset (P16b).
+  "extlabel":
+    vmalert: {externalLabels: {cluster: alert-sim}}
+  # A missed scrape and a process restart after recovery must not
+  # renew the cluster page through the receiver's inbound loss.
+  restart-after-recovery:
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+      - {at: 0, event: loss, node: n7, pct: 5, seed: 7, for: 20m}
+      - {at: 23m30s, event: agent_crash, node: n1, restart_after: 10s}

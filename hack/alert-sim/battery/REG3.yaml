@@ -1,0 +1,32 @@
+# REG3: cells that passed on integ 1d1d631 and failed from the chain merge (SF1, node-terms, SF2).
+# 1. A hung node whose controller falls silent: node-terms shortened the NotReady fact window of NodeNetworkDown's
+#    lost-on-a-Ready-node branch to 1m30s while `lost` is still read over gapBridge, so the node read as lost on
+#    a Ready node and the keep latched it (half-cut-after-lost ctrl-silent profiles).
+# 2. A node drained and removed inside a hold: the cordon no longer explains a live cut (node-terms, C1), so its last
+#    words kept it counted for gapBridge after the Node was gone (lv-x3x4 remove-held).
+family: node
+card: cards/levels.md
+cells:
+  - node/half-cut-after-lost.yaml@ctrl-silent
+  - node/half-cut-after-lost.yaml@ctrl-silent-short
+  - node/half-cut-after-lost.yaml@ctrl-silent-through-return
+  - node/half-cut-after-lost.yaml@
+  - node/half-cut-after-lost.yaml@60s
+  - node/half-cut-after-lost.yaml@podnet-then-half
+  - node/half-cut-after-lost.yaml@nnd-then-hang
+  - group/lv-x3x4-group-shrinks-to-one-in-hold.yaml@remove-held
+  - node/lv-x3x4-fb-nu-staggered-recovery-in-hold.yaml@remove-held
+readers:
+  - group_nu
+  - levels
+mutants:
+  - id: unready-without-the-last-word
+    file: charts/kconmon-ng/templates/_rules_node.tpl
+    old: '[%s]) == 0" $lostReady '
+    new: '[%s]) == 2" $lostReady '
+    cell: node/half-cut-after-lost.yaml@ctrl-silent
+  - id: removed-nodes-keep-their-last-words
+    file: charts/kconmon-ng/templates/_rules_node.tpl
+    old: 'unless on (node) max by (node) (last_over_time({{ $sel }}[{{ $t.factBridge }}]))) and on ()'
+    new: 'unless on (node) max by (node) (last_over_time({{ $sel }}[{{ $t.gapBridge }}]))) and on ()'
+    cell: group/lv-x3x4-group-shrinks-to-one-in-hold.yaml@remove-held

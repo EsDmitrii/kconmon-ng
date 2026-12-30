@@ -1,0 +1,139 @@
+# Battery of P7 (card misc, part A: triage row 37): a node alert that is turned off silences nothing, so the alerts
+# below it page as if it did not exist, and the render guard (G1, hack/rules-test/render-and-test.sh). Cells are the
+# card's behaviour table V1-V11; V12 (renders with both node alerts on are byte-identical to the base) and G1 are
+# checked outside the simulator (step 3 and the sweep). V8 (NodeLost off, one hung node: nothing pages) is owner
+# call 1 of 15.11. V13 is the node-terms card's regression and runs in the node battery. Ownership: task P7 node
+# levels pair group_nu harness.
+family: node
+card: cards/misc.md
+cells:
+  # V1-V4: NodeNetworkDown off, n5's inbound probes cut; the shapes of its condition each page on their own clock
+  - node/ingress-cut-nnd-off.yaml
+  # V5, V6, V9-V11: two cuts are NodesUnreachable's alone, three ClusterNetworkDown's; a short or staggered
+  # second cut leaves the running pair pages alone; both off pages the pairs of both nodes
+  - group/two-cuts-nnd-off.yaml
+  # V7, V8: NodeLost off, two hangs page NodesUnreachable, one hang pages nothing from kconmon
+  - group/two-hangs-nl-off.yaml
+  - group/three-dead-one-egress-n12.yaml
+readers: [node, levels, pair, group_nu, group_cluster, agent, target]
+base:
+  - spec: node/ingress-cut-nnd-off.yaml
+    subject: n5
+    pair_source_leaves: true  # O7 reboots and O8 removal change only this source.
+    pair_sources_join: true   # O8 newly eligible sources also probe the cut destination.
+  - spec: group/two-cuts-nnd-off.yaml
+    subject: n5
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12]
+# What the card decided per operator cell (A3). Against the NodeNetworkDown-on control of the same timelines (integ e9a8a8a,
+# both engines) these differ because the lower alert pages where NodeNetworkDown's silence used to cover it:
+#  - O11, a node that starts minutes after the other: the first node alone is PairNetworkDown's page (its for is 3m,
+#    NodeNetworkDown's 5m would not have paged before NodesUnreachable took the node) until NodesUnreachable fires; that is V10.
+#  - O1/O2 pending gaps, O3 holes after recovery and O12 stray cuts at 60s run here
+#    and as permanent profiles in group/two-cuts-nnd-off.yaml.
+override:
+  two-cuts-nnd-off.O5-rollout.firing:
+    permanent: group/two-cuts-nnd-off.yaml@rollout-firing
+  two-cuts-nnd-off.60s.O5-rollout.firing:
+    permanent: group/two-cuts-nnd-off.yaml@rollout-firing-60s
+  two-cuts-nnd-off.60s.O9-vmorder8-21:
+    permanent: group/two-cuts-nnd-off.yaml@alerts-ahead-60s
+  two-cuts-nnd-off.O11-onset45s:
+    permanent: group/two-cuts-nnd-off.yaml@early-onset45s
+  two-cuts-nnd-off.O11-onset1m30s:
+    permanent: group/two-cuts-nnd-off.yaml@early-onset1m30s
+  two-cuts-nnd-off.O11-onset3m:
+    permanent: group/two-cuts-nnd-off.yaml@early-onset3m
+  two-cuts-nnd-off.O11-recover-one-by-one:
+    permanent: group/two-cuts-nnd-off.yaml@early-recover-one-by-one
+  two-cuts-nnd-off.60s.O11-onset45s:
+    permanent: group/two-cuts-nnd-off.yaml@early-onset45s-60s
+  two-cuts-nnd-off.60s.O11-onset1m30s:
+    permanent: group/two-cuts-nnd-off.yaml@early-onset1m30s-60s
+  two-cuts-nnd-off.60s.O11-onset3m:
+    permanent: group/two-cuts-nnd-off.yaml@early-onset3m-60s
+  two-cuts-nnd-off.60s.O11-recover-one-by-one:
+    permanent: group/two-cuts-nnd-off.yaml@early-recover-one-by-one-60s
+# Mutants (card A8): each turns its cell red; an engine ERROR on the mutated render counts as a kill
+mutants:
+  - id: m1-off-branch-at-1
+    file: "charts/kconmon-ng/templates/_rules_group_nu.tpl"
+    old: "(printf \"0.5 * group by (node) (%s)\""
+    new: "(printf \"1 * group by (node) (%s)\""
+    cell: "node/ingress-cut-nnd-off.yaml@stand"
+  - id: m2-held-reads-count-now
+    file: "charts/kconmon-ng/templates/_rules_levels.tpl"
+    old: "(include \"kconmon-ng.levels.fired\" (list $root \"kconmon:nodes_unreachable:bool\" (include \"kconmon-ng.rules.duration\" $d)))"
+    new: "(printf \"(%s)\" (include \"kconmon-ng.levels.now\" $root))"
+    cell: "group/two-cuts-nnd-off.yaml@short2m"
+  - id: m3-held-term-dropped
+    file: "charts/kconmon-ng/templates/_rules_levels.tpl"
+    old: "{{- if and $nu.enabled (include \"kconmon-ng.node.downHalf\" $root) -}}\n{{- $t := include \"kconmon-ng.rules.timing\" $root | fromJson -}}\n{{- $rec :="
+    new: "{{- if and false $nu.enabled (include \"kconmon-ng.node.downHalf\" $root) -}}\n{{- $t := include \"kconmon-ng.rules.timing\" $root | fromJson -}}\n{{- $rec :="
+    cell: "group/two-cuts-nnd-off.yaml@agent-crash"
+  - id: m4-held-node-arm-dropped
+    file: "charts/kconmon-ng/templates/_rules_levels.tpl"
+    old: "or %s and on (node) %s >= 2\" $half"
+    new: "or %s and on (node) %s >= 200\" $half"
+    cell: "group/two-cuts-nnd-off.yaml@recover"
+  - id: m5-nodes-counted-reads-1
+    file: "charts/kconmon-ng/templates/_rules_group_nu.tpl"
+    old: "{{- $any := include \"kconmon-ng.node.downAny\" . -}}"
+    new: "{{- $any := \"== 1\" -}}"
+    cell: "group/two-cuts-nnd-off.yaml@agent-crash"
+  - id: m6a-pair-episode-on-verdicts
+    file: "charts/kconmon-ng/templates/_rules_pair.tpl"
+    old: "{{- if include \"kconmon-ng.pair.bandOn\" $root -}}\n{{- $terms = append $terms (printf \"max_over_time(%s[%s:%s]) == 1\" (include \"kconmon-ng.rec\" (list $root \"kconmon:node_episode:bool\"))"
+    new: "{{- if include \"kconmon-ng.node.pairVerdicts\" $root -}}\n{{- $terms = append $terms (printf \"max_over_time(%s[%s:%s]) == 1\" (include \"kconmon-ng.rec\" (list $root \"kconmon:node_episode:bool\"))"
+    cell: "node/ingress-cut-nnd-off.yaml@stand"
+  - id: m6b-lost-arm-episode-on-verdicts
+    file: "charts/kconmon-ng/templates/_rules_agent.tpl"
+    old: "{{- $episodeOwner := include \"kconmon-ng.pair.bandOn\" . -}}"
+    new: "{{- $episodeOwner := include \"kconmon-ng.node.pairVerdicts\" . -}}"
+    cell: "node/ingress-cut-nnd-off.yaml@pod-net-down"
+  - id: m6c-not-reporting-episode-on-verdicts
+    file: "charts/kconmon-ng/templates/_rules_agent.tpl"
+    old: "{{- if include \"kconmon-ng.pair.bandOn\" . -}}\n{{- $episode = printf"
+    new: "{{- if include \"kconmon-ng.node.pairVerdicts\" . -}}\n{{- $episode = printf"
+    cell: "node/ingress-cut-nnd-off.yaml@ingress-all"
+  - id: m7-lossy-proxy-keeps-down-pairs
+    file: "charts/kconmon-ng/templates/_rules_pair.tpl"
+    old: "{{- if and (include \"kconmon-ng.node.pairVerdicts\" .) (or $protocol (not (include \"kconmon-ng.pair.bandOn\" .))) -}}\n{{- $lossy ="
+    new: "{{- if and false (include \"kconmon-ng.node.pairVerdicts\" .) (or $protocol (not (include \"kconmon-ng.pair.bandOn\" .))) -}}\n{{- $lossy ="
+    cell: "node/ingress-cut-nnd-off.yaml@stand"
+  - id: m8-parentheses-of-the-down-term
+    engine_errors:
+      prometheus: "parse error: subquery is only allowed on instant vector, got scalar instead"
+    file: "charts/kconmon-ng/templates/_rules_pair.tpl"
+    old: "(printf \"max_over_time((%s)[%s:%s]) == 1\" $nd (index . 1) $t.evaluationInterval)"
+    new: "(printf \"max_over_time(%s[%s:%s]) == 1\" $nd (index . 1) $t.evaluationInterval)"
+    cell: "node/ingress-cut-nnd-off.yaml@stand"
+  - id: m9-young-pairs-dropped
+    file: "charts/kconmon-ng/templates/_rules_levels.tpl"
+    old: "{{- if and $nu.enabled (include \"kconmon-ng.node.downHalf\" $root) (include \"kconmon-ng.group.tailOn\" $root) -}}\n{{- $y :="
+    new: "{{- if and false $nu.enabled (include \"kconmon-ng.node.downHalf\" $root) (include \"kconmon-ng.group.tailOn\" $root) -}}\n{{- $y :="
+    cell: "group/two-cuts-nnd-off.yaml@60s"
+  - id: m10-old-node-exemption-dropped
+    file: "charts/kconmon-ng/templates/_rules_levels.tpl"
+    old: 'unless (min_over_time(kconmon:pair_down:bool[%s]) == 1'
+    new: 'unless (min_over_time(kconmon:pair_down:bool[%s]) == 99'
+    cell: "group/two-cuts-nnd-off.yaml@short2m"
+  - id: m11-lossy-proxy-on-the-whole-condition
+    file: "charts/kconmon-ng/templates/_rules_pair.tpl"
+    old: "{{- if not (include \"kconmon-ng.pair.bandOn\" $) }}\n{{- $fastArm ="
+    new: "{{- if and false (not (include \"kconmon-ng.pair.bandOn\" $)) }}\n{{- $fastArm ="
+    cell: "group/two-cuts-nnd-off.yaml@short4m-60s"
+  - id: m12-cut-loses-timer-to-proxy
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- if and $deg (include "kconmon-ng.node.downHalf" $)'
+    new: '{{- if and false $deg (include "kconmon-ng.node.downHalf" $)'
+    cell: group/two-cuts-nnd-off.yaml@early-onset3m-60s
+  - id: m13-rollout-erases-ownership
+    file: charts/kconmon-ng/templates/_rules_levels.tpl
+    old: ' < %d unless on () max_over_time(kconmon:nodes_unreachable:count[%s]) >= %d'
+    new: ' < %d unless on () max_over_time(kconmon:nodes_unreachable:count[%s]) >= 99 * %d'
+    cell: group/two-cuts-nnd-off.yaml@rollout-firing
+  - id: m14-delayed-count-creates-old-pairs
+    file: charts/kconmon-ng/templates/_rules_levels.tpl
+    old: ' > 0) < %d unless on () max_over_time(kconmon:nodes_unreachable:count'
+    new: ' > 0) < 99 * %d unless on () max_over_time(kconmon:nodes_unreachable:count'
+    cell: group/two-cuts-nnd-off.yaml@alerts-ahead-60s

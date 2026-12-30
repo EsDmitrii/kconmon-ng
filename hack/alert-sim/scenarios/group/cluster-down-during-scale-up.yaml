@@ -1,0 +1,40 @@
+# Two nodes join a cluster of twelve with an 8-minute datapath lag; at 4m four established nodes hang.
+name: cluster-down-during-scale-up
+description: >-
+  Four dead of twelve established nodes is ClusterNetworkDown (the two joins are new and out of every
+  arm, and of the floor's N). The joins meet the NodeNetworkDown condition for minutes and are in fast
+  episodes, so an age read from episodes would call the dead nodes' NodesUnreachable old at once and let
+  it page before ClusterNetworkDown; its own count is young, and the four dead nodes at the floor make
+  the cluster event plausible, so it waits and ClusterNetworkDown takes the event. Once the joins are
+  known, N now is fourteen and its floor five, but ClusterNetworkDown keeps the N it had when its latch
+  armed while the nodes over the hold bar reach that N's floor (kconmon:cluster_nodes:count): the four
+  dead stay ClusterNetworkDown to their end, one page, and NodesUnreachable stays quiet (triage row 6).
+source: alerting design 3.0, sections 2.1, 2.2 and 3.5; T4.3b re-review 2 (probe rr2-old-newnodes, m-d); T4.3c; levels card A4
+model: "3.0"
+cluster: {nodes: 14, duration: 30m}
+timeline:
+  - {at: 0, event: node_add, node: n13, pull: 60s, cni_delay: 8m}
+  - {at: 0, event: node_add, node: n14, pull: 60s, cni_delay: 8m}
+  - {at: 4m, event: node_hang, node: n09, for: 20m, restart_after: 60s}
+  - {at: 4m, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+  - {at: 4m, event: node_hang, node: n11, for: 20m, restart_after: 60s}
+  - {at: 4m, event: node_hang, node: n12, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [7m, 8m], to: [24m30s, 25m30s]}
+profiles:
+  # At 60s the joins stay new for 10m; the restore takes the pair verdicts' fast window longer to show.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [8m30s, 10m30s], to: [26m, 27m]}
+  # The controller's lost state 15 s sooner: the dead nodes' count leads the pair picture by a bucket more.
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [8m30s, 10m30s], to: [26m, 27m]}
+  "nufor1m-60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    # The group alerts' for at 1m with NodesUnreachable's (the render refuses an upper for above it).
+    values: {prometheusRule.nodesUnreachable.for: 2m, prometheusRule.clusterNetworkDown.for: 1m, prometheusRule.zonePartition.for: 1m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [8m30s, 10m30s], to: [26m, 27m]}

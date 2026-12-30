@@ -1,0 +1,96 @@
+model: '3.0'
+cluster: &id001
+  nodes: 7
+  duration: 66m
+source: node-terms T15/T18/T22
+timeline:
+- at: 0
+  event: iptables
+  node: n1
+  direction: ingress
+  for: 60m
+- at: 20m
+  event: drain
+  node: n5
+- at: 21m
+  event: reboot
+  node: n5
+  for: 30m
+expect: &id002
+- alert: NodeNetworkDown
+  labels:
+    scope: node
+    node: n1
+  from:
+  - 5m
+  - 7m
+  to:
+  - 60m
+  - 61m30s
+- alert: KconmonControllerNotScraped
+  labels:
+    scope: self
+  from:
+  - 6m
+  - 7m
+  to:
+  - 59m30s
+  - 61m
+profiles:
+  60s:
+    cluster: &id003
+      scrape: 60s
+      dedup: 60s
+    expect: &id004
+    - alert: NodeNetworkDown
+      labels:
+        scope: node
+        node: n1
+      from:
+      - 7m
+      - 10m30s
+      to:
+      - 60m
+      - 64m
+    - alert: KconmonControllerNotScraped
+      labels:
+        scope: self
+      from:
+      - 6m
+      - 7m
+      to:
+      - 59m30s
+      - 61m
+  no-ack:
+    cluster: *id001
+    timeline:
+    - at: 0
+      event: iptables
+      node: n1
+      direction: ingress
+      for: 60m
+    - at: 20m
+      event: drain
+      node: n5
+    - at: 21m
+      event: node_hang
+      node: n5
+      for: 30m
+    expect: *id002
+  no-ack-60s:
+    cluster: *id003
+    timeline:
+    - at: 0
+      event: iptables
+      node: n1
+      direction: ingress
+      for: 60m
+    - at: 20m
+      event: drain
+      node: n5
+    - at: 21m
+      event: node_hang
+      node: n5
+      for: 30m
+    expect: *id004
+name: maintenance-while-leader-unscraped

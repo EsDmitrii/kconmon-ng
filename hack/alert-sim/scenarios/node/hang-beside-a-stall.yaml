@@ -1,0 +1,34 @@
+# One node hangs for good; another stalls for 90 s while the first one's NodeLost is pending.
+name: hang-beside-a-stall
+description: >-
+  The stalled node is in a node condition while it hangs and, after it resumes, in NodeNetworkDown's
+  until its pair verdicts age out (a minute or more). Counted, that tail made two nodes of one dead one:
+  NodesUnreachable paged naming the healthy node and the dead node's NodeLost moved to 7m. NodeLost{n6}
+  only, within spec 2.4's 3-5 minutes; a stall that starts inside NodeLost's for keeps it young until
+  the stall ends, and as n6's condition held all along it pages then (s40, s100), not a for later.
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+row: [T4, T23, T98]
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 70s, event: node_hang, node: n3, for: 90s, recover: resume}
+expect:
+  - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [3m, 4m], to: [19m, 22m]}
+profiles:
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "stand-s40":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 40s, event: node_hang, node: n3, for: 90s, recover: resume}
+  "stand-s100":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 100s, event: node_hang, node: n3, for: 90s, recover: resume}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, node_grace: 50s, evict_grace: 0s}
+    expect:
+      - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [3m, 4m], to: [19m, 23m]}

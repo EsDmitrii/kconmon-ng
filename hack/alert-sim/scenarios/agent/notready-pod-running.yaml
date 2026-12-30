@@ -1,0 +1,27 @@
+name: notready-pod-running
+description: >-
+  Card agent-self M6 and M7 (P23). M6: n6's kubelet is down 10m while its agent pod keeps running and
+  probing: no agent alert. M7: n6's pod is Pending from 0 and the node hangs at 6m for the rest of the
+  run: NodeLost{n6} as on the base, and no KconmonAgentsMissing (the pod arm needs a Ready node now).
+source: card agent-self, lines M6, M7
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 2m, event: kubelet_down, node: n6, for: 10m}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "pending-then-hang":
+    timeline:
+      - {at: 0, event: agent_pending, node: n6, for: end}
+      - {at: 6m, event: node_hang, node: n6, for: end}
+    expect:
+      - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [8m30s, 10m]}
+  "60s-pending-then-hang":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_pending, node: n6, for: end}
+      - {at: 6m, event: node_hang, node: n6, for: end}
+    expect:
+      - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [8m30s, 10m30s]}

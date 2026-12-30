@@ -1,0 +1,45 @@
+# Every node loses 5% to both anchors for 30 minutes: the cluster's egress, not a node's uplink.
+name: uplink-upstream-wide
+description: >-
+  uplink-trace card A8 and U8: S7, every node loses 5% to both anchors, gateways and pairs clean. The
+  verdict holds for every node with uplink data, so NodeUplinkDegraded pages its fleet form once (no
+  node label) and no per-node series. External target t1 is reached through the gateway and fails with
+  the egress: its ExternalTargetDown is explained; t2 is local (inside the cluster's networks) and pages
+  as on the base. Locus code 6 on every node, 1-2 on none (U8). 13h of history: 5% passes the 2% floor
+  only once the base exists (youngFloor 6% before). 60s only, as uplink-private-net. The fleet form's
+  labels and ExternalTargetDown{t2}'s window are T6b's to pin.
+source: uplink-trace card section 2 (U8) and A.3 (A8)
+model: "3.0"
+row: [UT6b]
+tags: [slow]
+cluster:
+  nodes: 7
+  segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}
+  anchors: [a1, a2]
+  external_targets: [t1, {name: t2, via: local}]
+  warmup: 13h
+  scrape: 60s
+  dedup: 60s
+timeline:
+  - {at: 0, event: upstream_loss, pct: 5, for: 30m, seed: 8}
+  - {at: 0, event: external_down, target: t1, for: 30m}
+  - {at: 0, event: external_down, target: t2, for: 30m}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {scope: node, severity: warning}, from: [10m, 14m], to: [32m, 36m]}
+  # t2 as on add8f47 without the uplink term (t1 and t2 both from 7m30s there): UT6b.
+  - {alert: ExternalTargetDown, labels: {target: t2, scope: target, severity: warning}, from: [6m, 9m], to: [30m, 36m]}
+profiles:
+  # U8 (card section 2), before NodeUplinkDegraded: 70m of history at 15s, no external targets. Nothing
+  # pages; every node carries code 6 (upstream, wide) at least once and never a lower code as its
+  # largest. At 15s a 5% loss over 120 echoes a minute drops under the 2% floor in some windows, so the
+  # code is asserted by its maximum, not at every evaluation.
+  U8:
+    row: [UT6a]
+    pending: false
+    tags: []
+    cluster: {warmup: 70m, scrape: 15s, dedup: 0s, external_targets: []}
+    timeline:
+      - {at: 0, event: upstream_loss, pct: 5, for: 30m, seed: 8}
+    expect_silent: true
+    expect_records:
+      - {record: "kconmon:uplink_locus:code", labels: {node: [n1, n2, n3, n4, n5, n6, n7]}, max_over: [2m, 29m], value: 6}

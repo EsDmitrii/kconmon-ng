@@ -1,0 +1,25 @@
+# Same inputs as lv-d5-fb-nu-staggered-recovery. The group owns n12
+# through the remaining 15m of its outage, within the 30m hold.
+name: rv-fable-fb-nu-staggered-recovery
+description: One NodesUnreachable episode through the recovery of the last member (D5).
+model: '3.0'
+cluster: {nodes: 12, duration: 50m}
+timeline:
+- {at: 0, event: node_hang, node: n10, for: 15m}
+- {at: 0, event: node_hang, node: n11, for: 25m}
+- {at: 0, event: node_hang, node: n12, for: 40m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {namespace: default, scope: nodes, severity: critical}
+      from: [4m, 5m30s]
+      to: [40m, 44m]
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-nu-staggered-recovery.yaml
+expect:
+- alert: NodesUnreachable
+  labels: {namespace: default, scope: nodes, severity: critical}
+  from: [3m, 4m]
+  to: [40m, 41m30s]
+row: F3

@@ -1,0 +1,25 @@
+name: pmtu-vpn-singleton
+description: A singleton site reaching the remote site's normal MTU is healthy. A smaller path still pages.
+source: task-review-pmtu-2 B2, PMTU S4
+model: "3.0"
+cluster:
+  nodes: [n1, n2, n3, n4]
+  zones: {z1: [n1], z2: [n2, n3, n4]}
+  node_mtu: {n2: 1400, n3: 1400, n4: 1400}
+  warmup: 25m
+  duration: 40m
+timeline:
+  - {at: 0, event: pmtu_reduced, zones: [z1, z2], mtu: 1400, for: 30m}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  two-sources:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5]
+      zones: {z1: [n1, n5], z2: [n2, n3, n4]}
+  below:
+    timeline:
+      - {at: 0, event: pmtu_reduced, zones: [z1, z2], mtu: 1300, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n1, scope: node, severity: warning}, from: [8m, 11m], to: [30m, 35m]}

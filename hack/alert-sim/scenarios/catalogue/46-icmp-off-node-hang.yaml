@@ -1,0 +1,16 @@
+# ICMP probes off; a node hangs for 20 minutes.
+name: 46-icmp-off-node-hang
+description: >-
+  Spec 4.1 #46. NodeLost comes from the controller and needs no ICMP.
+source: alerting design 3.0, section 4.1, entry 46
+model: "3.0"
+cluster: {nodes: 7, checkers: {icmp: false}}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [20m, 23m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [20m, 24m]}

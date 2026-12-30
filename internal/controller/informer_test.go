@@ -13,6 +13,7 @@ func newTestNodeWatcher() *NodeWatcher {
 	return &NodeWatcher{
 		nodes:              make(map[string]model.NodeInfo),
 		schedulable:        make(map[string]bool),
+		taints:             make(map[string][]corev1.Taint),
 		failureDomainLabel: "topology.kubernetes.io/zone",
 		stopCh:             make(chan struct{}),
 	}
@@ -147,5 +148,38 @@ func TestExpectedAgentsForIgnoresExternalAgents(t *testing.T) {
 	}
 	if got := expectedAgentsFor(nw, agents); got != 1 {
 		t.Errorf("expectedAgentsFor = %d, want 1: the external agent must not keep cordoned node edge expected", got)
+	}
+}
+
+func TestPresenceNodesSnapshot(t *testing.T) {
+	nw := newTestNodeWatcher()
+	a := zonedNode("node-a", "zone-a")
+	a.Labels["role"] = "worker"
+	a.Spec.Taints = []corev1.Taint{{Key: "dedicated", Value: "x", Effect: corev1.TaintEffectNoSchedule}}
+	a.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}
+	nw.onNodeEvent(a)
+	nw.onNodeEvent(node("node-c", true))
+	nw.onNodeEvent(node("node-b", false))
+	nw.onNodeDelete(node("node-b", false))
+
+	got := nw.PresenceNodes()
+	if len(got) != 2 || got[0].Name != "node-a" || got[1].Name != "node-c" {
+		t.Fatalf("PresenceNodes = %+v, want node-a and node-c by name", got)
+	}
+	na := got[0]
+	if na.Zone != "zone-a" || !na.Ready || !na.Schedulable || na.Labels["role"] != "worker" ||
+		len(na.Taints) != 1 || na.Taints[0].Key != "dedicated" {
+		t.Errorf("node-a = %+v", na)
+	}
+	if nc := got[1]; nc.Ready || nc.Schedulable {
+		t.Errorf("node-c = %+v, want not ready and cordoned", nc)
+	}
+
+	// A copy: the informer's objects are shared with its cache.
+	na.Labels["role"] = "changed"
+	na.Taints[0].Key = "changed"
+	again := nw.PresenceNodes()[0]
+	if again.Labels["role"] != "worker" || again.Taints[0].Key != "dedicated" {
+		t.Error("PresenceNodes returned the watcher's own maps or slices")
 	}
 }

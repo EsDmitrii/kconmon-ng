@@ -1,0 +1,108 @@
+# n5's paths carry 1400 while its zone probes at 1450, ICMP frag-needed working, for 30 minutes.
+name: pmtu-node-smaller-mtu
+description: >-
+  Card pmtu S1-S8 (P20 M2, row 52): the size arm of NodePathMTUBlackHole. A node whose paths carry less than
+  its zone's usual probe size pages once although every probe succeeds (S1), also when it is the node's own
+  probe size that is smaller (S2, own-size); a whole zone or the whole cluster reduced (S3), a site whose zone
+  probes smaller with cross-zone paths that carry its size (S4, vpn-site) and one reduced path (S5, one-path)
+  page nothing; three of six paths do (S5, half). A reduced path that turns into a black hole is one page
+  across both phases (S6, then-hole). Reduced on one of two next hops, half the probes cross at full size, so
+  three in a row are never all below (S7, next-hop: 1m windows on the probe grid). Three paths below, two of
+  them black-holed, is the node's page and no pair page (S8, half-holed).
+source: card pmtu (cards/pmtu.md) S1-S8
+model: "3.0"
+cluster: {zones: 2, duration: 50m}
+timeline:
+  - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 30m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m], annotations: {summary: "n5: path MTU 1400, fleet 1450, 6 of 6 paths"}}
+profiles:
+  "60s":
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 50m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [30m30s, 37m]}
+  own-size:
+    timeline:
+      - {at: 0, event: node_mtu, node: n5, mtu: 1400, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m], annotations: {summary: "n5: path MTU 1400, fleet 1450, 6 of 6 paths"}}
+  zone-wide:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n6, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n7, mtu: 1400, for: 30m}
+    expect_silent: true
+  cluster-wide:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n1, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n2, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n3, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n4, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n6, mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n7, mtu: 1400, for: 30m}
+    expect_silent: true
+  # z1 = n1..n4 probes at 1450, z2 = n5..n7 at 1400, the paths between them carry 1400.
+  vpn-site:
+    cluster: {zones: 2, duration: 50m, node_mtu: {n5: 1400, n6: 1400, n7: 1400}}
+    timeline:
+      - {at: 0, event: pmtu_reduced, zones: [z1, z2], mtu: 1400, for: 30m}
+    expect_silent: true
+  # The same site with n5's paths reduced further: the zone's usual size is the site's, so n5 is its
+  # zone's outlier (a cluster-wide reference reads the whole site as below and leaves it out).
+  vpn-site-node:
+    cluster: {zones: 2, duration: 50m, node_mtu: {n5: 1400, n6: 1400, n7: 1400}}
+    timeline:
+      - {at: 0, event: pmtu_reduced, zones: [z1, z2], mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1300, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m], annotations: {summary: "n5: path MTU 1300, fleet 1400, 6 of 6 paths"}}
+  one-path:
+    timeline:
+      - {at: 0, event: pmtu_reduced, pair: [n5, n1], mtu: 1400, for: 30m}
+    expect_silent: true
+  half:
+    timeline:
+      - {at: 0, event: pmtu_reduced, pair: [n5, n1], mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, pair: [n5, n2], mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_reduced, pair: [n5, n6], mtu: 1400, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m], annotations: {summary: "n5: path MTU 1400, fleet 1450, 3 of 6 paths"}}
+  then-hole:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 15m}
+      - {at: 15m, event: pmtu_hole, node: n5, mtu: 1400, for: 15m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [33m, 35m]}
+  next-hop:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 2m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 4m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 6m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 8m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 10m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 12m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 14m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 16m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 18m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 20m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 22m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 24m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 26m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+      - {at: 28m, event: pmtu_reduced, node: n5, mtu: 1400, for: 1m}
+    expect_silent: true
+  half-holed:
+    timeline:
+      - {at: 0, event: pmtu_reduced, pair: [n5, n1], mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_hole, pair: [n5, n2], mtu: 1400, for: 30m}
+      - {at: 0, event: pmtu_hole, pair: [n5, n6], mtu: 1400, for: 30m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [30m30s, 35m], annotations: {summary: "n5: path MTU 1400, fleet 1450, 3 of 6 paths"}}
+  # A black hole on every path is below too; the summary is the first arm's while it holds.
+  hole:
+    cluster: {zones: 2, duration: 30m}
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 40m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: end, annotations: {summary: "n5: path MTU black hole, 100% of peers"}}

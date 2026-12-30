@@ -1,0 +1,37 @@
+name: pmtu-removed-controller-gap
+description: A controller outage after removal cannot revive the old source's retained failures.
+source: task-review-pmtu-2 B1, PM3 O8
+model: "3.0"
+cluster: {zones: 2, duration: 60m, warmup: 35m}
+timeline:
+  - &hole {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 60m}
+  - &drain {at: 14m, event: drain, node: n5, for: 1m}
+  - &remove {at: 15m, event: node_remove, node: n5, drained: true}
+  - &down {at: 24m, event: controller_down, for: 18m}
+expect:
+  - &node {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 10m], to: [20m, 22m]}
+  - &controller {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [29m, 31m], to: [42m, 43m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {<<: *node, from: [8m, 12m], to: [20m, 24m]}
+      - {<<: *controller, from: [31m, 33m], to: [42m, 45m]}
+  pair:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n6, n3], for: 60m}
+      - {<<: *drain, node: n6}
+      - {<<: *remove, node: n6}
+      - *down
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [20m, 22m]}
+      - *controller
+  degraded:
+    timeline:
+      - *hole
+      - *drain
+      - *remove
+      - {at: 24m, event: controller_degraded, for: 18m, reason: forbidden}
+    expect:
+      - *node
+      - {<<: *controller, alert: KconmonControllerDegraded}

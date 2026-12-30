@@ -1,0 +1,15 @@
+# n003 cut off entirely (heartbeat, scrape and probes).
+name: topology-node-isolated
+description: >-
+  Audit of 2.5.2 (audit-topology.md): missed: 7 alerts. 3.0 target: NodeLost{n003} (catalogue 12).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: node_isolate, node: n003}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n003, destination_zone: auto, source_node: [n000, n001, n002, n004, n005, n006], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: end}
+  - {alert: PairWentSilent, labels: {destination_node: [n000, n001, n002, n004, n005, n006], source_node: n003}, from: 14m30s, to: 1h4m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n000, n001, n002, n004, n005, n006], source_node: n003}, from: 15m30s, to: 1h5m, engine: vmalert}

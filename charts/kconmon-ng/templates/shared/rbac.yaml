@@ -27,6 +27,40 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "kconmon-ng.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+---
+{{/* Agent presence: the agent pods of this namespace, and the state ConfigMap by name. No create: the
+     chart creates the ConfigMap. */}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "kconmon-ng.fullname" . }}-presence
+  labels:
+    {{- include "kconmon-ng.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ include "kconmon-ng.controller.stateConfigMap" . | quote }}]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "kconmon-ng.fullname" . }}-presence
+  labels:
+    {{- include "kconmon-ng.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "kconmon-ng.fullname" . }}-presence
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "kconmon-ng.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
 {{- if .Values.controller.leaderElection }}
 ---
 {{/* The controller's leader Lease: namespaced, and only the verbs client-go's LeaseLock issues.

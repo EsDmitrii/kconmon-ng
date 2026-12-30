@@ -1,0 +1,20 @@
+# n09 loses its ingress for 30 minutes; n05 stalls 90 seconds at 14m.
+name: other-node-stupor-nnd
+description: >-
+  A short break of another node leaves a running node alert alone: n05's stall puts it in a node
+  condition for less than NodesUnreachable's for, and the count that silences the node alerts must
+  have held for 1m30s (just under NodeLost's for) first. One NodeNetworkDown for n09, nothing for
+  n05 (spec 4.1 #18).
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+cluster: {nodes: 12, duration: 40m}
+timeline:
+  - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+  - {at: 14m, event: node_hang, node: n05, for: 90s, recover: resume}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n09, scope: node, severity: critical}, from: [5m, 7m], to: [30m, 32m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n09, scope: node, severity: critical}, from: [6m, 10m], to: [30m, 33m]}

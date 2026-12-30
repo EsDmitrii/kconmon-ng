@@ -1,0 +1,40 @@
+# REG2: three groups the full run of bf3021b found red (PASS on 1d1d631), each at its own cause.
+# - degraded-busy-node (STV): a burst of starvation too short for KconmonAgentStarved must not silence NodeNetworkDegraded;
+#   the quiet reads the record the alert counts (kconmon:agent_starved:bool), not the instantaneous one.
+# - rv-p16-pr-* (FLOOR, owner ruling 17.12, card M2): vmalert at 15s pages ClusterNetworkDegraded first, no node page; pins moved.
+# - rv-fable-thrash-2/3 (node-terms): the group holds one read past a simultaneous return; vmalert at 15s ends at 21m,
+#   inside the levels end window (cards/levels.md:40-41); pins moved. No mutant: the episode oracle widens a window by one
+#   evaluation, and the hold is one evaluation, so these cells cannot tell the hold from its absence (node-terms owns that mutant).
+family: degraded
+card: cards/degraded.md
+cells:
+  - node/degraded-busy-node.yaml
+  - node/rv-p16-pr-half-2p5.yaml@
+  - node/rv-p16-pr-half-2p5.yaml@60s
+  - node/rv-p16-pr-half-3p5.yaml@
+  - node/rv-p16-pr-five-2p5.yaml@
+  - node/rv-p16-pr-all-1p5.yaml@
+  - node/rv-p16-pr-all-1p5.yaml@60s
+  - node/rv-fable-thrash-2.yaml@
+  - node/rv-fable-thrash-3.yaml@
+base:
+  - spec: node/degraded-busy-node.yaml
+    subject: n5
+    # The pending owner is still zero when the groups stall. On resume
+    # the median feeds the node record, then the alert starts its own for.
+    rule_hole: {pending_for: 2m, check_owner: true}
+operators: [O3]
+readers: []
+mutants:
+  # the quiet reads the instantaneous starving record again: one burst silences the node for the whole window
+  - id: quiet-on-instantaneous-starving
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'kconmon:agent_starved:bool[%s:%s]) == 1)[%s:%s])" $am'
+    new: 'kconmon:agent_starving:bool[%s:%s]) == 1)[%s:%s])" $am'
+    cell: node/degraded-busy-node.yaml
+  # the entry bar back on the floor: vmalert pages the nodes first and the cluster alert four minutes later
+  - id: entry-bar-on-the-floor-all-1p5
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'in $wideK -}}'
+    new: 'in $wide -}}'
+    cell: node/rv-p16-pr-all-1p5.yaml@

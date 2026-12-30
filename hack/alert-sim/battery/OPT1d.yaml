@@ -1,0 +1,78 @@
+# The node degraded record keeps its series and values while its pair terms read fewer series.
+family: degraded
+card: cards/degraded.md
+cells:
+  - node/rv-p16-pr-all-1p2.yaml@
+  - node/rv-p16-pr-all-1p2.yaml@60s
+  - degraded/cluster-moderate-loss.yaml@all-1p2-60s
+  - degraded/cluster-moderate-loss.yaml@all-1p5
+  - degraded/cluster-moderate-loss.yaml@all-1p5-60s
+  - degraded/cluster-moderate-loss.yaml@half-3pct
+  - degraded/cluster-moderate-loss.yaml@half-3pct-60s
+  - degraded/cluster-moderate-loss.yaml@lone-over-wide-60s
+  - node/rv-p16-pr-three-30.yaml@
+  - node/rv-p16-pr-three-30.yaml@60s
+  - group/cluster-down-with-loss.yaml
+  - group/cluster-down-then-fresh-loss.yaml
+  - group/ff-repair-fresh-degraded.yaml
+  - degraded/recovered-before-three.yaml
+  - degraded/strong-loss-recovery.yaml
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  - target/dns-bursty-loss.yaml
+  - target/external-bursty-loss.yaml
+  - degraded/cluster-degraded-fresh-install.yaml@60s
+  - group/cluster-degraded-over-baseline.yaml@
+  - history/chronic-loss-one-node.yaml@3pct
+  - degraded/down-then-stray.yaml
+  - degraded/cluster-chronic-tail.yaml@hole-5m
+  - node/degraded-hover.yaml@h2
+  - node/degraded-hover.yaml@h2-60s
+  - node/degraded-three-lossy.yaml@60s
+  - node/degraded-three-lossy.yaml@38-60s
+  - node/degraded-three-lossy.yaml@blip-9m
+  - node/degraded-three-lossy.yaml@joiner
+  - pair/udp-loss.yaml@
+  - pair/pair-down-hover.yaml@
+base:
+  - spec: degraded/strong-loss-recovery.yaml
+    repeat6m_onset: {base: 3m30s}
+    subject: n5
+    anchors: {firing: 16m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+readers: []
+mutants:
+  # the pre-filter must sit under the entry bar (k 1.2 x the floor) and the member's stay bar (0.8 x)
+  - id: prefilter-above-entry
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '(mulf $floor 0.75)'
+    new: '(mulf $floor 1.5)'
+    cell: node/rv-p16-pr-all-1p2.yaml@
+  # a pair with no 24h loss of its own has no bar to pass in the keep
+  - id: keep-needs-own-baseline
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      -%s)" $km $thr $mot
+    new: |-
+      %s)" $km $thr $mot
+    cell: degraded/bursty-loss.yaml@
+  # the share is taken over every eligible pair, not only the ones past the pre-filter
+  - id: denominator-over-prefiltered
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      $node $eligible $node $direction) -}}
+    new: |-
+      $node $eligibleHi $node $direction) -}}
+    cell: node/rv-p16-pr-three-30.yaml@
+  # a healthy node is written with 0 whatever its pairs lose
+  - id: zero-arm-over-prefiltered
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '$nodes = list $pairs'
+    new: '$nodes = list $p'
+    cell: node/degraded-three-lossy.yaml@38-60s
+  # The split branch builds the per-direction denominator from both sides.
+  - id: denominator-over-prefiltered-split
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '$counted = printf "count(%s) by (node,__d)" $pairs'
+    new: '$counted = printf "count(%s) by (node,__d)" $p'
+    cell: node/rv-p16-pr-three-30.yaml@60s

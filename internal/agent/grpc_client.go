@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	pb "github.com/EsDmitrii/kconmon-ng/api/proto"
@@ -19,6 +21,7 @@ import (
 	"github.com/EsDmitrii/kconmon-ng/internal/config"
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -47,18 +50,21 @@ type GRPCClient struct {
 	address  string
 	security ClientSecurity
 
-	// mu guards conn and client, which Reconnect swaps under the watch goroutines, and agentID,
-	// which reregister() rewrites from two goroutines while the streams read it.
+	// mu guards conn and client, which Reconnect swaps under the watch goroutines, and agentID and
+	// podUID, which reregister() rewrites from two goroutines while the streams read them.
 	mu     sync.RWMutex
 	conn   *grpc.ClientConn
 	client pb.AgentRegistryClient
 
 	agentID          string
+	podUID           string
 	onPeers          func([]checker.Target)
 	onFleetEchoes    func([]netip.AddrPort)
 	onNeedReregister func()
 	onTask           func(context.Context, *pb.TaskRequest)
 	onExternal       func(*pb.ExternalCheckAssignment)
+	// uplinkGateway is what Register and every heartbeat report as this node's uplink gateway.
+	uplinkGateway atomic.Pointer[func() string]
 }
 
 func NewGRPCClient(address string, sec ClientSecurity) (*GRPCClient, error) { //nolint:gocritic // hugeParam: value semantics intentional, the client keeps a snapshot
@@ -78,8 +84,22 @@ func NewGRPCClient(address string, sec ClientSecurity) (*GRPCClient, error) { //
 // maxPeerRecvBytes bounds a single controller message; see the dial option below for why.
 const maxPeerRecvBytes = 16 * 1024 * 1024
 
+/*
+controllerConnectTimeout bounds one connection attempt, gRPC's default being 20 s. The controller
+Service keeps a pod on a hung node as an endpoint until the node turns NotReady, 40-50 s, so a
+fresh connection after a failover reaches it as often as the new leader, and the SYN goes
+unanswered: at 20 s an attempt there outlasts the new leader's lost grace (model.PresenceGrace). Wide
+enough for TCP, TLS and the server preface to the external gateway at a few hundred ms of RTT.
+*/
+const controllerConnectTimeout = 3 * time.Second
+
+// registerCallTimeout bounds one Register, connecting included: a replica that hangs after the
+// connection is up would otherwise hold the attempt until keepalive closes the transport.
+const registerCallTimeout = 5 * time.Second
+
 func dialController(address string, sec ClientSecurity) (*grpc.ClientConn, error) { //nolint:gocritic // hugeParam: value semantics intentional
 	opts := []grpc.DialOption{
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.DefaultConfig, MinConnectTimeout: controllerConnectTimeout}),
 		/* The narrow peer projection and the fleet's echo endpoints keep a FULL_SYNC to ~120 wire
 		   bytes per agent, so gRPC's 4MB default only breaks at tens of thousands of agents; this guard is for the day labels return
 		   to the projection or an external fleet grows past that, when the default would wedge every
@@ -225,9 +245,25 @@ func isStandbyRefusal(err error) bool {
 	return st.Code() == codes.Unavailable && slices.Contains(standbyRefusals, st.Message())
 }
 
-// redialIfRefused reconnects when err says this connection cannot serve us; see shouldRedial.
-func (c *GRPCClient) redialIfRefused(err error) {
-	if !shouldRedial(err) {
+/*
+redialsCall reports whether the next Deregister or Register attempt needs a fresh connection:
+whenever shouldRedial says so, and after a timeout too, since a replica that hangs instead of
+refusing keeps its connection until keepalive gives up on it, about half the default shutdown
+budget. Other calls keep the connection on a timeout because a redial strands in-flight tasks; a
+leaving agent has none, and one that is registering has lost the replica that sent them.
+*/
+func redialsCall(err error) bool {
+	if shouldRedial(err) {
+		return true
+	}
+	st, ok := grpcstatus.FromError(err)
+	return ok && st.Code() == codes.DeadlineExceeded
+}
+
+// redialAfterRegister reconnects when a failed registration says this connection cannot serve us;
+// see redialsCall.
+func (c *GRPCClient) redialAfterRegister(err error) {
+	if !redialsCall(err) {
 		return
 	}
 	if rerr := c.Reconnect(); rerr != nil {
@@ -255,6 +291,16 @@ func (c *GRPCClient) id() string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.agentID
+}
+
+// SetUplinkGateway sets where Register and the heartbeats read this node's uplink gateway.
+func (c *GRPCClient) SetUplinkGateway(fn func() string) { c.uplinkGateway.Store(&fn) }
+
+func (c *GRPCClient) gateway() string {
+	if fn := c.uplinkGateway.Load(); fn != nil {
+		return (*fn)()
+	}
+	return ""
 }
 
 func (c *GRPCClient) OnPeersUpdate(fn func([]checker.Target)) {
@@ -289,12 +335,19 @@ func (c *GRPCClient) OnExternalAssignment(fn func(*pb.ExternalCheckAssignment)) 
 // controller resolved for this agent (empty if the controller has no zone).
 // own is this agent's listener ports, dialled on peers that reported none.
 func (c *GRPCClient) Register(ctx context.Context, info model.AgentInfo, own checker.PeerPorts) ([]checker.Target, string, error) { //nolint:gocritic // hugeParam: AgentInfo is passed by value intentionally
+	// Kept before the call: a Deregister after a failed registration still names the pod that leaves.
+	c.mu.Lock()
+	c.podUID = info.PodUID
+	c.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, registerCallTimeout)
+	defer cancel()
 	resp, err := c.stub().Register(ctx, &pb.RegisterRequest{
 		Agent: &pb.AgentMeta{
 			Id:       info.ID,
 			NodeName: info.NodeName,
 			PodName:  info.PodName,
 			PodIp:    info.PodIP,
+			PodUid:   info.PodUID,
 			Zone:     info.Zone,
 			Labels:   info.Labels,
 			// Capabilities gate the controller's dispatch of features an older
@@ -305,6 +358,9 @@ func (c *GRPCClient) Register(ctx context.Context, info model.AgentInfo, own che
 			HttpPort:    uint32(info.HTTPPort),    //nolint:gosec // the config loader bounds every port to 1..65535
 			UdpPort:     uint32(info.UDPPort),     //nolint:gosec // as above
 			MetricsPort: uint32(info.MetricsPort), //nolint:gosec // as above
+			// A new leader learns the gateway with the registration, before the first heartbeat.
+			HostIp:        info.HostIP,
+			UplinkGateway: c.gateway(),
 		},
 	})
 	if err != nil {
@@ -320,11 +376,14 @@ func (c *GRPCClient) Register(ctx context.Context, info model.AgentInfo, own che
 	return protoToTargets(resp.GetPeers(), own), resp.GetAgent().GetZone(), nil
 }
 
-// Deregister tells the controller to remove this agent immediately, so peers
-// stop probing its pod IP the moment it starts shutting down instead of waiting
-// for TTL eviction. Best-effort: callers should not block shutdown on the error.
+// Deregister reports this pod's planned departure. Success is the controller's ACK that the
+// departure is on record; without it the agent counts as lost, so the shutdown retries on error (see
+// gracefulDeregister) and the pod UID goes out on every attempt.
 func (c *GRPCClient) Deregister(ctx context.Context) error {
-	_, err := c.stub().Deregister(ctx, &pb.DeregisterRequest{AgentId: c.id()})
+	c.mu.RLock()
+	req := &pb.DeregisterRequest{AgentId: c.agentID, PodUid: c.podUID}
+	c.mu.RUnlock()
+	_, err := c.stub().Deregister(ctx, req)
 	if err != nil {
 		return fmt.Errorf("deregistering agent: %w", err)
 	}
@@ -338,10 +397,14 @@ func (c *GRPCClient) StartHeartbeat(ctx context.Context, interval time.Duration)
 	for {
 		select {
 		case <-ticker.C:
-			_, err := c.stub().Heartbeat(ctx, &pb.HeartbeatRequest{
-				AgentId:   c.id(),
-				Timestamp: timestamppb.Now(),
+			// One interval at most: a beat stuck on a hung replica would hold every later one.
+			callCtx, cancel := context.WithTimeout(ctx, interval)
+			_, err := c.stub().Heartbeat(callCtx, &pb.HeartbeatRequest{
+				AgentId:       c.id(),
+				Timestamp:     timestamppb.Now(),
+				UplinkGateway: c.gateway(),
 			})
+			cancel()
 			if err != nil {
 				st, ok := grpcstatus.FromError(err)
 				if ok && st.Code() == codes.NotFound {
@@ -450,6 +513,22 @@ func (c *GRPCClient) ReportTaskResult(ctx context.Context, res *pb.TaskResult) e
 	return nil
 }
 
+// ReportTrace delivers one episode trace; the error keeps its gRPC status so the ring can tell an
+// older controller (Unimplemented) from an unreachable one.
+func (c *GRPCClient) ReportTrace(ctx context.Context, rep *model.TraceReport) error {
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		return grpcstatus.Errorf(codes.InvalidArgument, "marshalling trace report: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, traceReportTimeout)
+	defer cancel()
+	_, err = c.stub().ReportTrace(ctx, &pb.TraceReportRequest{AgentId: c.id(), ReportJson: raw})
+	return err //nolint:wrapcheck // the status code is the ring's decision
+}
+
+// traceReportTimeout bounds one delivery attempt, so a hung connection is retried rather than waited on.
+const traceReportTimeout = 10 * time.Second
+
 func (c *GRPCClient) Close() error {
 	c.mu.RLock()
 	conn := c.conn
@@ -464,7 +543,9 @@ func (c *GRPCClient) Close() error {
 // protoToTargets maps a peer list onto checker targets. Each peer is dialled on the ports it
 // reported; a zero (an agent older than 2.4.0, or a controller that dropped the fields) means this
 // agent's own port, the fleet-wide contract such a peer still assumes. Each port falls back on its
-// own, so a half-reported peer is not all-or-nothing.
+// own, so a half-reported peer is not all-or-nothing. A lost peer maps like any other on purpose,
+// keeping only its Lost mark: its probes are the evidence that tells a dead node from a planned
+// departure.
 func protoToTargets(peers []*pb.AgentMeta, own checker.PeerPorts) []checker.Target {
 	targets := make([]checker.Target, 0, len(peers))
 	for _, p := range peers {
@@ -475,6 +556,9 @@ func protoToTargets(peers []*pb.AgentMeta, own checker.PeerPorts) []checker.Targ
 			Zone:     p.GetZone(),
 			Port:     portOr(p.GetHttpPort(), own.HTTP),
 			UDPPort:  portOr(p.GetUdpPort(), own.UDP),
+			Lost:     p.GetLost(),
+			HostIP:   p.GetHostIp(),
+			Gateway:  p.GetUplinkGateway(),
 		})
 	}
 	return targets
@@ -508,4 +592,16 @@ func portOr(reported uint32, fallback int) int {
 		return fallback
 	}
 	return int(reported)
+}
+
+// registerRefusedMsg is logged for a Register the controller refused as not coming from this pod: it
+// keeps being refused while something between the two rewrites the source address.
+const registerRefusedMsg = "controller refused the registration as not coming from this agent's pod or its node; " +
+	"a source NAT between the agent and the controller causes this (a mesh sidecar on the controller: controller.callerBinding off), retrying"
+
+// isPermissionDenied reports whether the controller refused the caller itself: for a Register or a
+// Deregister, a call that does not come from an address it knows for the pod.
+func isPermissionDenied(err error) bool {
+	st, ok := grpcstatus.FromError(err)
+	return ok && st.Code() == codes.PermissionDenied
 }

@@ -64,6 +64,7 @@ const (
 	queryUpdateSchedule             = "UpdateSchedule"
 	queryUpdateTarget               = "UpdateTarget"
 	queryUpsertRunResult            = "UpsertRunResult"
+	queryInsertEpisodeRun           = "InsertEpisodeRun"
 
 	queryInsertTopologyEvent       = "InsertTopologyEvent"
 	queryListTopologyEvents        = "ListTopologyEvents"
@@ -133,6 +134,9 @@ const (
 	queryUpdateWebhookDelivery   = "UpdateWebhookDelivery"
 	queryDeleteWebhook           = "DeleteWebhook"
 
+	queryGetAlertWatcherState  = "GetAlertWatcherState"
+	querySaveAlertWatcherState = "SaveAlertWatcherState"
+
 	queryCreateAlertRule                      = "CreateAlertRule"
 	queryGetAlertRule                         = "GetAlertRule"
 	queryListAlertRules                       = "ListAlertRules"
@@ -143,6 +147,7 @@ const (
 	resultOK       = "ok"
 	resultConflict = "conflict"
 	resultError    = "error"
+	resultCanceled = "canceled"
 )
 
 // EventRecord is one persisted controller event. Field-for-field the durable
@@ -220,7 +225,7 @@ func (s *eventStore) InsertEvent(ctx context.Context, rec EventRecord) (bool, er
 		Details:   rec.Details,
 	})
 	if err != nil {
-		s.observe(queryInsertTopologyEvent, start, resultError)
+		s.observe(queryInsertTopologyEvent, start, queryResult(err))
 		return false, fmt.Errorf("store: insert event: %w", err)
 	}
 
@@ -326,7 +331,7 @@ func (s *eventStore) ListEvents(ctx context.Context, f EventFilter) (EventPage, 
 		}
 	}
 	if err != nil {
-		s.observe(queryListTopologyEvents, start, resultError)
+		s.observe(queryListTopologyEvents, start, queryResult(err))
 		return EventPage{}, fmt.Errorf("store: list events: %w", err)
 	}
 	s.observe(queryListTopologyEvents, start, resultOK)
@@ -488,7 +493,7 @@ func (s *eventStore) TopologyAt(ctx context.Context, at time.Time) (TopologySnap
 		s.observe(queryOldestTopologyEventTime, oldestStart, resultOK)
 		oldest = time.Time{}
 	case err != nil:
-		s.observe(queryOldestTopologyEventTime, oldestStart, resultError)
+		s.observe(queryOldestTopologyEventTime, oldestStart, queryResult(err))
 		return TopologySnapshot{}, fmt.Errorf("store: topology at: oldest event: %w", err)
 	default:
 		s.observe(queryOldestTopologyEventTime, oldestStart, resultOK)
@@ -506,7 +511,7 @@ func (s *eventStore) TopologyAt(ctx context.Context, at time.Time) (TopologySnap
 	case errors.Is(err, pgx.ErrNoRows):
 		s.observe(queryLatestTopologyBaseline, baselineStart, resultOK)
 	case err != nil:
-		s.observe(queryLatestTopologyBaseline, baselineStart, resultError)
+		s.observe(queryLatestTopologyBaseline, baselineStart, queryResult(err))
 		return TopologySnapshot{}, fmt.Errorf("store: topology at: baseline: %w", err)
 	default:
 		s.observe(queryLatestTopologyBaseline, baselineStart, resultOK)
@@ -521,7 +526,7 @@ func (s *eventStore) TopologyAt(ctx context.Context, at time.Time) (TopologySnap
 	foldStart := time.Now()
 	rows, err := s.q.ListTopologyEventsForFold(ctx, params)
 	if err != nil {
-		s.observe(queryListTopologyEventsForFold, foldStart, resultError)
+		s.observe(queryListTopologyEventsForFold, foldStart, queryResult(err))
 		return TopologySnapshot{}, fmt.Errorf("store: topology at: fold: %w", err)
 	}
 	s.observe(queryListTopologyEventsForFold, foldStart, resultOK)

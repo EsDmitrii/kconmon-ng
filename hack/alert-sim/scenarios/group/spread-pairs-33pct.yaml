@@ -1,0 +1,25 @@
+# Eight of nine nodes each lose three peers both ways (a cube graph); Prometheus and the controller sit on the untouched n9.
+name: spread-pairs-33pct
+description: >-
+  A failure spread over pairs, no node past half of its inbound pairs (37.5% each): 24 of the 72 pairs
+  are down, a third, from eight sources. The nodes and the pairs arms see nothing; the spread arm (at
+  least 30% of the pairs that touch no counted node) is spec 3.5's "30% of all pairs": one
+  ClusterNetworkDown. A partial routing failure looks like this.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown)
+model: "3.0"
+cluster: {nodes: 9, prometheus: n9, controller: {nodes: [n9]}, duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: n1, b: [n2, n3, n5], for: 20m}
+  - {at: 0, event: pair_block, a: n2, b: [n4, n6], for: 20m}
+  - {at: 0, event: pair_block, a: n3, b: [n4, n7], for: 20m}
+  - {at: 0, event: pair_block, a: n4, b: [n8], for: 20m}
+  - {at: 0, event: pair_block, a: n5, b: [n6, n7], for: 20m}
+  - {at: 0, event: pair_block, a: n6, b: [n8], for: 20m}
+  - {at: 0, event: pair_block, a: n7, b: [n8], for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 23m]}

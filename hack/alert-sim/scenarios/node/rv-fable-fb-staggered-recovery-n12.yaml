@@ -1,0 +1,30 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+# Ruled by the ha review (task-W0-ha-review.md, 15.11): the observed pages were wrong; the expectation is
+# the review's right one and the scenario is known on the row that will fix it.
+name: rv-fable-fb-staggered-recovery-n12
+description: fable behaviour probe
+model: '3.0'
+cluster: {nodes: 12, duration: 45m}
+timeline:
+- {at: 0, event: node_hang, node: n08, for: 15m}
+- {at: 0, event: node_hang, node: n09, for: 17m}
+- {at: 0, event: node_hang, node: n10, for: 19m}
+- {at: 0, event: node_hang, node: n11, for: 21m}
+- {at: 0, event: node_hang, node: n12, for: 23m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [4m30s, 6m30s]
+      to: [23m, 25m]
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-staggered-recovery-n12.yaml
+expect:
+- alert: ClusterNetworkDown
+  labels: {namespace: default, scope: cluster, severity: critical}
+  from: [3m, 4m]
+  to: [23m, 25m]

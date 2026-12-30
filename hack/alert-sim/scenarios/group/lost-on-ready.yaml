@@ -1,0 +1,14 @@
+name: lost-on-ready
+description: >-
+  The controller loses contact with three agents while all nodes stay Ready
+  and their pair probes still pass. The loss is enough to start the upper
+  alert wait before the slower pair verdicts, even at coarse resolution.
+  Contact returns before the agent alert's pending period ends.
+source: cards/group-nu.md, GNM, lost agents on Ready nodes
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n2]}, scrape: 60s, dedup: 60s, duration: 15m}
+timeline:
+  - {at: 0, event: controller_cut, nodes: [n4, n5, n6], for: 7m}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:nu_plausible:bool", labels: {}, value: 1, max_over: [3m, 7m]}

@@ -1,0 +1,34 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: a short restart keeps the uplink page but a second process cannot hold a recovered node
+    interval: 15s
+    input_series:
+      - series: 'process_start_time_seconds{node="a",job="kconmon",instance="first"}'
+        values: '0x79 stale 1210x39'
+      - series: 'process_start_time_seconds{node="b",job="kconmon",instance="first"}'
+        values: '0x120'
+      - series: 'process_start_time_seconds{node="b",job="kconmon",instance="second"}'
+        values: '_x79 1200+15x40'
+      - series: 'kconmon:uplink_loss:ratio{node="a",kind="gateway"}'
+        values: '0.2x120'
+      - series: 'kconmon:uplink_loss:ratio{node="b",kind="gateway"}'
+        values: '0.2x79 0x40'
+      - series: 'kconmon_ng_uplink_packets_sent_total{source_node="a",target_kind="gateway"}'
+        values: '0+30x120'
+      - series: 'kconmon_ng_uplink_packets_sent_total{source_node="b",target_kind="gateway"}'
+        values: '0+30x120'
+    promql_expr_test:
+      - expr: kconmon:uplink_degraded:bool == 1
+        eval_time: 19m
+        exp_samples:
+          - {labels: 'kconmon:uplink_degraded:bool{node="a"}', value: 1}
+          - {labels: 'kconmon:uplink_degraded:bool{node="b"}', value: 1}
+      - expr: kconmon:uplink_degraded:bool{node="a"}
+        eval_time: 20m30s
+        exp_samples:
+          - {labels: 'kconmon:uplink_degraded:bool{node="a"}', value: 1}
+      - expr: kconmon:uplink_degraded:bool == 1
+        eval_time: 25m
+        exp_samples:
+          - {labels: 'kconmon:uplink_degraded:bool{node="a"}', value: 1}

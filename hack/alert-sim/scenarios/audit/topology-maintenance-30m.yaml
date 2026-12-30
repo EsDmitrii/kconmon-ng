@@ -1,0 +1,12 @@
+# n003 drained and powered off for 30m with Deregister.
+name: topology-maintenance-30m
+description: >-
+  Audit of 2.5.2 (audit-topology.md): noise: 6 alerts. 3.0 target: nothing (catalogue 3).
+source: "audit-topology.md"
+model: "2.5.2"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: drain, node: n003, for: 31m}
+  - {at: 0, event: reboot, node: n003, for: 30m}
+expect:
+  - {alert: PairWentSilent, labels: {destination_node: [n000, n001, n002, n004, n005, n006], source_node: n003}, from: 15m, to: 30m30s}

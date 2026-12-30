@@ -11,6 +11,8 @@ service AgentRegistry {
   rpc Register(RegisterRequest) returns (RegisterResponse);
   rpc Heartbeat(HeartbeatRequest) returns (google.protobuf.Empty);
   rpc WatchPeers(WatchPeersRequest) returns (stream PeerUpdate);
+  // Deregister's success is the ACK: the controller answers only once the departure is persisted,
+  // and an agent retries until it gets one. Without the record a node rebooted on purpose looks lost.
   rpc Deregister(DeregisterRequest) returns (google.protobuf.Empty);
   // WatchTasks server-streams on-demand diagnostic tasks from the controller
   // to a registered agent, mirroring the WatchPeers push pattern.
@@ -21,6 +23,9 @@ service AgentRegistry {
   // WatchExternalChecks server-streams this agent's CONTINUOUS external-check assignment; each
   // message is the agent's COMPLETE assignment.
   rpc WatchExternalChecks(WatchExternalChecksRequest) returns (stream ExternalCheckAssignment);
+  // ReportTrace delivers one episode trace of the calling agent's own node; success is the ACK, and
+  // the agent retries until it gets one. Reports are idempotent by id. Leader-only.
+  rpc ReportTrace(TraceReportRequest) returns (google.protobuf.Empty);
 }
 
 service ProbeService {
@@ -51,6 +56,23 @@ message AgentMeta {
   uint32 http_port = 8;     // TCP probe target: connect + GET /readyz (config httpPort)
   uint32 udp_port = 9;      // UDP echo probe target (config grpcPort on an agent)
   uint32 metrics_port = 10; // /metrics listener; never probed, published for scrape discovery
+  // pod_uid is the agent pod's UID (Downward API, KCONMON_NG_POD_UID), the key the controller joins
+  // registrations and departures to its pod informer on. Empty from external agents and agents
+  // older than 3.0.0.
+  string pod_uid = 11;
+  // lost is set by the controller in FULL_SYNC on a peer whose pod exists while its agent has gone
+  // silent. Agents probe a lost peer like any other and never treat it as departed: those probes
+  // are the evidence of what is happening to the node. Always false from controllers older than
+  // 3.0.0.
+  bool lost = 12;
+  // host_ip is the agent's node address (the first of status.hostIPs, KCONMON_NG_HOST_IPS): where a
+  // peer's trace toward this node goes, because the provider's routers are on the underlay, not the
+  // pod network. Empty from agents older than 3.0.0 and where the env is not set.
+  string host_ip = 13;
+  // uplink_gateway is the first router past the agent's node as its uplink checker discovered it;
+  // empty while undiscovered. The controller relays it in FULL_SYNC so each agent can tell the peers
+  // behind its own gateway (its segment) from the rest. Ignored by controllers older than 3.0.0.
+  string uplink_gateway = 14;
 }
 
 message RegisterRequest {
@@ -71,6 +93,8 @@ message RegisterResponse {
 message HeartbeatRequest {
   string agent_id = 1;
   google.protobuf.Timestamp timestamp = 2;
+  // uplink_gateway: see AgentMeta.uplink_gateway. A changed value is relayed to the peers.
+  string uplink_gateway = 3;
 }
 
 message WatchPeersRequest {
@@ -79,6 +103,9 @@ message WatchPeersRequest {
 
 message DeregisterRequest {
   string agent_id = 1;
+  // pod_uid is what the controller records the departure against (AgentMeta.pod_uid); empty from
+  // external agents and agents older than 3.0.0.
+  string pod_uid = 2;
 }
 
 message PeerUpdate {
@@ -146,6 +173,13 @@ message TaskRequest {
   // external_target is set INSTEAD OF target (field 3) when the destination is not a registered
   // agent.
   ExternalTarget external_target = 5;
+  // trace is set on an mtr task that asks for an episode-shaped trace (the controller's reverse
+  // trace): the agent starts it under its own trace limits, answers at once whether it did, and
+  // delivers the report with ReportTrace. Agents older than 3.0.0 ignore it and run a plain mtr.
+  TraceSpec trace = 6;
+  // mtr_cycles is how many cycles an on-demand mtr runs; 0 is the agent's default (10). Agents older
+  // than 3.0.0 ignore it.
+  uint32 mtr_cycles = 7;
 }
 
 message TaskResult {
@@ -194,6 +228,7 @@ message Event {
     MTRTriggered mtr_triggered = 5;
     MTRCompleted mtr_completed = 6;
     DiagnosticProgress diagnostic_progress = 7;
+    TraceCompleted trace_completed = 8;
   }
 }
 
@@ -255,4 +290,31 @@ message DiagnosticProgress {
   string source_node = 3;
   string destination_node = 4;
   string state = 5; // dispatched|timeout|error|undelivered
+}
+
+// TraceReportRequest carries one model.TraceReport as JSON, the same convention as
+// TaskResult.details_json: the report's shape belongs to the trace engine, not to the wire.
+message TraceReportRequest {
+  string agent_id = 1;
+  bytes report_json = 2;
+}
+
+// TraceSpec is an episode-shaped trace the controller asks an agent for.
+message TraceSpec {
+  string destination_address = 1;
+  string destination_name = 2; // the node the trace goes to
+  uint32 cycles = 3;
+  uint32 size = 4;
+  int64 interval_ns = 5;
+  string reverse_of = 6; // the id of the report this trace answers
+}
+
+// TraceCompleted announces an episode trace the leader stored for the first time (trace.completed).
+message TraceCompleted {
+  string id = 1;
+  string source_node = 2;
+  string destination_kind = 3;
+  string destination_name = 4;
+  string destination_address = 5;
+  bytes report_json = 6; // model.TraceReport
 }

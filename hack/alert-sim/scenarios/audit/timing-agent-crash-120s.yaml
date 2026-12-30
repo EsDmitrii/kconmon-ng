@@ -1,0 +1,10 @@
+# Agent crash/OOM, restart after 120s.
+name: timing-agent-crash-120s
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok (one evaluation of margin at 60s). 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: agent_crash, node: n5, restart_after: 120s}
+expect_silent: true

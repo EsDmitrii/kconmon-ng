@@ -1,0 +1,30 @@
+# Rendered-chart shape: several documents, the rules in a PrometheusRule.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: unrelated
+data:
+  groups: not-rules
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kconmon-ng
+spec:
+  groups:
+    - name: kconmon-ng
+      rules:
+        - record: backtest:gap_held:bool
+          expr: gap_held > 0
+        - alert: GapHeld
+          expr: gap_held > 0
+          for: 2m
+        - alert: GapBroken
+          expr: gap_broken > 0
+          for: 3m
+        - alert: ShortBlip
+          expr: short_blip > 0
+        - alert: ShortHeld
+          expr: short_held > 0
+          for: 30s

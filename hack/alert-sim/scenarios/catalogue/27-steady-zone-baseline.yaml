@@ -1,0 +1,22 @@
+# Two sites always lose 1% of the packets between them.
+name: 27-steady-zone-baseline
+description: >-
+  Spec 4.1 #27, the second half. Every cross-zone pair loses 1% from the start, the intra-zone pairs
+  nothing. The cross-zone pairs are their zone pair's baseline, so none is three times above it, and
+  the intra-zone ones are under the floor: nothing pages.
+source: alerting design 3.0, section 4.1, entry 27; a steady 1% between two sites
+model: "3.0"
+cluster: {nodes: 6, zones: 2, duration: 2h}
+timeline:
+  - {at: -70m, event: loss, pair: [n1, n4], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n1, n5], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n1, n6], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n2, n4], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n2, n5], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n2, n6], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n3, n4], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n3, n5], pct: 1, seed: 3}
+  - {at: -70m, event: loss, pair: [n3, n6], pct: 1, seed: 3}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s, duration: 2h}}

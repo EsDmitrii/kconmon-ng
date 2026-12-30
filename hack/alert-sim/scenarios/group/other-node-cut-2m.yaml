@@ -1,0 +1,17 @@
+# n09 loses its ingress for 30 minutes; n05 is cut off both ways for 2 minutes at 14m.
+name: other-node-cut-2m
+description: >-
+  A second node down for 2 minutes beside a NodeNetworkDown that has paged: NodesUnreachable pends and
+  never reaches its for, and n09 keeps its page, in both engines. It paged on its own before the count
+  reached two (kconmon:node_owner:state 1), which lifts the group's quiet from it until NodesUnreachable
+  fires. Before, it stood down at the count's hold in vmalert and paged again once n05 was back (triage
+  row 2).
+source: alerting design 3.0, section 2.1 (the growing-incident handover, accepted)
+model: "3.0"
+row: [T2]
+cluster: {nodes: 12, duration: 40m}
+timeline:
+  - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+  - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n09, scope: node, severity: critical}, from: [5m, 7m], to: [30m, 32m]}

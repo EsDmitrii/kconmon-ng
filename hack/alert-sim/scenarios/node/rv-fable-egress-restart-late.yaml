@@ -1,0 +1,54 @@
+# Reviewer probe (fable-evidence), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-egress-restart-late
+description: probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+  prometheus: n3
+  evict_grace: 0s
+timeline:
+- at: 0
+  event: iptables
+  node: n5
+  direction: egress
+  for: 20m
+- at: 10m
+  event: agent_crash
+  node: n5
+  restart_after: 60s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 7m30s
+      - 9m
+      to:
+      - 21m30s
+      - 22m
+source: harvested from persist/probes/fable-evidence/sc/egress-restart-late.yaml
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 6m
+  - 6m30s
+  to:
+  - 20m30s
+  - 21m

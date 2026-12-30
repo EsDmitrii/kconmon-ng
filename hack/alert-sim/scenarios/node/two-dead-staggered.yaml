@@ -1,0 +1,42 @@
+# Two nodes hang 30 to 90 seconds apart (a cascade). One page.
+name: two-dead-staggered
+description: >-
+  A cascade of two nodes within NodeLost's for is one trouble: NodesUnreachable only. The first node's
+  NodeLost stays young until it has held its condition alone for its whole for, so the second node's
+  arrival inside that time keeps it quiet.
+source: alerting design 3.0, sections 2.1 and 4.1 entry 15
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 45s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 6m], to: [19m, 23m]}
+profiles:
+  "stand-30s":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 30s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  "stand-45s":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 45s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  "stand-60s":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 60s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  "stand-90s":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 90s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  "60s-60s":
+    cluster: {scrape: 60s, dedup: 60s, evict_grace: 0s, node_grace: 50s}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 60s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 8m], to: [19m, 25m]}

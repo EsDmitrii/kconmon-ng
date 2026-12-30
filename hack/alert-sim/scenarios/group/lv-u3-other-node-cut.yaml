@@ -1,0 +1,180 @@
+name: lv-u3-other-node-cut
+description: 'Levels card line U3 (L2): another node is cut 2m beside a firing NodeNetworkDown{n09}: one NND{n09} to its
+  End, nothing else. 2m at 60s too: with the card''s 4m (and with 3m) NodesUnreachable''s own condition holds its `for`
+  there (two nodes unreachable at once, spec 3.5) and it pages. @60s-cut-4m pins that: NND{n09} until NodesUnreachable
+  fires and takes n09, then NodesUnreachable to n09''s End, which needs the hold of L3 (on L2 n09 pages again once its
+  own `for` has passed without the group event).'
+source: cards/levels.md section 2, line U3
+model: '3.0'
+row: L2
+cluster: {nodes: 12, duration: 40m}
+timeline:
+- {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+- {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n09, scope: node, severity: critical}
+  from: [5m, 7m]
+  to: [30m, 31m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+    - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n09, scope: node, severity: critical}
+      from: [7m, 10m30s]
+      to: [30m, 34m]
+  60s-cut-4m:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+    - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 4m}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n09, scope: node, severity: critical}
+      from: [7m, 10m30s]
+      to: [19m30s, 21m]
+      engine: prometheus
+      row: L2
+    - alert: NodeNetworkDown
+      labels: {node: n09, scope: node, severity: critical}
+      from: [7m, 10m30s]
+      to: [20m30s, 24m]
+      engine: vmalert
+      row: L2
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [18m, 23m]
+      to: [30m, 34m]
+  # A short physical cut can keep the measured group condition true
+  # for its whole timer. Require every evaluation of that run before
+  # accepting a handover. The other engine keeps its original page.
+  scrape-gap:
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+      - {at: 9m, event: scrape_gap, targets: all, for: 5m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 7m, to: 17m}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 17m, to: 31m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 6m30s, to: 31m}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 14m30s, to: 17m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+  prom-down:
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+      - {at: 9m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 7m, to: 17m}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 17m, to: 31m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 6m30s, to: 31m}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 14m30s, to: 17m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+  scrape-phase:
+    cluster: {duration: 40m, scrape_phase: {agents: 7s, controller: 13s}}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 7m, to: 31m30s}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 6m30s, to: 18m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 18m, to: 32m30s}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: vmalert, from: 15m30s, to: 18m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+  repeat6m:
+    cluster: {duration: 1h21m}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+      - {at: 36m, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 50m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 7m, to: 31m}
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 42m30s, to: 53m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 53m30s, to: 67m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 6m30s, to: 31m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 42m30s, to: 54m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 54m, to: 68m}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 51m, to: 54m, value: 1, else: any}
+      - {record: kconmon:nodes_unreachable:bool, engine: vmalert, from: 51m30s, to: 54m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}, after: 36m}
+  repeat14m:
+    cluster: {duration: 1h29m}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+      - {at: 44m, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 58m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 7m, to: 31m}
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 50m30s, to: 61m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 61m30s, to: 75m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 6m30s, to: 31m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 50m30s, to: 62m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 62m, to: 76m}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 59m, to: 62m, value: 1, else: any}
+      - {record: kconmon:nodes_unreachable:bool, engine: vmalert, from: 59m30s, to: 62m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}, after: 44m}
+  scrape-phase-60s:
+    cluster: {duration: 40m, scrape: 60s, dedup: 60s, scrape_phase: {agents: 7s, controller: 13s}}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 8m30s, to: 19m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 19m30s, to: 33m}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 8m, to: 32m30s}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 17m, to: 20m, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+  repeat6m-60s:
+    cluster: {duration: 1h21m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+      - {at: 36m, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 50m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 8m30s, to: 32m30s}
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 44m, to: 55m}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 55m, to: 68m30s}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 9m, to: 32m30s}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 45m, to: 68m30s}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 52m30s, to: 55m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}, after: 36m}
+  repeat14m-60s:
+    cluster: {duration: 1h29m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 14m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+      - {at: 44m, event: iptables, node: n09, direction: ingress, scope: all, for: 30m}
+      - {at: 58m, event: iptables, node: n05, direction: both, scope: all, for: 2m}
+    expect:
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 8m30s, to: 32m30s}
+      - {alert: NodeNetworkDown, engine: prometheus, labels: {node: n09, scope: node, severity: critical}, from: 52m, to: 63m}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 63m, to: 76m30s}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 9m, to: 32m30s}
+      - {alert: NodeNetworkDown, engine: vmalert, labels: {node: n09, scope: node, severity: critical}, from: 53m, to: 76m30s}
+    expect_records:
+      - {record: kconmon:nodes_unreachable:bool, engine: prometheus, from: 60m30s, to: 63m30s, value: 1, else: any}
+    handover:
+      - {from: NodeNetworkDown, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}, after: 44m}

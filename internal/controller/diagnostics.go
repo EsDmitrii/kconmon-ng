@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -95,7 +96,18 @@ type diagnosticsRequest struct {
 	// DestinationKind is "node" or "external".
 	DestinationKind    string `json:"destinationKind,omitempty"`
 	DestinationAddress string `json:"destinationAddress,omitempty"`
+	// Cycles is how many cycles an mtr runs; 0 is the agent's default of 10 (uplink card 4.3).
+	Cycles int `json:"cycles,omitempty"`
 }
+
+// On-demand mtr cycles: 100 at most, so the longest trace (about 103s, see below) fits the 120s
+// dispatch timeout. A cycle is one interval (1s), and the last probe waits up to 2s more, so a run of
+// n cycles needs about n+3 seconds of the dispatch timeout.
+const (
+	maxOnDemandMTRCycles = 100
+	onDemandMTRCycle     = time.Second
+	onDemandMTRSlack     = 3 * time.Second
+)
 
 // EventPublisher is the seam DiagnosticsHandler uses to emit domain events for
 // each on-demand diagnostic dispatch. Satisfied by *GRPCServer.
@@ -186,6 +198,15 @@ func (h *DiagnosticsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Cycles != 0 && req.Type != string(model.CheckMTR) {
+		http.Error(w, "cycles applies to mtr only", http.StatusBadRequest)
+		return
+	}
+	if req.Cycles < 0 || req.Cycles > maxOnDemandMTRCycles {
+		http.Error(w, fmt.Sprintf("cycles must be 1..%d", maxOnDemandMTRCycles), http.StatusBadRequest)
+		return
+	}
+
 	if req.Plane != "" && req.Plane != podPlane {
 		http.Error(w, `plane must be "pod": agents probe the pod network only`, http.StatusBadRequest)
 		return
@@ -254,6 +275,18 @@ func (h *DiagnosticsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	timeout := h.resolveTimeout(r)
+	if req.Cycles > 0 {
+		// A trace that outlives the dispatch timeout is lost: the caller gets a 504 and the agent's
+		// answer arrives at nobody. Refuse it up front and say what would fit.
+		if need := time.Duration(req.Cycles)*onDemandMTRCycle + onDemandMTRSlack; need > timeout {
+			http.Error(w, fmt.Sprintf("%d mtr cycles take about %ds, more than the %ds timeout; "+
+				"ask with ?timeout= (at most %ds) or for fewer cycles",
+				req.Cycles, int(need/time.Second), int(timeout/time.Second), int(maxDiagnosticsTimeout/time.Second)),
+				http.StatusBadRequest)
+			return
+		}
+		task.MtrCycles = uint32(req.Cycles) //nolint:gosec // bounded to 1..maxOnDemandMTRCycles above
+	}
 	// The connection's write deadline was armed with the server-wide controllerHTTPWriteTimeout when
 	// this request was read, and that budget is sized for endpoints answering in milliseconds. This
 	// one waits for a real probe -- an MTR trace with 30 silent TTLs takes ~30s -- so it must own the
@@ -388,7 +421,7 @@ func advertisesPlane(caps []string, checkType string) bool {
 func planeGateReason(checkType string) string {
 	switch checkType {
 	case string(model.CheckPMTU):
-		return "older than 2.5.0 or checkers.pmtu.enabled=false"
+		return "older than 2.5.0, checkers.pmtu.enabled=false, or an OS without pmtu support"
 	case string(model.CheckMTR):
 		return "the agent does not advertise plane:mtr"
 	default:

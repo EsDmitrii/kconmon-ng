@@ -1,0 +1,70 @@
+name: lv-d2-cluster-shrinks-past-cap
+description: 'Levels card line D2 (L3): five of twelve die, three are back at 10m, the rest stay down to 50m, past the 30m
+  cap. One node left: ClusterNetworkDown to the cap, then that node''s NodeLost to its End. Two left: CND until NodesUnreachable
+  has fired, then NU to the End.'
+source: cards/levels.md section 2, line D2
+model: '3.0'
+row: L3
+cluster: {nodes: 12, duration: 58m}
+timeline:
+- {at: 0, event: node_hang, node: n08, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n09, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n10, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n11, for: 10m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n12, for: 50m, restart_after: 60s}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [40m, 41m30s]
+- alert: NodeLost
+  labels: {node: n12, scope: node, severity: warning}
+  from: [40m, 42m30s]
+  to: [50m, 51m30s]
+profiles:
+  # The cap counts from the end of the group alert's condition (End: the recovery + [0, 4m] at 60s), so the
+  # hand-over lands in [40m, 44m] plus the line's [0, 2m]; vmalert's condition ends a minute after Prometheus'.
+  60s:
+    cluster: &id001 {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [40m, 44m]
+    - alert: NodeLost
+      labels: {node: n12, scope: node, severity: warning}
+      from: [40m, 46m]
+      to: [50m, 54m]
+  two-left:
+    timeline:
+    - {at: 0, event: node_hang, node: n08, for: 10m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n09, for: 10m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n10, for: 10m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n11, for: 50m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n12, for: 50m, restart_after: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [2m, 4m]
+      to: [42m, 47m]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [42m, 45m30s]
+      to: [50m, 51m30s]
+  two-left-60s:
+    cluster: *id001
+    timeline:
+    - {at: 0, event: node_hang, node: n08, for: 10m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n09, for: 10m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n10, for: 10m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n11, for: 50m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n12, for: 50m, restart_after: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [42m, 53m30s]
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [42m, 50m]
+      to: [50m, 54m]

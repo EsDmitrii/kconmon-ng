@@ -1,0 +1,37 @@
+# Reviewer probe (t43d-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43d-t43dr3-carry-crash
+description: review probe, the agent-crash resolve of NodesUnreachable (review Minor 13), integ vs ee4fa41
+source: 'harvested from persist/probes/t43d-review/c3/t43dr3-carry-crash.yaml (was: T4.3d review circle 3)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: iptables
+  node: n6
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 0
+  event: iptables
+  node: n7
+  direction: ingress
+  scope: probes
+  for: 20m
+- at: 10m
+  event: agent_crash
+  node: n6
+  restart_after: 10s
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 1m
+  - 9m
+  to:
+  - 19m
+  - 23m

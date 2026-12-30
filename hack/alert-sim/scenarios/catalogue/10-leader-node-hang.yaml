@@ -1,0 +1,28 @@
+# The node running the controller leader hangs for 30 minutes.
+name: 10-leader-node-hang
+description: >-
+  Spec 4.1 #10. The standby takes the lease about 20 seconds after the hang and reports the node
+  lost once its grace has passed; NodeLost fires within 2-4 minutes and holds without a gap.
+source: alerting design 3.0, section 4.1, entry 10
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_hang, node: n1, for: 30m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [2m, 4m], to: [30m, 33m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [3m, 6m], to: [30m, 34m]}
+  # The e2e stand's timing; the new leader's sync grace spans scrapes at 15 s.
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  # At 60s the grace falls between two scrapes when the hang lands on one; 30 s later a scrape lands in
+  # it, as on the stand's Cilium run.
+  "60s-grace-scraped":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 30s, event: node_hang, node: n1, for: 30m, restart_after: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n1, scope: node, severity: warning}, from: [3m30s, 6m30s], to: [30m30s, 34m30s]}

@@ -1,0 +1,7 @@
+---
+# Rules stand overlay for the VictoriaMetrics stack, after stand-values.yaml: a 60s scrape under
+# vmsingle's 60s dedup, so the rule windows are sized from a 60s resolution the chart cannot infer.
+serviceMonitor:
+  interval: 60s
+prometheusRule:
+  resolution: 60s

@@ -1,0 +1,25 @@
+# Four of seven agent pods Pending 0..14m, all back at once; then n7's pod Pending on its own 10m..40m.
+name: fleet-then-single
+description: >-
+  A fleet trouble that has cleared is over: the cluster series ends at the first evaluation no node
+  is missing, and a separate trouble on one node after that is that node's own page. Without it n7
+  re-formed the cluster series for the rest of the hold and paged again as itself when the hold ran
+  out, two pages for one trouble.
+source: alerting design 3.0, sections 2.1 and 3.5 (KconmonAgentsMissing); T4.4a1 re-review N1
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: agent_pending, node: n3, for: 14m}
+  - {at: 0, event: agent_pending, node: n4, for: 14m}
+  - {at: 0, event: agent_pending, node: n5, for: 14m}
+  - {at: 0, event: agent_pending, node: n6, for: 14m}
+  - {at: 10m, event: agent_pending, node: n7, for: 30m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [8m, 10m], to: [14m, 15m]}
+  - {alert: KconmonAgentsMissing, labels: {node: n7, scope: agent, severity: warning}, from: [18m, 20m], to: [40m, 41m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [8m, 11m], to: [14m, 17m30s]}
+      - {alert: KconmonAgentsMissing, labels: {node: n7, scope: agent, severity: warning}, from: [18m, 21m], to: [40m, 43m]}

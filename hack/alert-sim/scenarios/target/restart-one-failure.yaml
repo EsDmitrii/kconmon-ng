@@ -1,0 +1,24 @@
+name: restart-one-failure
+description: >-
+  Row 67 probe on the product's own cadence. n4's agent crashes at 5m and restarts after 20s; its first
+  lookups fail for 10s after the start (DNS not ready in the new pod). Profile external: the first probe
+  of api-gw from n4 fails after the restart. Profile rollout: every agent restarts in a rollout and the
+  first lookups of each fail for 10s.
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw], duration: 20m}
+timeline:
+  - {at: 5m, event: agent_crash, node: n4, restart_after: 20s}
+  - {at: 5m20s, event: dns_fail, node: n4, for: 10s}
+expect_silent: true
+profiles:
+  "external":
+    timeline:
+      - {at: 5m, event: agent_crash, node: n4, restart_after: 20s}
+      - {at: 5m20s, event: external_down, target: api-gw, nodes: [n4], for: 40s}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+  "60s-external":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 5m, event: agent_crash, node: n4, restart_after: 20s}
+      - {at: 5m20s, event: external_down, target: api-gw, nodes: [n4], for: 40s}

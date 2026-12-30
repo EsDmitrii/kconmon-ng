@@ -1,0 +1,23 @@
+# Replay: full-size datagrams from the pods of one node of five vanish for 34m; a reboot fixes it.
+name: pmtu-one-node
+description: >-
+  Spec 4.2: NodePathMTUBlackHole{n5}, no pair or zone PMTU alert. Inputs from the real incident:
+  the CNI on one node set a pod MTU of 65520, so its agent probed 65470 while the other four probed
+  1400, and every full-size probe from that node to its four peers was lost without frag-needed
+  (2.5.2 paged four PathMTUBlackHole, one per peer, for 34m). TCP and ping stayed green, the node
+  Ready and scraped. The fix was a reboot without drain (a disruption budget blocked it), so the
+  hole ends with a planned reboot that must stay silent too.
+source: alerting design 3.0, section 4.2; inputs from the 2.5.2 backtest and the incident notes
+model: "3.0"
+cluster: {nodes: 5, mtu: 1400}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 65470, for: 34m}
+  - {at: 34m, event: reboot, node: n5, for: 3m}
+expect:
+  # It resolves about 10m after the fix (the 10m probe window), as 2.5.2 did.
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [3m, 15m], to: [34m, 46m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [3m, 18m], to: [34m, 46m]}

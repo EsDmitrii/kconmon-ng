@@ -1,0 +1,19 @@
+# n4 loses 0.5% all the time; three nodes that joined two hours ago lose 0.8%.
+name: chronic-young-zone
+description: >-
+  The zone pair's 24h baseline is the median of its covered pairs only. Here most pairs are young (n6-n8
+  joined 2h ago) and lose more than n4; their few windows would raise the baseline over n4's loss and
+  hide its chronic page. With the baseline built from covered pairs, n4 pages NodeNetworkLossChronic
+  once its own pairs are covered (degraded card Y5, mutant "zone baseline uncovered").
+source: degraded card section 8 (P30 coverage on the zone baseline); coordinator 11.12
+model: "3.0"
+cluster: {nodes: 8, scrape: 60s, dedup: 60s, warmup: 12h30m, duration: 30m}
+values: {prometheusRule.nodeNetworkLossChronic.for: 0s}
+timeline:
+  - {at: -12h30m, event: loss, node: n4, pct: 0.5, seed: 3}
+  - {at: -2h, event: node_add, node: n6}
+  - {at: -2h, event: node_add, node: n7}
+  - {at: -2h, event: node_add, node: n8}
+  - {at: -2h, event: loss, node: [n6, n7, n8], pct: 0.8, seed: 5}
+expect:
+  - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: -2m, to: end}

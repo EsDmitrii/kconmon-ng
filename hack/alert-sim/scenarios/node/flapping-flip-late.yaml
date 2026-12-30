@@ -1,0 +1,20 @@
+# Three stalls of a node, the last 8 minutes before a 25-minute ingress cut; the slow group runs 6m30s behind.
+name: flapping-flip-late
+description: >-
+  The flapping hold never drops a NodeNetworkDown that paged on its own. Two stalls long before are
+  two episodes; the third, 8 minutes before the cut, makes three only once the slow group's count
+  reaches the hold, which lands late in the hold, half a minute before the cut itself has lasted it.
+  The cut held for `for` while the node was not flapping, so the hold leaves it be until the cut
+  itself has lasted the hold. One alert.
+source: alerting design 3.0, section 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+slow_lag: 6m30s
+timeline:
+  - {at: -50m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: -35m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: -8m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [25m, 27m]}
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: 1m30s}

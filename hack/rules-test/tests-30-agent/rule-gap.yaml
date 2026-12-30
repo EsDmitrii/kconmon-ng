@@ -1,0 +1,107 @@
+# KconmonAgentStarved and KconmonExternalAgentDown through a hole in rule evaluation, a Prometheus or
+# vmalert restart: their per-node records kconmon:agent_starving:bool and kconmon:external_agent_lost:bool
+# are input here, and miss the evaluations of the restart. Neither engine can skip an evaluation, so no
+# alert-sim scenario can show this. render-and-test.sh runs the file against the counted records, the
+# _fleet records and the two alerts of the 15s and of the 60s render (evaluation 30s in both).
+# Four of seven agents starve and three of five external agents are lost from 0 to 60m; the starved
+# record misses 5m (30m30s to 35m, the longest restart the spec rides through), the external one 4m
+# (30m30s to 34m: its window is 4m30s, and a longer hole would empty it in these engines, which keep
+# evaluating through the hole while a restarted Prometheus does not). Each alert stays one cluster
+# series, firing at every check after the hole.
+rule_files:
+  - RULES_FILE
+
+evaluation_interval: 30s
+
+tests:
+  - name: starved-rule-gap
+    interval: 30s
+    input_series:
+      - series: 'kconmon:agent_starving:bool{node="n1"}'
+        values: '0x60 _x10 0x49'
+      - series: 'kconmon:agent_starving:bool{node="n2"}'
+        values: '0x60 _x10 0x49'
+      - series: 'kconmon:agent_starving:bool{node="n3"}'
+        values: '1x60 _x10 1x49'
+      - series: 'kconmon:agent_starving:bool{node="n4"}'
+        values: '1x60 _x10 1x49'
+      - series: 'kconmon:agent_starving:bool{node="n5"}'
+        values: '1x60 _x10 1x49'
+      - series: 'kconmon:agent_starving:bool{node="n6"}'
+        values: '1x60 _x10 1x49'
+      - series: 'kconmon:agent_starving:bool{node="n7"}'
+        values: '0x60 _x10 0x49'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KconmonAgentStarved
+        exp_alerts: &starved
+          - exp_labels:
+              severity: warning
+              scope: agent
+              namespace: default
+            exp_annotations:
+              summary: '4 agents starved on CPU, 10m: n3, n4, n5, n6'
+              nodes: 'n3, n4, n5, n6'
+              description: "The agent waits for CPU; its own probes are left out of the verdicts. Check its CPU limit and the node's load."
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonagentstarved
+      - {eval_time: 36m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 37m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 38m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 39m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 40m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 41m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 42m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 43m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 44m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 45m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 46m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 47m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 48m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 49m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 50m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 51m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 52m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 53m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 54m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+      - {eval_time: 55m, alertname: KconmonAgentStarved, exp_alerts: *starved}
+
+  - name: external-rule-gap
+    interval: 30s
+    input_series:
+      - series: 'kconmon:external_agent_lost:bool{node="ext1"}'
+        values: '1x60 _x8 1x51'
+      - series: 'kconmon:external_agent_lost:bool{node="ext2"}'
+        values: '1x60 _x8 1x51'
+      - series: 'kconmon:external_agent_lost:bool{node="ext3"}'
+        values: '1x60 _x8 1x51'
+      - series: 'kconmon:external_agent_lost:bool{node="ext4"}'
+        values: '0x60 _x8 0x51'
+      - series: 'kconmon:external_agent_lost:bool{node="ext5"}'
+        values: '0x60 _x8 0x51'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KconmonExternalAgentDown
+        exp_alerts: &external
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              summary: '3 external agents lost, no heartbeat: ext1, ext2, ext3'
+              nodes: 'ext1, ext2, ext3'
+              description: 'The controller gets no heartbeat from the external agent. Check the host, then its route to the gateway.'
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonexternalagentdown
+      - {eval_time: 35m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 36m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 37m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 38m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 39m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 40m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 41m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 42m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 43m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 44m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 45m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 46m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 47m, alertname: KconmonExternalAgentDown, exp_alerts: *external}
+      - {eval_time: 48m, alertname: KconmonExternalAgentDown, exp_alerts: *external}

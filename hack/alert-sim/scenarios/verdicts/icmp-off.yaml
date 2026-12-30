@@ -1,0 +1,29 @@
+# ICMP checker off: a pair cut, an agent down and a TCP-only DROP, all for 10m.
+name: verdict-icmp-off
+description: >-
+  With checkers.icmp.enabled=false the render builds pair_down from network-class TCP failures
+  alone (spec 3.4): the cut pair is down, and so is the pair whose TCP is dropped by a filter,
+  which ICMP would have told apart. An agent down still reads refused, which is not
+  network-class, so its pairs are not down. pair_tcp_only_down is not rendered: without ICMP
+  nothing separates an agent from the network. pair_fail counts TCP and UDP.
+source: alerting design 3.0, sections 3.4 and 4.1 #46
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 14m, checkers: {icmp: false}}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n5, for: 10m}
+  - {at: 0, event: agent_crash, node: n6, restart_after: 10m}
+  - {at: 0, event: tcp_block, src: n2, dst: n4, reason: timeout, for: 10m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning, node: n6}, from: 9m30s, to: 14m}
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n2, destination_node: n4}, from: 4m30s, to: 11m30s}
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n3, destination_node: n5}, from: 4m, to: 11m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n5], destination_node: [n3, n5]}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n2, destination_node: n4}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n1, n2, n3, n4, n7], destination_node: n6}, value: 0}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n3, n5], destination_node: [n3, n5]}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: n2, destination_node: n4}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: [n1, n2, n3], destination_node: [n4, n5, n6]}, value: absent}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: n3, destination_node: n5}, value: 1, from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: n2, destination_node: n4}, value: [0.5, 0.5], from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

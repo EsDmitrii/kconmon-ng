@@ -1,0 +1,17 @@
+# Three zones of three nodes, none reaching another, for 20 minutes.
+name: 28-three-zones
+description: >-
+  Spec 4.1 #28, three zones: one ZonePartition series with every zone pair in its summary, printed
+  once per pair; nothing else pages.
+source: alerting design 3.0, section 4.1, entry 28
+model: "3.0"
+cluster: {nodes: 9, zones: {zone-a: [n1, n2, n3], zone-b: [n4, n5, n6], zone-c: [n7, n8, n9]}, duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b, zone-c], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "zone-a ↔ zone-b, zone-a ↔ zone-c split: 100% of cross-zone pairs down"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [20m, 24m]}

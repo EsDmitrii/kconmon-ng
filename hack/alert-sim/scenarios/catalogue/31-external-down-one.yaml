@@ -1,0 +1,41 @@
+# External target api-gw unreachable from n003 only, for 10 minutes.
+name: 31-external-down-one
+description: >-
+  Spec 4.1 #31, second case. One source of seven is far below the target's share: ExternalChecksFailing
+  for that source, ExternalTargetDown silent.
+source: alerting design 3.0, section 4.1, entry 31
+model: "3.0"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n003], for: 10m}
+expect:
+  - {alert: ExternalChecksFailing, labels: {node: n003, target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n003, target: api-gw, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  "shift":
+    timeline:
+      - {at: 15s, event: external_down, target: api-gw, nodes: [n003], for: 10m}
+  "60s-shift":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 60s, event: external_down, target: api-gw, nodes: [n003], for: 10m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n003, target: api-gw, scope: target, severity: warning}, from: [7m, 11m], to: [11m, 16m]}
+  "for0":
+    values: {prometheusRule.externalChecksFailing.for: 0s, prometheusRule.externalTargetDown.for: 0s}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n003, target: api-gw, scope: target, severity: warning}, from: [2m, 4m], to: [10m, 12m]}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.externalChecksFailing.for: 0s, prometheusRule.externalTargetDown.for: 0s}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n003, target: api-gw, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  # Two sources of seven: still below half, two series.
+  "two":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n003, n005], for: 10m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: [n003, n005], target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}

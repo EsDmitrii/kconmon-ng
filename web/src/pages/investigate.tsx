@@ -90,6 +90,8 @@ import {
   rangeExceedsPromBound,
   runEntries,
   runTouchesScope,
+  traceEntries,
+  traceTouchesScope,
   samplesFromMatrix,
   scopeCaptionValue,
   scopeFilterValue,
@@ -802,7 +804,10 @@ function PinnedFindings({
               const entry = present.get(pinKey(p));
               return (
               <li key={pinKey(p)} data-testid="pinned-finding" className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge variant="neutral">{p.kind in PIN_BADGE_KEY ? t(PIN_BADGE_KEY[p.kind]) : p.kind}</Badge>
+                {/* The row's own word when it is on screen: a trace is stored as a run. */}
+                <Badge variant="neutral">
+                  {entry ? t(KIND_KEY[entry.kind]) : p.kind in PIN_BADGE_KEY ? t(PIN_BADGE_KEY[p.kind]) : p.kind}
+                </Badge>
                 {entry ? (
                   <>
                     {/* The row itself, as the reader saw it in the timeline: its
@@ -1397,7 +1402,8 @@ export function InvestigatePage() {
       (runsQuery.data?.runs ?? [])
         .filter((r) => {
           const at = validAt(r.createdAt);
-          return at !== null && inRange(at, params.from, params.to);
+          /* An episode trace is a run too; the Traces source below lists it. */
+          return at !== null && inRange(at, params.from, params.to) && r.initiatorKind !== "episode";
         })
         .map((r) => r.id),
     [runsQuery.data, params.from, params.to],
@@ -1432,6 +1438,31 @@ export function InvestigatePage() {
   const scopedRuns = useMemo(
     () => (runDetailsQuery.data ?? []).filter((r) => runTouchesScope(r.spec, scope)),
     [runDetailsQuery.data, scope],
+  );
+
+  /* ── source 5b: episode traces (runs:read and mtr:read) ── */
+  /* The traces agents took on their own (uplink card 4.4), asked for apart from the runs so a busy
+     schedule cannot push them out of the scan. Node and pair scopes only: a trace belongs to the node
+     that took it and to the node it traced. */
+  const tracesAsked = dbReady && canRuns && canMTR && (scope.kind === "node" || scope.kind === "pair");
+  const traceRunsQuery = useQuery({
+    queryKey: ["investigate", "traces", key],
+    queryFn: async () => {
+      const page = await getRuns({ initiatorKind: "episode", limit: RUN_SCAN_LIMIT });
+      const ids = page.runs
+        .filter((r) => {
+          const at = validAt(r.createdAt);
+          // A server older than the filter answers every run; only episode runs are traces.
+          return r.initiatorKind === "episode" && at !== null && inRange(at, params.from, params.to);
+        })
+        .map((r) => r.id);
+      return Promise.all(ids.map((id) => getRun(id)));
+    },
+    enabled: tracesAsked,
+  });
+  const scopedTraces = useMemo(
+    () => (traceRunsQuery.data ?? []).filter((r) => traceTouchesScope(r.spec, scope)),
+    [traceRunsQuery.data, scope],
   );
 
   /* ── source 6: K8s events (events:read) ── */
@@ -1535,6 +1566,7 @@ export function InvestigatePage() {
         annotationEntries(annotations, ts),
         pathChangeEntries(snapshotsQuery.data ?? [], params.from, params.to, ts),
         runEntries(scopedRuns, ts),
+        traceEntries(scopedTraces, ts),
         k8sEntries(k8sQuery.data ?? []),
         maintenanceEntries(windows, ts, locale),
         /* The four threshold headlines are the sibling lib's own strings, translated like the
@@ -1548,6 +1580,7 @@ export function InvestigatePage() {
       annotations,
       snapshotsQuery.data,
       scopedRuns,
+      scopedTraces,
       k8sQuery.data,
       windows,
       samples,
@@ -1614,6 +1647,7 @@ export function InvestigatePage() {
         asked: dbReady && canRuns,
         error: runsQuery.error ?? runDetailsQuery.error,
       },
+      { id: "traces", label: "source.name.traces" as const, asked: tracesAsked, error: traceRunsQuery.error },
       { id: "k8s", label: "source.name.k8s" as const, asked: dbReady && canEvents, error: k8sQuery.error },
       {
         id: "maintenance",
@@ -1654,6 +1688,8 @@ export function InvestigatePage() {
       snapshotsQuery.error,
       runsQuery.error,
       runDetailsQuery.error,
+      tracesAsked,
+      traceRunsQuery.error,
       k8sQuery.error,
       maintenanceQuery.error,
       lossQuery.error,

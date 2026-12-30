@@ -1,0 +1,97 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodesUnreachable ends at 12m, want 18m30s..20m
+# [-]; NodeNetworkDown missing [node=n5]; base vmalert: NodesUnreachable ends at 13m30s, want 18m30s..20m
+# [-]; NodeNetworkDown missing [node=n5]; 60s prometheus: NodesUnreachable ends at 14m, want 19m..22m [-];
+# NodeNetworkDown missing [node=n5]; 60s vmalert: NodesUnreachable ends at 17m, want 19m..22m [-];
+# NodeNetworkDown missing [node=n5]
+name: rv-p6-nu-band-leftover
+description: 'Observation: the group shrinks to one node inside the band. NodesUnreachable until n4''s cut ends,
+  then n5 left over pages NodeNetworkDown on its own within spec 2.4''s window, once.'
+source: 'harvested from persist/probes/p6-review/c2/tree/hack/alert-sim/scenarios/zp6c2/nu-band-leftover.yaml (was:
+  P6 review circle 2)'
+model: '3.0'
+cluster:
+  nodes: 8
+  controller:
+    nodes:
+    - n7
+    - n8
+  prometheus: n8
+  coredns:
+  - n7
+  - n8
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n4
+  b:
+  - n1
+  - n2
+  - n3
+  for: 18m
+- at: 0
+  event: pair_block
+  a:
+  - n4
+  - n5
+  b: n6
+  for: 7m
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 2m
+  - 5m
+  to:
+  - 18m30s
+  - 20m
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 19m
+  - 24m
+  to:
+  - 30m30s
+  - 32m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+        severity: critical
+      from:
+      - 2m
+      - 8m
+      to:
+      - 19m
+      - 22m
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 20m
+      - 27m
+      to:
+      - 31m
+      - 34m
+    row: P6

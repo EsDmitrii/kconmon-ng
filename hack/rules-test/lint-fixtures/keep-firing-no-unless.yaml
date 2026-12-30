@@ -1,0 +1,16 @@
+# 3.0 layout: keep_firing_for on an alert without unless (every 3.0 alert is suppressed by design).
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: max_over_time(kconmon_ng_tcp_up[1m:30s]) == bool 0
+  - name: kconmon-alerts
+    interval: 30s
+    rules:
+      - alert: KconmonControllerDown
+        expr: absent(kconmon_ng_controller_leader == 1)
+        for: 5m
+        keep_firing_for: 2m
+        labels: {severity: warning, scope: self}
+        annotations: {runbook_url: "https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown"}

@@ -66,6 +66,13 @@ const en = {
   "traces.olderError": "Could not load more traces. The ones above are still what was recorded.",
   "traces.failed": "failed",
   "traces.hops.aria": "Hops of this trace",
+  // An episode trace: one an agent took on its own while it was losing packets.
+  "traces.episode": "episode",
+  "traces.episode.title": "Taken by the agent during a loss episode: {trigger}",
+  "traces.copy": "Copy as mtr report",
+  "traces.copied": "Copied",
+  "traces.copy.refused": "The browser refused the clipboard",
+  "traces.copy.noClipboard": "No clipboard in this browser",
 
   /* ── the enrichment row ────────────────────────────────────────────────── */
   "hop.enrichment.aria": "Enrichment for hop {number}, {ip}",
@@ -178,6 +185,12 @@ export const mtrDetailDict: Dictionary<MTRDetailKey> = defineDict(en, {
   "traces.olderError": "Не удалось догрузить трассировки. То, что выше, по-прежнему то, что записано.",
   "traces.failed": "ошибка",
   "traces.hops.aria": "Хопы этой трассировки",
+  "traces.episode": "эпизод",
+  "traces.episode.title": "Снял агент во время потерь: {trigger}",
+  "traces.copy": "Копировать как отчёт mtr",
+  "traces.copied": "Скопировано",
+  "traces.copy.refused": "Браузер не дал доступ к буферу обмена",
+  "traces.copy.noClipboard": "В этом браузере нет буфера обмена",
 
   "hop.enrichment.aria": "Обогащение для хопа {number}, {ip}",
   "hop.silent": "ответа от этого хопа не получено",

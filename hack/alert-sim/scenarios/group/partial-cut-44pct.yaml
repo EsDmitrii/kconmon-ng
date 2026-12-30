@@ -1,0 +1,14 @@
+# Every pair between n01-n04 and n08-n10 is blocked for 20 minutes at N=10.
+name: partial-cut-44pct
+description: >-
+  Three nodes each lose four of nine inbound pairs (44%), under ClusterNetworkDown's half; 27% of all
+  pairs are down, under the spread arm's 30%; no node loses a majority. No node or group alert pages; the
+  24 cut pairs are PairNetworkDown's, one series each. Prometheus and the controller sit on n05, which reaches both sides.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown thresholds)
+model: "3.0"
+cluster: {nodes: 10, prometheus: n05, controller: {nodes: [n05]}, coredns: [n05], duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: [n01, n02, n03, n04], b: [n08, n09, n10], for: 20m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n01, n02, n03, n04], destination_node: [n08, n09, n10], scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n08, n09, n10], destination_node: [n01, n02, n03, n04], scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}

@@ -1,0 +1,35 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr-onset-3m
+description: probe, n1-n3 lose 10% from 0, n4 from 3m, for 20m
+model: '3.0'
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+- {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 20m}
+- {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 20m}
+- {at: 3m, event: loss, node: n4, pct: 10, seed: 4, for: 20m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as degraded/degraded-cluster-onset-staggered.yaml@onset-3m-60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 15m, to: [29m, 31m30s], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 12m, to: 14m30s, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n2, scope: node, severity: warning}, from: 12m30s, to: 14m30s, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n3, scope: node, severity: warning}, from: 12m30s, to: 14m30s, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 16m30s, to: [29m, 31m30s], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 13m, to: 17m, engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n2, scope: node, severity: warning}, from: 13m, to: 17m, engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n3, scope: node, severity: warning}, from: 13m, to: 17m, engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-onset-3m.yaml
+# Same input and contract as degraded/degraded-cluster-onset-staggered.yaml@onset-3m (degraded card, DG5 recovery).
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 14m30s, to: [28m30s, 30m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 11m30s, to: 14m, engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n2, scope: node, severity: warning}, from: 11m30s, to: 14m, engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n3, scope: node, severity: warning}, from: 11m, to: 14m, engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 14m, to: [28m30s, 30m], engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 11m30s, to: 14m, engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n2, scope: node, severity: warning}, from: 11m, to: 14m, engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n3, scope: node, severity: warning}, from: 11m, to: 14m, engine: vmalert}
+row: P16

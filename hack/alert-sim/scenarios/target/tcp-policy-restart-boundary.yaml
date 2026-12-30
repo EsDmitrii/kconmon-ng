@@ -1,0 +1,36 @@
+name: tcp-policy-restart-boundary
+description: >-
+  The fleet latch has expired. If n7 restarts on the hold transition,
+  only n6 remains measured. Moving the restart later leaves a measured
+  n7 after the transition. Lifting all policies must clear the tail.
+source: D2 O4, tcp-policy-lifted-slowly at the tail anchor
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - &a {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - &b {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - &c {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - &d {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - &e {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - &f {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - &g {at: 0, event: tcp_block, dst: n7, for: 33m}
+  - &crash {at: 28m, event: agent_crash, node: n7, restart_after: 10s}
+expect:
+  - &page {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [31m, 31m30s]}
+expect_records:
+  - &tail {record: "kconmon:tcp_wide_tail:bool", labels: {destination_node: n7}, value: 1, from: 26m, to: 27m30s, else: any}
+  - {<<: *tail, labels: {destination_node: n6}, from: 29m, to: 30m}
+  - &clear {<<: *tail, value: 0, from: 29m, to: 32m30s}
+profiles:
+  after-hold:
+    timeline: [*a, *b, *c, *d, *e, *f, *g, {<<: *crash, at: 29m30s}]
+    expect:
+      - {<<: *page, to: [33m, 35m]}
+    expect_records:
+      - {<<: *tail, from: 28m30s, to: 29m}
+      - {<<: *tail, value: 0.5, from: 31m30s, to: 32m30s}
+  lift-all:
+    timeline: [*a, *b, *c, *d, *e, {<<: *f, for: 27m}, {<<: *g, for: 27m}, *crash]
+    expect:
+      - {<<: *page, to: [28m, 29m]}
+    expect_records: [*clear]

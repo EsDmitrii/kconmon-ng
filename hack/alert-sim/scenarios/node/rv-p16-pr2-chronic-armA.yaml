@@ -1,0 +1,29 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr2-chronic-armA
+description: probe, n7 loses 10% from 0 for 45m (its own NIC); n1-n6 lose 16% from 15m for 6m (arm A cluster event)
+model: '3.0'
+cluster: {nodes: 7, duration: 50m}
+timeline:
+- {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 45m}
+- {at: 15m, event: loss, node: n1, pct: 16, seed: 5, for: 6m}
+- {at: 15m, event: loss, node: n2, pct: 16, seed: 5, for: 6m}
+- {at: 15m, event: loss, node: n3, pct: 16, seed: 5, for: 6m}
+- {at: 15m, event: loss, node: n4, pct: 16, seed: 5, for: 6m}
+- {at: 15m, event: loss, node: n5, pct: 16, seed: 5, for: 6m}
+- {at: 15m, event: loss, node: n6, pct: 16, seed: 5, for: 6m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as degraded/cluster-moderate-loss.yaml@armA-beside-chronic-60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n7, scope: node, severity: warning}, from: [10m, 11m30s], to: 20m30s, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n7, scope: node, severity: warning}, from: [12m30s, 13m30s], to: 21m30s, engine: vmalert}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 20m30s, to: [47m, 50m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 22m, to: [47m, 50m], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/r2/scen/pr2-chronic-armA.yaml
+# Same input and contract as degraded/cluster-moderate-loss.yaml@armA-beside-chronic (degraded card, DG5 recovery).
+expect:
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n7, scope: node, severity: warning}, from: [9m30s, 11m], to: 17m30s, engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n7, scope: node, severity: warning}, from: 11m, to: 18m, engine: vmalert}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 18m, to: [49m30s, 51m]}
+row: P16

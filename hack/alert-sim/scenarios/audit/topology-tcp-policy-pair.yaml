@@ -1,0 +1,12 @@
+# TCP n001->n002 dropped by policy, ICMP fine.
+name: topology-tcp-policy-pair
+description: >-
+  Audit of 2.5.2 (audit-topology.md): ok-ish. 3.0 target: TCPChecksFailing (catalogue 22).
+source: "audit-topology.md"
+model: "2.5.2"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: tcp_block, src: n001, dst: n002}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n002, destination_zone: auto, source_node: n001, source_zone: auto}, from: 5m30s, to: end}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z3, source_zone: z2}, from: 8m, to: end}

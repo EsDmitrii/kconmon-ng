@@ -1,0 +1,7 @@
+kconmon-ng 3.0.0 trace: ICMP echo, 1000 bytes, 200 cycles at 1s, host network
+Trigger: on demand at 2026-12-11T09:00:00Z
+Start: 2026-12-11T09:00:00+0000
+HOST: n1                                  Loss%   Snt   Last   Avg  Best  Wrst StDev
+  1.|-- fe80::1                              0.0%   200    0.3   0.4   0.2   0.9   0.1
+  2.|-- 2001:db8:ffff:1234:5678:9abc:def0:1 10.0%   200    5.2   5.5   5.0  12.0   0.7
+  3.|-- 2001:db8::2                         10.0%   200    6.1   6.0   5.8   9.9   0.4

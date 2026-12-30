@@ -1,0 +1,70 @@
+# Same 4/6 -> 3/6 cut as node/partial-cut-after-nnd. Keep its exact P6
+# release windows. The old 11m and 13m lower bounds are separately tested
+# with a real recovery in pair/independent-protocol-after-recovery.
+# Reviewer probe (p1-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: UDPLossHigh missing
+# [source_node=n5,destination_node=n6]; base vmalert: UDPLossHigh missing
+# [source_node=n5,destination_node=n6]
+name: rv-p1-p1r-udp
+description: Review probe for triage row 28, the UDP variant.
+source: 'harvested from persist/probes/p1-review/c1/sc/p1r-udp.yaml (was: review probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+- at: 15m
+  event: loss
+  pct: 80
+  src: n5
+  dst: n6
+  protocols:
+  - udp
+  for: 15m
+  seed: 5
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 6m30s
+  to:
+  - 30m30s
+  - 32m
+- alert: UDPLossHigh
+  labels:
+    source_node: n5
+    destination_node: n6
+    scope: pair
+    severity: warning
+  from:
+  - 18m
+  - 20m
+  to:
+  - 30m
+  - 32m
+row: P1

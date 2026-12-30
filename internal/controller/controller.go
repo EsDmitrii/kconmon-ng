@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
+	"k8s.io/utils/clock"
 )
 
 type Controller struct {
@@ -43,6 +45,58 @@ type Controller struct {
 	// and registry changes both make, so a stale count cannot land after a fresh one.
 	nodeWatcher atomic.Pointer[NodeWatcher]
 	expectedMu  sync.Mutex
+	// agentScheduling is the agent DaemonSet's constraints from AgentSchedulingEnv, nil without it;
+	// schedulingErr, when the env cannot be read, refuses Run.
+	agentScheduling *AgentScheduling
+	schedulingErr   error
+	// peersKick wakes runPeerRefresh; registrations is what a node that turns lost is listed with;
+	// kept is what a degraded leader still plans with.
+	peersKick     chan struct{}
+	registrations registrationCache
+	kept          keptPeers
+	// keptStore keeps kept on the election Lease for the next leader; nil without an election.
+	keptStore atomic.Pointer[keptLease]
+	// keptOverflow is what the annotation's budget left out at the last write.
+	keptOverflow atomic.Pointer[keptOverflow]
+
+	// clock drives the leader's informer sync timeout and its minute; replaced by tests.
+	clock clock.WithTicker
+	// wiring and podWatcher are set by startWatchers; nil outside a cluster.
+	wiring     atomic.Pointer[presenceWiring]
+	podWatcher atomic.Pointer[PodWatcher]
+	// newStateStore builds a leadership's state store; replaced by tests.
+	newStateStore func(client kubernetes.Interface, namespace, name string) *StateStore
+	// termMu guards term, the current leadership's presence; nil on a standby.
+	termMu sync.Mutex
+	term   *presenceTerm
+	// termStopWait bounds how long a demotion waits for its term; shortened by tests.
+	termStopWait time.Duration
+	// stepDownWindow is defaultStepDownWindow; shortened by tests.
+	stepDownWindow time.Duration
+	// series is what the leader exports of the presence gauges.
+	series leaderSeries
+	// departureBound is controller.presence.departureBound; restart-bound, zero is the default.
+	departureBound time.Duration
+	// leaseDuration is the election's (zero without one) and leaseReadAt, unix nanoseconds, the last
+	// read of the Lease that worked: node facts are exported only while that is recent.
+	leaseDuration atomic.Int64
+	leaseReadAt   atomic.Int64
+	// yieldTerm ends the current election term (yieldLease); nil outside one.
+	yieldTerm atomic.Pointer[context.CancelFunc]
+	// handedBackAt, unix nanoseconds, is when this replica last handed the Lease back for hearing no
+	// agent (0: never); handBackDamped. damperLogged is the leadingSince of the term that said so.
+	handedBackAt atomic.Int64
+	damperLogged atomic.Int64
+	// handBackDamping is handBackDampingWindow; shortened by tests.
+	handBackDamping time.Duration
+	// facts is what this replica exports of the node facts; leadingSince when it last became leader.
+	facts        nodeFacts
+	leadingSince atomic.Int64
+}
+
+// AgentScheduling is the agent DaemonSet's scheduling constraints; nil when the chart passed none.
+func (c *Controller) AgentScheduling() *AgentScheduling {
+	return c.agentScheduling
 }
 
 // IsLeader reports whether this replica currently serves as the leader.
@@ -63,6 +117,13 @@ func (c *Controller) ProbePlan() meshplan.Plan {
 // this replica planning a second probe mesh over them.
 func (c *Controller) SetLeader(leader bool) {
 	was := c.leader.Swap(leader)
+	if was != leader {
+		c.kept.reset()
+		c.keptOverflow.Store(nil)
+	}
+	if leader && !was {
+		c.leadingSince.Store(time.Now().UnixNano())
+	}
 	if leader {
 		c.metrics.ControllerLeader.WithLabelValues().Set(1)
 	} else {
@@ -81,7 +142,10 @@ func (c *Controller) SetLeader(leader bool) {
 			c.grpcServer.ExternalCheckManager().Reset()
 			c.grpcServer.SetPeerPlan(nil)
 		}
+		c.registrations.reset()
 		c.metrics.ControllerExternalAssignments.WithLabelValues().Set(0)
+		// After the flag: a refresh still running publishes nothing past this point.
+		c.clearLeaderSeries()
 	}
 }
 
@@ -111,12 +175,44 @@ func New(cfg *config.Config) *Controller {
 		newClientset: func() (kubernetes.Interface, error) {
 			return buildInClusterClientset()
 		},
-		evictEvery: make(chan time.Duration, 1),
+		evictEvery:     make(chan time.Duration, 1),
+		peersKick:      make(chan struct{}, 1),
+		clock:          clock.RealClock{},
+		termStopWait:   defaultTermStopWait,
+		stepDownWindow: defaultStepDownWindow,
+		departureBound: cfg.Controller.Presence.DepartureBound,
+		newStateStore: func(client kubernetes.Interface, namespace, name string) *StateStore {
+			return NewStateStore(client, namespace, name, m.ControllerStateStoreErrors)
+		},
 	}
 	topology := cfg.Topology
 	c.topology.Store(&topology)
+	c.agentScheduling, c.schedulingErr = AgentSchedulingFromEnv()
 
 	c.grpcServer = NewGRPCServer(registry, m, cfg.Controller.LeaderElection, c.IsLeader, cfg.Controller.Events.Enabled)
+	c.grpcServer.presenceChanged = c.kickPeers
+	c.grpcServer.departedWithoutPresence = c.forgetDeparted
+	c.grpcServer.keptPod = c.kept.podAddress
+	c.grpcServer.nodeAddresses = func(node string) []string {
+		if nw := c.nodeWatcher.Load(); nw != nil {
+			return nw.NodeAddresses(node)
+		}
+		return nil
+	}
+	c.grpcServer.nodeWithAddress = func(a netip.Addr) string {
+		if nw := c.nodeWatcher.Load(); nw != nil {
+			return nw.NodeWithAddress(a)
+		}
+		return ""
+	}
+	c.grpcServer.nodePodCIDRs = func(node string) []netip.Prefix {
+		if nw := c.nodeWatcher.Load(); nw != nil {
+			return nw.NodePodCIDRs(node)
+		}
+		return nil
+	}
+	c.grpcServer.binding = cfg.Controller.CallerBinding
+	c.handBackDamping = handBackDampingWindow
 	c.httpServer = NewHTTPServer(registry, nil, promReg, capabilitiesFor(cfg))
 	// The SD body carries the controller's metricsPort as the fallback target port: ports are
 	// startup-only configuration, so the value captured here is the one every listener bound to.
@@ -130,14 +226,17 @@ func New(cfg *config.Config) *Controller {
 
 	// The events are about the change itself, and a single event cannot name several agents.
 	registry.OnChange(func(agents []model.AgentInfo, change TopologyChange) {
-		/* The plan is rebuilt synchronously, BEFORE the broadcast is scheduled: Register answers
-		   GetPeers right after this callback returns, and a plan lagging the registry would hand the
-		   new agent an empty peer list. Synchronous is affordable — meshplan.Build is ~6ms at
-		   N=1000 — and the fan-out itself stays coalesced. */
-		c.grpcServer.SetPeerPlan(meshplan.Build(agents, *c.topology.Load()))
-		// Coalesced, not immediate: a rollout's burst of changes must not fan out O(N²) FULL_SYNCs
-		// (see SchedulePeerBroadcast); the events below stay per-change.
-		c.grpcServer.SchedulePeerBroadcast(agents)
+		/* The peer view and its plan are rebuilt synchronously, BEFORE the broadcast is scheduled:
+		   Register answers its peer list right after this callback returns, and a plan lagging the
+		   registry would hand the new agent an empty peer list. Synchronous is affordable —
+		   meshplan.Build is ~6ms at N=1000 — and the fan-out itself stays coalesced: a rollout's
+		   burst of changes must not fan out O(N²) FULL_SYNCs (see SchedulePeerBroadcast); the events
+		   below stay per-change. */
+		c.storeLastHeartbeats(change)
+		if change.Reason == reasonAgentDeregistered {
+			c.kept.forget(change.Subjects, time.Now())
+		}
+		c.applyPeers(agents, true)
 		m.ControllerRegisteredAgents.WithLabelValues().Set(float64(len(agents)))
 		m.ControllerExternalAgents.WithLabelValues().Set(float64(countExternal(agents)))
 		if nw := c.nodeWatcher.Load(); nw != nil {
@@ -163,6 +262,8 @@ func New(cfg *config.Config) *Controller {
 		c.grpcServer,
 	))
 
+	c.httpServer.SetTracesHandler(NewTracesHandler(c.grpcServer.TraceStore()))
+
 	c.httpServer.SetExternalChecksHandler(NewExternalChecksHandler(
 		registry,
 		c.grpcServer.ExternalCheckManager(),
@@ -175,6 +276,9 @@ func New(cfg *config.Config) *Controller {
 }
 
 func (c *Controller) Run(ctx context.Context) error {
+	if c.schedulingErr != nil {
+		return c.schedulingErr
+	}
 	// Listeners, the gateway, election and the NodeWatcher are restart-bound: read once, here.
 	cfg := c.appliedConfig()
 	slog.Info("starting controller",
@@ -250,41 +354,47 @@ func (c *Controller) Run(ctx context.Context) error {
 		errCh <- metricsSrv.ListenAndServe()
 	}()
 
-	// Closed when the election goroutine returns, which is after ReleaseOnCancel handed the lease back.
-	var electionDone chan struct{}
-	if cfg.Controller.LeaderElection {
-		clientset, err := c.newClientset()
-		if err != nil {
-			// No apiserver, so no lease to contend for: this process is the only brain it can see.
-			slog.Warn("in-cluster k8s client unavailable, NodeWatcher and leader election disabled",
-				"error", err)
-			c.SetLeader(true)
-		} else {
-			nw := NewNodeWatcherWithContext(ctx, clientset, cfg.FailureDomainLabel)
-			c.httpServer.SetNodeWatcher(nw)
-			c.registry.SetZoneResolver(nw)
-			nw.OnNodesChange(func() { c.setExpectedAgents(nw, c.registry.GetAll()) })
-			nw.OnZoneChange(c.registry.UpdateZone)
-			c.nodeWatcher.Store(nw)
-			c.setExpectedAgents(nw, c.registry.GetAll())
-			slog.Info("NodeWatcher started", "failureDomainLabel", cfg.FailureDomainLabel)
+	/* The election and the term run on a context of their own, cancelled only after the shutdown
+	   flush: client-go hands the lease back inside renew, before OnStoppedLeading, and a departure
+	   acknowledged until then must be on record. */
+	leaderCtx, endLeadership := context.WithCancel(context.WithoutCancel(ctx))
+	defer endLeadership()
+	// Closed when the election goroutine returns, which is after ReleaseOnCancel handed the lease
+	// back, or when the term of a replica without election ends.
+	leading := make(chan struct{})
+	clientset, err := c.newClientset()
+	if err != nil {
+		slog.Warn("in-cluster k8s client unavailable, NodeWatcher, presence and leader election disabled",
+			"error", err)
+	} else {
+		c.startWatchers(ctx, clientset, cfg)
+	}
 
-			opts := electionOptionsFor(clientset)
-			if opts.namespace == "" {
-				// Without a namespace there is no lease to contend for; lead rather than stall.
-				slog.Error("cannot determine the lease namespace, assuming leadership")
-				c.SetLeader(true)
-			} else {
-				electionDone = make(chan struct{})
-				go func() {
-					defer close(electionDone)
-					c.runLeaderElection(ctx, opts)
-				}()
-			}
+	var opts *electionOptions
+	if cfg.Controller.LeaderElection && clientset != nil {
+		if opts = electionOptionsFor(clientset); opts.namespace == "" {
+			// Without a namespace there is no lease to contend for; lead rather than stall.
+			slog.Error("cannot determine the lease namespace, assuming leadership")
+			opts = nil
 		}
+	}
+	if opts != nil {
+		go func() {
+			defer close(leading)
+			c.runLeaderElection(leaderCtx, opts)
+		}()
+	} else {
+		// No election, or no apiserver to hold a lease on: this process is the only brain it can see.
+		c.SetLeader(true)
+		go func() {
+			defer close(leading)
+			c.lead(leaderCtx)
+		}()
 	}
 
 	c.httpServer.SetReady(true)
+
+	go c.runPeerRefresh(ctx, peerRefreshInterval)
 
 	evictTicker := time.NewTicker(cfg.Controller.AgentTTL / 2)
 	defer evictTicker.Stop()
@@ -311,6 +421,14 @@ func (c *Controller) Run(ctx context.Context) error {
 		// races the gRPC stop, and now that graceful shutdown actually
 		// completes, a ready-but-tearing-down replica is observable.
 		c.httpServer.SetReady(false)
+		// The listeners stay up until the lease is back; departures are served until the state is written.
+		c.stepDown(opts != nil)
+		endLeadership()
+		select {
+		case <-leading:
+		case <-time.After(leaseReleaseWait):
+			slog.Warn("lease release did not finish before shutdown; the standby takes over when it expires")
+		}
 		stopGRPC(grpcSrv, c.grpcServer)
 		if gatewaySrv != nil {
 			// GRPCServer.Shutdown already ran above (idempotent), so gateway streams are ending;
@@ -321,15 +439,7 @@ func (c *Controller) Run(ctx context.Context) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = metricsSrv.Shutdown(shutdownCtx)
-		err := httpSrv.Shutdown(shutdownCtx)
-		if electionDone != nil {
-			select {
-			case <-electionDone:
-			case <-time.After(leaseReleaseWait):
-				slog.Warn("lease release did not finish before shutdown; the standby takes over when it expires")
-			}
-		}
-		return err
+		return httpSrv.Shutdown(shutdownCtx)
 	case err := <-errCh:
 		return err
 	}
@@ -344,6 +454,20 @@ func (c *Controller) metricsListenerHandler() http.Handler {
 		extra = append(extra, metrics.Route{Pattern: "GET " + prometheusSDPath, Handler: sd})
 	}
 	return metrics.NewListenerHandler(c.promReg, c.httpServer.Ready, extra...)
+}
+
+// useNodeWatcher wires a started NodeWatcher in: the registry's zones, the topology's nodes,
+// expected_agents and presence follow it.
+func (c *Controller) useNodeWatcher(nw *NodeWatcher) {
+	c.httpServer.SetNodeWatcher(nw)
+	c.registry.SetZoneResolver(nw)
+	nw.OnNodesChange(func() {
+		c.setExpectedAgents(nw, c.registry.GetAll())
+		c.kickPeers()
+	})
+	nw.OnZoneChange(c.registry.UpdateZone)
+	c.nodeWatcher.Store(nw)
+	c.setExpectedAgents(nw, c.registry.GetAll())
 }
 
 // setExpectedAgents publishes controller_expected_agents for a registry snapshot.
@@ -429,11 +553,13 @@ func stopGRPC(grpcSrv *grpc.Server, streams *GRPCServer) {
 
 // capabilitiesFor returns the controller's advertised capability flags for
 // GET /api/v1/version. "events" is only advertised when the operator has
-// turned on controller.events.enabled — the Console never version-sniffs.
+// turned on controller.events.enabled — the Console never version-sniffs. "traces" says
+// GET /api/v1/traces exists; it rides on "events" because only a console on the event stream
+// backfills from it.
 func capabilitiesFor(cfg *config.Config) []string {
 	caps := []string{}
 	if cfg.Controller.Events.Enabled {
-		caps = append(caps, "events")
+		caps = append(caps, "events", "traces")
 	}
 	return caps
 }

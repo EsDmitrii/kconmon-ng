@@ -1,0 +1,53 @@
+family: node
+card: cards/degraded.md
+# Only the corrected contracts are gate cells. The two P12 cells whose Prometheus side hits the sample cap (H-promtool-cap) are left out; vmalert passes them.
+cells:
+  - group/two-dead-n3.yaml@60s
+  - catalogue/45-controller-forbidden-degraded-alert.yaml@shifted
+  - group/rv-p2-three-ingress-staggered-end.yaml@60s
+  - group/rv-p2-two-ingress-staggered-end.yaml@end-3m-60s
+  - group/rv-t43c-half-zone-n7.yaml@60s
+  - group/rv-t43c-half-zone4-n7.yaml@60s
+  - node/rv-fable-thrash-2.yaml@60s
+  - node/rv-fable-thrash-3.yaml@60s
+  - node/rv-t412-probe-two-ingress-crash-at-end.yaml@60s
+  - node/degraded-then-ingress-cut.yaml@
+  - history/hang-59m-uncordoned.yaml@
+  - node/egress-cut-then-controller-block.yaml@no-crash
+  - node/degraded-three-lossy.yaml@40c-long-60s
+  - node/rv-p16-pr-one-3pct.yaml@60s
+  - node/rv-p16-pr-three-35.yaml@60s
+  - node/rv-p16-pr-three-45.yaml@60s
+  - node/rv-p16-pr-three-cndfor5m.yaml@
+  - node/rv-p16-c2-gap-wide.yaml@
+  - node/rv-p16-pr-all-1p5.yaml@
+  - node/rv-p16-pr-all-1p5.yaml@60s
+  - node/rv-p16-pr-five-2p5.yaml@
+  - node/rv-p16-pr-five-2p5.yaml@60s
+  - node/rv-p16-pr-half-2p5.yaml@
+  - node/rv-p16-pr-half-2p5.yaml@60s
+  - node/rv-p16-pr-half-3b.yaml@60s
+  - node/rv-p16-pr-half-3p5.yaml@
+  - node/rv-p16-pr-half-3p5.yaml@60s
+  - node/rv-p16-pr-half-3pct.yaml@60s
+  - node/rv-p16-pr-n4-two.yaml@
+  - node/rv-p16-pr-n4-two.yaml@60s
+  - node/rv-t411-probe-disarm-fall.yaml@
+  - node/rv-t411-probe-disarm-fall.yaml@60s
+  - node/rv-t411-probe-disarm-fall.yaml@cuts
+  - node/rv-t411-probe-disarm-long-tail.yaml@
+  - node/rv-t411-probe-tcf-base-compare.yaml@full8m-60s
+  - node/rv-t411-probe-tcf-under-bar.yaml@full8m-60s
+  - self/records-missing-verdicts.yaml@alerts-muted
+  - self/rv-p22-external-blip.yaml@
+  - self/rv-p22-external-blip.yaml@ext3-5m
+  - self/rv-p22-external-blip.yaml@ext3-5m30s
+  - self/rv-p22-external-blip.yaml@60s
+  - self/rv-p22-external-blip.yaml@60s-ext3-5m45s
+readers: []
+mutants:
+  - id: shifted-wrong-summary
+    file: charts/kconmon-ng/templates/_rules_self.tpl
+    old: 'kconmon-ng controller: degraded, '
+    new: 'kconmon-ng controller: wrong, '
+    cell: catalogue/45-controller-forbidden-degraded-alert.yaml@shifted

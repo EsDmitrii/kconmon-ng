@@ -1,0 +1,44 @@
+# A8's egress loss reaches the nodes one by one and leaves them one by one.
+name: uplink-upstream-staggered
+description: >-
+  uplink-trace card A10 (O11 of A8): every node loses 5% to both anchors for 30m, the onsets 45s apart
+  (@90s, @3m: 90s and 3m apart) and the ends in the same order. The per-node hold outlasts the fleet hold,
+  so only the fleet series pages, once, and no per-node series at any evaluation.
+source: uplink-trace card A.3 (A10)
+model: "3.0"
+row: [UT6b]
+tags: [slow]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 13h, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: upstream_loss, nodes: n1, pct: 5, for: 30m, seed: 1}
+  - {at: 45s, event: upstream_loss, nodes: n2, pct: 5, for: 30m, seed: 2}
+  - {at: 90s, event: upstream_loss, nodes: n3, pct: 5, for: 30m, seed: 3}
+  - {at: 135s, event: upstream_loss, nodes: n4, pct: 5, for: 30m, seed: 4}
+  - {at: 180s, event: upstream_loss, nodes: n5, pct: 5, for: 30m, seed: 5}
+  - {at: 225s, event: upstream_loss, nodes: n6, pct: 5, for: 30m, seed: 6}
+  - {at: 270s, event: upstream_loss, nodes: n7, pct: 5, for: 30m, seed: 7}
+expect:
+  - {alert: NodeUplinkDegraded, labels: {scope: node, severity: warning}, from: [10m, 16m], to: [34m, 41m]}
+profiles:
+  90s:
+    timeline:
+      - {at: 0, event: upstream_loss, nodes: n1, pct: 5, for: 30m, seed: 1}
+      - {at: 90s, event: upstream_loss, nodes: n2, pct: 5, for: 30m, seed: 2}
+      - {at: 180s, event: upstream_loss, nodes: n3, pct: 5, for: 30m, seed: 3}
+      - {at: 270s, event: upstream_loss, nodes: n4, pct: 5, for: 30m, seed: 4}
+      - {at: 360s, event: upstream_loss, nodes: n5, pct: 5, for: 30m, seed: 5}
+      - {at: 450s, event: upstream_loss, nodes: n6, pct: 5, for: 30m, seed: 6}
+      - {at: 540s, event: upstream_loss, nodes: n7, pct: 5, for: 30m, seed: 7}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {scope: node, severity: warning}, from: [10m, 18m], to: [34m, 46m]}
+  3m:
+    timeline:
+      - {at: 0, event: upstream_loss, nodes: n1, pct: 5, for: 30m, seed: 1}
+      - {at: 3m, event: upstream_loss, nodes: n2, pct: 5, for: 30m, seed: 2}
+      - {at: 6m, event: upstream_loss, nodes: n3, pct: 5, for: 30m, seed: 3}
+      - {at: 9m, event: upstream_loss, nodes: n4, pct: 5, for: 30m, seed: 4}
+      - {at: 12m, event: upstream_loss, nodes: n5, pct: 5, for: 30m, seed: 5}
+      - {at: 15m, event: upstream_loss, nodes: n6, pct: 5, for: 30m, seed: 6}
+      - {at: 18m, event: upstream_loss, nodes: n7, pct: 5, for: 30m, seed: 7}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {scope: node, severity: warning}, from: [12m, 24m], to: [34m, 54m]}

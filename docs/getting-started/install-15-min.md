@@ -12,7 +12,7 @@ this page needs the Console; that is the [next page](enable-the-console.md).
   optional: with it you get the bundled `ServiceMonitor` and alert rules; a
   [plain `scrape_config`](#no-prometheus-operator) works too.
 
-The agent needs **no added capabilities**. ICMP and MTR ride the unprivileged
+The agent needs **no added capabilities**. ICMP and uplink probes use the unprivileged
 ICMP socket that the `net.ipv4.ping_group_range` sysctl opens; the chart sets
 that sysctl (a kubelet *safe* one) along with RBAC for the controller's node
 watch. Every component drops `ALL` capabilities and passes restricted Pod
@@ -24,10 +24,9 @@ Security Standards unchanged.
     opt-out was nulling that whole block, which deleted `runAsNonRoot`,
     `runAsUser` and `seccompProfile` with it, exactly the keys a namespace
     enforcing restricted PSS demands, so the DaemonSet got rejected at
-    admission. With the sysctl off, ICMP and MTR need another door: add
-    `NET_RAW` under `agent.securityContext.capabilities` and make it
-    effective. That buys intermediate MTR hops on kernels that withhold them
-    from ping sockets, and costs you the restricted PSS profile.
+    admission. With the sysctl off, check that the host allows the agent's
+    group to open ping sockets. Otherwise uplink bursts show
+    `socket_denied`. MTR can still trace over UDP without capabilities.
 
 !!! tip "No cluster at hand?"
     `make local-up` in a repo clone brings up Minikube with Prometheus, Grafana
@@ -58,7 +57,8 @@ fails the probe while TCP and ping stay green, and with
 network that runs smaller on purpose is covered in the
 [FAQ](../faq.md#why-does-pathmtublackhole-fire-when-tcp-works-fine).
 
-Expect one controller pod plus one agent per node. The agent DaemonSet
+Expect two controller pods, a leader and a standby that the chart places on
+different nodes where it can, plus one agent per node. The agent DaemonSet
 tolerates every taint by default (`tolerations: [{operator: Exists}]`), so
 control-plane nodes get one too:
 
@@ -102,10 +102,17 @@ Open them in host firewalls and in policies of your own; under
 | `console.service.port` | `8080` | TCP | console | browsers, API clients and the kubelet's probes; only with the console on |
 | `controller.externalGateway.port` | `9443` | TCP | controller | [external agents](../external-agents.md) over TLS; only with `controller.externalGateway.enabled` |
 
-ICMP probes and MTR traces between agents use no port, so a policy has to
-allow ICMP between the agent pods. DNS checks go to the pod's resolver, or to
+Allow ICMP between agents. MTR can also use UDP from destination
+port 33434. DNS checks go to the pod's resolver, or to
 `config.checkers.dns.resolvers`, on port 53 unless a resolver entry names its
 own.
+
+**Before relying on uplink evidence**, configure two or more reachable
+anchors beyond your first router. None are configured by default. Check
+`ping_group_range` on host-network nodes. Under pod NetworkPolicy set
+`networkPolicy.uplinkEgress` for gateway discovery and `nodeCidrs` for
+peer traces unless using the chart's Cilium policies. Otherwise hops
+past the node may all look lost. See [policy details](../configuration.md#networkpolicy-and-cilium).
 
 ## Verify agents are probing
 
@@ -191,6 +198,14 @@ Otherwise import the JSON files from the repo's
 [`dashboards/`](https://github.com/EsDmitrii/kconmon-ng/tree/main/dashboards)
 directory through the Grafana UI.
 
+The Overview's *Alerts and node state* row and the Node Detail's *State of*
+row need the chart's alert rules (`prometheusRule.enabled`): they read the
+`ALERTS` and `ALERTS_FOR_STATE` series of the kconmon-ng alerts and the
+`kconmon:node_down:bool` record next to the controller's node gauges. On
+VictoriaMetrics, add vmsingle or vmselect as a Prometheus-type datasource;
+vmalert writes `ALERTS` there through its `-remoteWrite.url`, which the
+recording rules need anyway.
+
 The cluster-overview dashboard below was captured on the same stand while
 it was healthy, so this is the baseline a clean fleet gives you:
 
@@ -220,9 +235,19 @@ scrape_configs:
       - source_labels: [__meta_kubernetes_endpoint_port_name]
         regex: metrics
         action: keep
-      - source_labels: [__meta_kubernetes_pod_node_name]
+      # node on the agent targets only: the controller's node_* series carry
+      # their own node, which a target label would turn into exported_node.
+      - source_labels:
+          - __meta_kubernetes_service_label_app_kubernetes_io_component
+          - __meta_kubernetes_pod_node_name
+        regex: agent;(.+)
         target_label: node
 ```
+
+The `node` label ties each agent's `up` and series to its node, which the
+alert rules rely on when the controller is down;
+[The node label on agent targets](../metrics.md#the-node-label-on-agent-targets)
+has the same relabel for a `PodMonitor` and for VictoriaMetrics.
 
 The bundled alert rules are plain PromQL: if `PrometheusRule` is not an option
 either, lift them from the

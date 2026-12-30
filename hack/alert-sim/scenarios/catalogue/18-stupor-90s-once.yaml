@@ -1,0 +1,14 @@
+# One 90s stall of a node: processes and kernel frozen, then resume.
+name: 18-stupor-90s-once
+description: >-
+  Spec 4.1 #18. A break up to about 90s pages nothing (spec 2.4: up to 60s never pages, and a
+  single stall is below NodeLost's for 2m); it only counts as an episode for flapping. Not
+  pending: 2.5.2 is already silent here, so this guards the 3.0 rules against paging a stall.
+source: alerting design 3.0, section 4.1, entry 18; three real stalls of one node within a week
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_hang, node: n2, for: 90s, recover: resume}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

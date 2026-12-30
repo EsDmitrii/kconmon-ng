@@ -1,0 +1,36 @@
+# Sparse mesh of 20: three of the six nodes n01 probes hang for 20 minutes.
+name: sparse-dead-targets
+description: >-
+  Attribution (spec 3.4): n01 probes n02, n04, n14, n15, n17 and n20, and n02, n17 and n20 hang. Three of its
+  six outbound pairs fail, but every one of them has a lost peer at the other end, so they are left
+  out and n01 stays quiet; the three hung nodes are NodeLost. Re-pinned 16.12 (SP6) for probersPerNode 6, the
+  new default: at 4 n01 probed n02, n13, n17 and n20, and n02, n13, n17 hung. The premise (the hung nodes
+  are n01's targets) is kept, the node set moved with the plan.
+source: alerting design 3.0, section 3.4 (attribution); the 3.3 sparse plan
+model: "3.0"
+cluster: {nodes: 20, topology: sparse, prometheus: n03}
+row: [H-promtool-cap]
+# The group alerts above are off: this file pins the node verdicts themselves, which NodesUnreachable or
+# ClusterNetworkDown would collapse; the collapsed profile has them on.
+values: {prometheusRule.nodesUnreachable.enabled: false, prometheusRule.clusterNetworkDown.enabled: false, prometheusRule.zonePartition.enabled: false}
+timeline:
+  - {at: 0, event: node_hang, node: n02, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n20, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n17, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: [n02, n17, n20], scope: node, severity: warning}, from: [2m, 4m], to: [20m, 23m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: [n02, n17, n20], scope: node, severity: warning}, from: [3m, 6m], to: [20m, 24m]}
+  # With the group alerts on, the three hung nodes are one NodesUnreachable; n01 stays quiet as before.
+  collapsed:
+    values: {}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "3 nodes unreachable: n02, n17, n20"}}
+  collapsed-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [20m, 24m]}

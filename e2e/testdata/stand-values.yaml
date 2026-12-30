@@ -1,0 +1,26 @@
+---
+# Rules stand overlay (e2e/stand/stand.sh), layered on values.yaml: the 3.0 rules on and scraped
+# through the chart's ServiceMonitors, and the controller back at the chart's defaults (two replicas
+# with leader election), which values.yaml pins to one for the release suite. The replicas run on the
+# two nodes e2e/stand/kind.yaml labels for them (the control plane and worker4), one on each, so the
+# chaos scenarios choose when the leader goes down with a node.
+serviceMonitor:
+  enabled: true
+prometheusRule:
+  enabled: true
+controller:
+  replicaCount: 2
+  leaderElection: true
+  pdb:
+    enabled: true
+  nodeSelector:
+    kconmon-stand/controller: "true"
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+config:
+  checkers:
+    # On as in the chart's defaults, so a CoreDNS fault reaches the agents' DNS series.
+    dns:
+      enabled: true

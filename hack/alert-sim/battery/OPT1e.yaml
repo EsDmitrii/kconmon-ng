@@ -1,0 +1,63 @@
+# Battery of OPT1e (card target): ExternalChecksFailing writes its condition once as
+# kconmon:external_failing:ratio and the alert reads the record only for the gapBridge carry; paging is
+# unchanged. The cells are the external rows of the target card (gap, hole, bursty loss, later burst, inbound
+# loss, sparse and two-source failures, node-network-down overlap) and the TGR2, P32b and DNSR cells. The
+# operators perturb a one-source and a gapped external failure, where a lost carry or a late record shows.
+# A cell without @ runs every profile of its file (external-gap: gap90s, hole2m, hole5m, all). Ownership: task OPT1e
+# target harness.
+family: target
+card: cards/target.md
+cells:
+  - target/external-gap.yaml
+  - target/external-blip-one-source.yaml
+  - target/external-sparse-one-failure.yaml
+  - target/external-two-sources.yaml
+  - target/external-under-node-network-down.yaml
+  - target/external-nodes-recover-one-by-one.yaml
+  - target/external-bursty-loss.yaml
+  - target/external-later-burst.yaml
+  - target/external-inbound-loss.yaml
+  - target/rv-p24-e1-short-outage-resolve.yaml
+  - catalogue/31-external-down-all.yaml
+  - catalogue/31-external-down-one.yaml
+  - node/uplink-dns-external.yaml
+  - node/sparse-dead-targets.yaml
+  - target/dns-later-burst.yaml
+  - target/dns-inbound-loss.yaml
+  - target/dns-new-nodes-fail.yaml
+  - target/dns-lossy-node.yaml
+  - target/dns-bursty-loss.yaml
+  - target/dns-gap.yaml
+  - target/dns-residual-after-crashloop.yaml
+  - node/egress-cut-then-crashloop.yaml
+  - node/ff-dns-residual-after-crashloop.yaml
+  - catalogue/30-coredns-down.yaml
+  - catalogue/30-node-resolver.yaml
+  - catalogue/30-coredns-blip-60s.yaml
+base:
+  - spec: target/external-two-sources.yaml
+    subject: n2
+    # Missing scrapes cover the end of the pending failure. Also
+    # require a page when the same outage continues for two scrapes.
+    external_repair_at_resume: true
+  - spec: target/external-gap.yaml
+    subject: n4
+    # X3 itself requires one page across 5m. Overlapping 6m-11m with
+    # 10m-15m instead removes all data for 9m on the 15s grid. At 60s
+    # both outages overlap from 12m to 15m and leave seven missing scrapes.
+    combined_outage: true
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  # the cluster alerts' latch reads no earlier count: sources recovering one at a time page per node
+  - id: no-latch-history
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$hist = printf "max_over_time(kconmon:external_cluster:count[%s])"'
+    new: '$hist = printf "max_over_time(kconmon:external_cluster:count[%s] offset 1h)"'
+    cell: target/external-nodes-recover-one-by-one.yaml
+  # the last healthy evaluation is not read from the record: the stand-in never ends
+  - id: no-healthy-history
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: 'max_over_time(kconmon:external_healthy:time[%s]))" $clean $span'
+    new: 'max_over_time(kconmon:external_healthy:time[%s] offset 1h))" $clean $span'
+    cell: target/external-bursty-loss.yaml@price

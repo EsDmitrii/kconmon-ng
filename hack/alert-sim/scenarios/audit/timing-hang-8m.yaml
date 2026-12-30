@@ -1,0 +1,12 @@
+# Node hang 8m.
+name: timing-hang-8m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): missed. 3.0 target: NodeLost{n5}.
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 8m, restart_after: 0s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n1, n2, n3, n4, n6, n7], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}

@@ -1,0 +1,17 @@
+family: core
+card: cards/agent-self.md
+cells:
+  - agent/sparse-reuse-six.yaml
+base:
+  - spec: agent/sparse-reuse-six.yaml
+    subject: n5
+    anchors: {firing: 9m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  - id: stale-sparse-default
+    file: charts/kconmon-ng/templates/_rules_core.tpl
+    old: 'ternary $sparse.probersPerNode 6 (hasKey $sparse "probersPerNode")'
+    new: 'ternary $sparse.probersPerNode 4 (hasKey $sparse "probersPerNode")'
+    cell: agent/sparse-reuse-six.yaml@reuse
+    render_refusal: 'topology.sparse.probersPerNode (4) is below prometheusRule.kconmonAgentUnresponsive.minPeers (6)'

@@ -200,6 +200,25 @@ describe("pmtu in the Time Machine", () => {
     expect(m.nodes).toEqual(["a", "c"]);
   });
 
+  /* A 3.0.0 agent deletes the gauge when a probe gives no verdict: a pair that turned unreachable
+     has a clean ratio from its earlier probes and no size, which is no data, not a healthy cell.
+     Failures in the window still mark a pair, size or not. */
+  it("reads a clean pair without a current MTU as no data, and keeps a failing one", () => {
+    const fail = new Map([["a\0b", 0], ["a\0c", 0.4], ["b\0a", 0]]);
+    const mtu = new Map([["b\0a", 1500]]);
+    const probe = new Map([["a\0b", 1500], ["a\0c", 1500], ["b\0a", 1500]]);
+    const m = foldMatrix("pmtu", fail, new Map(), new Map(), new Date(0), mtu, probe);
+    expect(m.cells).toEqual([
+      { source: "a", destination: "c", failRatio: 0.4 },
+      { source: "b", destination: "a", failRatio: 0, mtuBytes: 1500, probeMtuBytes: 1500 },
+    ]);
+  });
+
+  it("keeps a clean pair without an MTU on the planes that have none", () => {
+    const m = foldMatrix("tcp", new Map([["a\0b", 0]]), new Map(), new Map(), new Date(0));
+    expect(m.cells).toEqual([{ source: "a", destination: "b", failRatio: 0 }]);
+  });
+
   /* One agent reaches a VPN peer over a 1420-byte route and a LAN peer over 1500: each pair is
      compared with its own probe size, so the VPN pair is full size and the LAN pair reduced. */
   it("compares each pair with its own probe size, not the source's largest", () => {

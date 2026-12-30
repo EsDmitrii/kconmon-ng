@@ -1,0 +1,15 @@
+# Every agent but n2's is cut from the controller and from Prometheus for 20 minutes; the probes pass.
+name: cnd-arm-agents-unscraped
+description: >-
+  Card group-cluster C13 (P15 guard, mutant "arm without the pairs term"): a NetworkPolicy in the agents'
+  namespace drops the controller's and the scrape's ports and leaves the probe ports open. The controller on n2
+  holds six agents lost on Ready nodes with Running pods and Prometheus reaches n2's agent alone, the arm's two
+  facts, but that one source sees every pair up: no ClusterNetworkDown. What pages is the agents' trouble.
+source: cards/group-cluster.md section 2 line C13, section 8 (arm without the pairs term)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: controller_cut, nodes: [n1, n3, n4, n5, n6, n7], for: 20m}
+  - {at: 0, event: scrape_gap, targets: [n1, n3, n4, n5, n6, n7], for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [12m, 13m], to: [20m30s, 21m30s]}

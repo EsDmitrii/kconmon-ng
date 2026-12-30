@@ -37,6 +37,8 @@ type TaskExecutor struct {
 	// current returns the probe set in force, which a config reload replaces; nil means the fields
 	// above, fixed at construction.
 	current func() (map[model.CheckType]checker.Checker, *checker.MTRChecker, ExternalPolicy)
+	// traces runs the episode-shaped traces a task asks for (the controller's reverse trace).
+	traces *episodeTracer
 }
 
 // ExternalPolicy is the agent's gate on destinations that are not registered peers; its zero value
@@ -139,6 +141,9 @@ func (e *TaskExecutor) Handle(ctx context.Context, req *pb.TaskRequest) {
 // blocks on a semaphore and does no reporting, so tests and Handle can both use.
 func (e *TaskExecutor) executeOne(ctx context.Context, req *pb.TaskRequest) *pb.TaskResult {
 	checkType := model.CheckType(req.GetCheckType())
+	if checkType == model.CheckMTR && req.GetTrace() != nil {
+		return e.requestedTrace(req)
+	}
 	checkers, mtr, external := e.probes()
 
 	target := e.targetFromRequest(req)
@@ -162,7 +167,7 @@ func (e *TaskExecutor) executeOne(ctx context.Context, req *pb.TaskRequest) *pb.
 		}
 		// On-demand MTR deliberately bypasses the scheduler's TryAcquire cooldown: an operator explicitly
 		// asked for this trace now.
-		result = mtr.Check(ctx, target)
+		result = mtr.CheckCycles(ctx, target, int(req.GetMtrCycles()))
 	case model.CheckDNS, model.CheckHTTP:
 		// NodeLocal checks ignore the target; run the agent's configured check.
 		c, ok := checkers[checkType]
@@ -176,9 +181,9 @@ func (e *TaskExecutor) executeOne(ctx context.Context, req *pb.TaskRequest) *pb.
 			return e.errorResult(req, fmt.Errorf("check type %q not enabled on this agent", checkType))
 		}
 		result = c.Check(ctx, target)
-	case model.CheckExternal:
+	case model.CheckExternal, model.CheckUplink:
 		// "external" is the wrapper type of a CONTINUOUS assignment sweep, not something an operator can
-		// ask for on demand.
+		// ask for on demand; "uplink" is the node's own series, with no target to ask about.
 		return e.errorResult(req, fmt.Errorf("check type %q is not valid for an on-demand task", checkType))
 	default:
 		return e.errorResult(req, fmt.Errorf("unknown check type %q", req.GetCheckType()))

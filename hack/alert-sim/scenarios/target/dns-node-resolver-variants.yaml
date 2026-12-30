@@ -1,0 +1,55 @@
+# One node's resolver, or one source's external target, fails for 10 minutes under the spec 38-40 setups.
+name: dns-node-resolver-variants
+description: >-
+  Spec 4.1 #38-40 for the target alerts: with zone-only detail, with agents on the host network, and
+  with the agent restarting mid-incident (its counters reset), one node's failure is still one
+  DNSChecksFailing or ExternalChecksFailing, and the cluster alerts stay silent.
+source: alerting design 3.0, section 4.1, entries 38-40
+model: "3.0"
+cluster: {nodes: 7, zones: 2, detail: zone-only, external_targets: [api-gw]}
+values: {serviceMonitor.enabled: true}
+timeline:
+  - {at: 0, event: dns_fail, node: n4, for: 10m}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, detail: zone-only}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  "hostnet":
+    cluster: {detail: full, hostNetwork: true, external_targets: [api-gw]}
+  "60s-hostnet":
+    cluster: {detail: full, hostNetwork: true, scrape: 60s, dedup: 60s, external_targets: [api-gw]}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  "restart":
+    cluster: {detail: full, external_targets: [api-gw]}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 10m}
+      - {at: 4m, event: agent_crash, node: n4, restart_after: 10s}
+  "60s-restart":
+    cluster: {detail: full, scrape: 60s, dedup: 60s, external_targets: [api-gw]}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 10m}
+      - {at: 4m, event: agent_crash, node: n4, restart_after: 10s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}
+  "ext-zoneonly":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 10m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+  "ext-hostnet":
+    cluster: {detail: full, hostNetwork: true, external_targets: [api-gw]}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 10m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+  "ext-restart":
+    cluster: {detail: full, external_targets: [api-gw]}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 10m}
+      - {at: 4m, event: agent_crash, node: n4, restart_after: 10s}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}

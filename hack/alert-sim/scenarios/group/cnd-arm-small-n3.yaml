@@ -1,0 +1,21 @@
+# N = 3: the pod network dead on two of three nodes, Prometheus and the controller on the third.
+name: cnd-arm-small-n3
+description: >-
+  Card group-cluster C14 (P15 guard): two lost nodes are under the arm's floor of three, so the page is what
+  it is today: NodeNetworkDown{n2} from the one measured source and one KconmonAgentsMissing. The arm must
+  not move it.
+source: cards/group-cluster.md section 2 line C14, section 4.2
+model: "3.0"
+cluster: {nodes: 3, controller: {nodes: [n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n1, for: 20m}
+  - {at: 0, event: pod_net_down, node: n3, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [6m, 8m], to: [20m, 22m]}
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [11m, 13m30s], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [7m, 11m], to: [20m, 24m]}
+      - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [12m, 16m], to: [20m, 24m]}

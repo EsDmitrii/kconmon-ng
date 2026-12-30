@@ -1,0 +1,72 @@
+# Task PMT (sweep D7, D8): a pair younger than 30m divides its 30m failure share by the probes of a full
+# window (ZonePathMTUBlackHole no longer starts on 6m of history), and the pairs of a destination whose Node was
+# deleted leave the verdict (PathMTUBlackHole no longer pages on a removed peer). Every PM3, ZPM and PMR2 cell
+# stays: the removed source, the hung source, the small zone, the VPN singleton, the zone order.
+family: pmtu
+card: pmtu
+cells:
+  - pair/pmtu-young.yaml
+  - pair/pmtu-dest-removed.yaml
+  - node/pmtu-removed-controller-gap.yaml
+  - pair/pmtu-vpn-singleton.yaml
+  # B1: one of the two nodes of a zone (S1, S2, 15s and 60s), a node of a single-zone cluster of 4 or 3 reduced
+  # both ways (15s and 60s at 4); controls three-node zone, n4-out, n6-both (page), both nodes of the two-node
+  # zone and two one-node sites (silent)
+  - pair/pmtu-node-small-zone.yaml
+  # the removed source: NPMTU ends gapBridge after the departure (15s, 60s), the size arm, a pair hole's
+  # source; a hung source under a degraded controller keeps its verdict
+  - node/pmtu-node-removed.yaml
+  # H1 (15s, 60s), H3 (long, long-60s): a hung source keeps its verdict
+  - node/pmtu-node-hang.yaml
+  # every other PMTU cell, both changes beside them: the size arm's S1-S8 and the zone pair exclusion (S3,
+  # S4), the pair record's cells without results (H2, a blocked pair, R5), R1-R6, E1, E2, the stray, H5
+  - pair/pmtu-node-smaller-mtu.yaml
+  - node/pmtu-node-two-node-zone.yaml
+  - node/pmtu-zones-for-floor.yaml
+  - pair/pmtu-pair-peer-hang.yaml
+  - node/pmtu-pair-unreachable.yaml
+  - node/pmtu-node-one-by-one.yaml
+  - pair/pmtu-recover.yaml
+  - pair/pmtu-ecmp.yaml
+  - pair/pmtu-stray-after-fix.yaml
+  - node/pmtu-starve-burst.yaml
+  - catalogue/29-pmtu-node.yaml
+  - catalogue/29-pmtu-pair.yaml
+  - catalogue/29-pmtu-zones.yaml
+  # B2 (and its @scrape): 60s of loss, then Prometheus down or every scrape missed for 5m: silent. B1 is
+  # pmtu-pair-peer-hang.yaml@source above: one PathMTUBlackHole through the source's hang
+  - pair/short-loss-then-gap.yaml
+base:
+  - spec: node/pmtu-node-removed.yaml
+    subject: n5
+  - spec: pair/pmtu-node-small-zone.yaml
+    subject: n001
+  - spec: pair/pmtu-dest-removed.yaml
+    subject: n3
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+override:
+  pmtu-node-removed.O4-crash-subject.tail: {skip: "n/a: n5 is drained and removed at 15m, so the tail has no agent pod on n5 to crash"}
+  pmtu-node-removed.60s.O4-crash-subject.tail: {skip: "as pmtu-node-removed.O4-crash-subject.tail"}
+readers: []
+mutants:
+  - id: young-pair-share
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{- $den := printf "((%s + on %s clamp_min(%v - (%s unless on %s %s (%s offset 30m)), 0)) or %s)" $iall $k (divf 1800000.0 (float64 $ivMs)) $iall $k $by $all $iall -}}'
+    new: '{{- $den := $iall -}}'
+    cell: pair/pmtu-young.yaml@zones
+  - id: young-pair-share-node
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{- $den := printf "((%s + on %s clamp_min(%v - (%s unless on %s %s (%s offset 30m)), 0)) or %s)" $iall $k (divf 1800000.0 (float64 $ivMs)) $iall $k $by $all $iall -}}'
+    new: '{{- $den := $iall -}}'
+    cell: pair/pmtu-young.yaml@
+  - id: deleted-destination-kept
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      unless on (destination_node) label_replace({{ include "kconmon-ng.pmtu.deleted" . }}, "destination_node", "$1", "node", "(.*)")
+    new: ""
+    cell: pair/pmtu-dest-removed.yaml@
+  - id: rebooted-destination-cut
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: 'label_replace({{ include "kconmon-ng.pmtu.deleted" . }}, "destination_node"'
+    new: 'label_replace({{ include "kconmon-ng.pmtu.gone" . }}, "destination_node"'
+    cell: pair/pmtu-dest-removed.yaml@reboot

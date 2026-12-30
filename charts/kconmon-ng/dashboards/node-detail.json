@@ -17,6 +17,829 @@
         "x": 0,
         "y": 0
       },
+      "id": 36,
+      "panels": [],
+      "title": "State of $node",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "1 while the node is in the NodeLost or NodeNetworkDown condition (kconmon:node_down:bool), before the alert's for and under a group alert too.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 1
+      },
+      "id": 37,
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "no"
+                },
+                "1": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "DOWN"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(ceil(kconmon:node_down:bool{node=\"$node\"}))",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Down condition"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "The node's Ready condition, from the controller's node informer.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 1
+      },
+      "id": 38,
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [
+            {
+              "options": {
+                "1": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "Ready"
+                },
+                "0": {
+                  "color": "red",
+                  "index": 1,
+                  "text": "NotReady"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(kconmon_ng_node_ready{node=\"$node\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Ready"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Cordoned (spec.unschedulable) during drains and maintenance.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      },
+      "id": 39,
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [
+            {
+              "options": {
+                "1": {
+                  "color": "green",
+                  "index": 0,
+                  "text": "yes"
+                },
+                "0": {
+                  "color": "blue",
+                  "index": 1,
+                  "text": "cordoned"
+                }
+              },
+              "type": "value"
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max(kconmon_ng_node_schedulable{node=\"$node\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "title": "Schedulable"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "The agent's presence at the controller: registered, lost (gone without a goodbye), departed (graceful stop), absent (no pod), not_expected.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      },
+      "id": 40,
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "registered"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "lost"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "departed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "absent"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "not_expected"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "name",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max by (state) (kconmon_ng_node_agent{node=\"$node\"} == 1)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "title": "Agent"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "The agent pod on the node, from the controller's pod informer.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      },
+      "id": 41,
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ready"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "not_ready"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "crashloop"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pending"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "none"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "name",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max by (state) (kconmon_ng_node_agent_pod{node=\"$node\"} == 1)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "title": "Agent pod"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "kconmon-ng alerts firing with this node as node, source or destination.",
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      },
+      "id": 42,
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 0,
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "count(ALERTS{alertname=~\"${alerts}\", alertstate=\"firing\", node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", alertstate=\"firing\", source_node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", alertstate=\"firing\", destination_node=\"$node\"}) or vector(0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "legendFormat": "firing"
+        }
+      ],
+      "title": "Alerts firing on $node"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "description": "Firing and pending kconmon-ng alerts on this node or its pairs, and the cluster, zone and node-group alerts, which hold the node alerts back while they fire.",
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "id": 43,
+      "type": "table",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Active since"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "0": {
+                        "index": 0,
+                        "text": "-"
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Severity"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "critical": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "warning": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "info": {
+                        "color": "blue",
+                        "index": 2
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "firing": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "pending": {
+                        "color": "yellow",
+                        "index": 1
+                      }
+                    },
+                    "type": "value"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": false,
+            "displayName": "Severity"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "(ALERTS{alertname=~\"${alerts}\", node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", source_node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", destination_node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", scope=~\"cluster|zones|nodes\"}) * ignoring (alertstate) group_left ALERTS_FOR_STATE{alertname=~\"${alerts}\"} * 1000 or 0 * (ALERTS{alertname=~\"${alerts}\", node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", source_node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", destination_node=\"$node\"} or ALERTS{alertname=~\"${alerts}\", scope=~\"cluster|zones|nodes\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "title": "Alerts on $node and the group alerts",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "alertgroup": true,
+              "namespace": true,
+              "job": true,
+              "instance": true,
+              "pod": true,
+              "container": true,
+              "endpoint": true,
+              "service": true,
+              "prometheus": true,
+              "prometheus_replica": true
+            },
+            "indexByName": {
+              "severity": 0,
+              "alertname": 1,
+              "alertstate": 2,
+              "scope": 3,
+              "node": 4,
+              "source_node": 5,
+              "destination_node": 6,
+              "source_zone": 7,
+              "destination_zone": 8,
+              "host": 9,
+              "resolver": 10,
+              "target": 11,
+              "Value": 12
+            },
+            "renameByName": {
+              "severity": "Severity",
+              "alertname": "Alert",
+              "alertstate": "State",
+              "scope": "Scope",
+              "node": "Node",
+              "source_node": "Source",
+              "destination_node": "Destination",
+              "source_zone": "Source zone",
+              "destination_zone": "Destination zone",
+              "host": "Host",
+              "resolver": "Resolver",
+              "target": "Target",
+              "Value": "Active since"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 11
+      },
       "id": 1,
       "panels": [],
       "title": "$node summary",
@@ -32,7 +855,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 1
+        "y": 12
       },
       "id": 2,
       "type": "stat",
@@ -98,7 +921,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 1
+        "y": 12
       },
       "id": 3,
       "type": "stat",
@@ -172,7 +995,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 1
+        "y": 12
       },
       "id": 4,
       "type": "stat",
@@ -246,7 +1069,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 1
+        "y": 12
       },
       "id": 5,
       "type": "stat",
@@ -320,7 +1143,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 1
+        "y": 12
       },
       "id": 6,
       "type": "stat",
@@ -394,7 +1217,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 1
+        "y": 12
       },
       "id": 7,
       "type": "stat",
@@ -456,7 +1279,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 5
+        "y": 16
       },
       "id": 8,
       "panels": [],
@@ -473,7 +1296,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 6
+        "y": 17
       },
       "id": 9,
       "type": "timeseries",
@@ -576,7 +1399,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 6
+        "y": 17
       },
       "id": 10,
       "type": "timeseries",
@@ -674,7 +1497,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 14
+        "y": 25
       },
       "id": 11,
       "type": "timeseries",
@@ -777,7 +1600,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 14
+        "y": 25
       },
       "id": 12,
       "type": "timeseries",
@@ -872,7 +1695,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 33
       },
       "id": 13,
       "panels": [],
@@ -889,7 +1712,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 23
+        "y": 34
       },
       "id": 14,
       "type": "timeseries",
@@ -992,7 +1815,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 23
+        "y": 34
       },
       "id": 15,
       "type": "timeseries",
@@ -1090,7 +1913,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 31
+        "y": 42
       },
       "id": 16,
       "type": "timeseries",
@@ -1193,7 +2016,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 31
+        "y": 42
       },
       "id": 17,
       "type": "timeseries",
@@ -1288,7 +2111,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 39
+        "y": 50
       },
       "id": 18,
       "panels": [],
@@ -1305,7 +2128,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 40
+        "y": 51
       },
       "id": 19,
       "type": "timeseries",
@@ -1404,7 +2227,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 40
+        "y": 51
       },
       "id": 20,
       "type": "timeseries",
@@ -1503,7 +2326,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 40
+        "y": 51
       },
       "id": 21,
       "type": "timeseries",
@@ -1602,7 +2425,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 48
+        "y": 59
       },
       "id": 22,
       "type": "timeseries",
@@ -1712,7 +2535,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 48
+        "y": 59
       },
       "id": 23,
       "type": "timeseries",
@@ -1810,7 +2633,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 48
+        "y": 59
       },
       "id": 24,
       "type": "timeseries",
@@ -1903,7 +2726,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 56
+        "y": 67
       },
       "id": 25,
       "panels": [],
@@ -1920,7 +2743,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 57
+        "y": 68
       },
       "id": 26,
       "type": "timeseries",
@@ -2019,7 +2842,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 57
+        "y": 68
       },
       "id": 27,
       "type": "timeseries",
@@ -2129,7 +2952,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 57
+        "y": 68
       },
       "id": 28,
       "type": "table",
@@ -2209,7 +3032,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 65
+        "y": 76
       },
       "id": 29,
       "panels": [],
@@ -2226,7 +3049,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 66
+        "y": 77
       },
       "id": 30,
       "type": "table",
@@ -2590,7 +3413,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 76
+        "y": 87
       },
       "id": 31,
       "panels": [],
@@ -2606,7 +3429,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 77
+        "y": 88
       },
       "id": 32,
       "type": "table",
@@ -2621,7 +3444,17 @@
             "inspect": false
           },
           "decimals": 0,
-          "mappings": [],
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "index": 0,
+                  "text": "not measured"
+                }
+              },
+              "type": "value"
+            }
+          ],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -2654,7 +3487,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "min by (destination_node) (min_over_time(kconmon_ng_pmtu_bytes{source_node=\"$node\"}[10m]))",
+          "expr": "min by (destination_node) (min_over_time(kconmon_ng_pmtu_bytes{source_node=\"$node\"}[10m])) or 0 * max by (destination_node) (kconmon_ng_probe_intended{source_node=\"$node\"})",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -2662,7 +3495,7 @@
         }
       ],
       "title": "Path MTU from $node to each peer (bytes)",
-      "description": "Smallest path MTU from $node to each peer in 10m, the size PathMTUBlackHole names: behind ECMP the last probe may have crossed at full size on a good next hop. Below the interface MTU with black-hole probes beside it is a black hole; without them it is a reduced path that ICMP frag-needed reports correctly.",
+      "description": "Smallest path MTU from $node to each peer in 10m, the size PathMTUBlackHole names: behind ECMP the last probe may have crossed at full size on a good next hop. Below the interface MTU with black-hole probes beside it is a black hole; without them it is a reduced path that ICMP frag-needed reports correctly. A planned peer with no verdict in 10m (unreachable, or the pmtu plane off) reads not measured.",
       "transformations": [
         {
           "id": "organize",
@@ -2688,7 +3521,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 77
+        "y": 88
       },
       "id": 33,
       "type": "timeseries",
@@ -2785,7 +3618,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 85
+        "y": 96
       },
       "id": 34,
       "type": "table",
@@ -2800,7 +3633,17 @@
             "inspect": false
           },
           "decimals": 0,
-          "mappings": [],
+          "mappings": [
+            {
+              "options": {
+                "0": {
+                  "index": 0,
+                  "text": "not measured"
+                }
+              },
+              "type": "value"
+            }
+          ],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -2833,7 +3676,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "min by (source_node) (min_over_time(kconmon_ng_pmtu_bytes{destination_node=\"$node\"}[10m]))",
+          "expr": "min by (source_node) (min_over_time(kconmon_ng_pmtu_bytes{destination_node=\"$node\"}[10m])) or 0 * max by (source_node) (kconmon_ng_probe_intended{destination_node=\"$node\"})",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -2841,7 +3684,7 @@
         }
       ],
       "title": "Path MTU into $node from each peer (bytes)",
-      "description": "Smallest path MTU from each peer to $node in 10m, so a black hole on one of several ECMP next hops stays visible: a black hole in front of this node shows up here, on its own dashboard, even when its outbound paths are clean.",
+      "description": "Smallest path MTU from each peer to $node in 10m, so a black hole on one of several ECMP next hops stays visible: a black hole in front of this node shows up here, on its own dashboard, even when its outbound paths are clean. A planned peer with no verdict in 10m (unreachable, or the pmtu plane off) reads not measured.",
       "transformations": [
         {
           "id": "organize",
@@ -2867,7 +3710,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 85
+        "y": 96
       },
       "id": 35,
       "type": "timeseries",
@@ -3006,6 +3849,26 @@
         "skipUrlSync": false,
         "sort": 1,
         "type": "query"
+      },
+      {
+        "current": {
+          "selected": false,
+          "text": "ClusterNetworkDown|ClusterNetworkDegraded|ZonePartition|NodesUnreachable|NodeNetworkDown|NodeLost|NodeNetworkDegraded|NodeUplinkDegraded|NodeNetworkLossChronic|NodeNetworkFlapping|NodePathMTUBlackHole|KconmonAgentUnresponsive|KconmonAgentsMissing|KconmonAgentStarved|KconmonAgentNotReporting|PairNetworkDown|TCPChecksFailing|UDPLossHigh|PathMTUBlackHole|ZonePathMTUBlackHole|TCPProbesFailingClusterWide|DNSFailingClusterWide|DNSChecksFailing|ExternalTargetDown|ExternalChecksFailing|KconmonControllerDown|KconmonRecordsMissing|KconmonControllerNotScraped|KconmonControllerDegraded|KconmonExternalAgentDown|KconmonConsoleDown|KconmonConsoleIngesterDisconnected|KconmonConsoleStoreErrors|KconmonConsoleWebhookDeliveryFailing",
+          "value": "ClusterNetworkDown|ClusterNetworkDegraded|ZonePartition|NodesUnreachable|NodeNetworkDown|NodeLost|NodeNetworkDegraded|NodeUplinkDegraded|NodeNetworkLossChronic|NodeNetworkFlapping|NodePathMTUBlackHole|KconmonAgentUnresponsive|KconmonAgentsMissing|KconmonAgentStarved|KconmonAgentNotReporting|PairNetworkDown|TCPChecksFailing|UDPLossHigh|PathMTUBlackHole|ZonePathMTUBlackHole|TCPProbesFailingClusterWide|DNSFailingClusterWide|DNSChecksFailing|ExternalTargetDown|ExternalChecksFailing|KconmonControllerDown|KconmonRecordsMissing|KconmonControllerNotScraped|KconmonControllerDegraded|KconmonExternalAgentDown|KconmonConsoleDown|KconmonConsoleIngesterDisconnected|KconmonConsoleStoreErrors|KconmonConsoleWebhookDeliveryFailing"
+        },
+        "description": "The alerts kconmon-ng 3.0 ships, for the alert panels: other charts' alerts carry node labels too.",
+        "hide": 2,
+        "name": "alerts",
+        "options": [
+          {
+            "selected": true,
+            "text": "ClusterNetworkDown|ClusterNetworkDegraded|ZonePartition|NodesUnreachable|NodeNetworkDown|NodeLost|NodeNetworkDegraded|NodeUplinkDegraded|NodeNetworkLossChronic|NodeNetworkFlapping|NodePathMTUBlackHole|KconmonAgentUnresponsive|KconmonAgentsMissing|KconmonAgentStarved|KconmonAgentNotReporting|PairNetworkDown|TCPChecksFailing|UDPLossHigh|PathMTUBlackHole|ZonePathMTUBlackHole|TCPProbesFailingClusterWide|DNSFailingClusterWide|DNSChecksFailing|ExternalTargetDown|ExternalChecksFailing|KconmonControllerDown|KconmonRecordsMissing|KconmonControllerNotScraped|KconmonControllerDegraded|KconmonExternalAgentDown|KconmonConsoleDown|KconmonConsoleIngesterDisconnected|KconmonConsoleStoreErrors|KconmonConsoleWebhookDeliveryFailing",
+            "value": "ClusterNetworkDown|ClusterNetworkDegraded|ZonePartition|NodesUnreachable|NodeNetworkDown|NodeLost|NodeNetworkDegraded|NodeUplinkDegraded|NodeNetworkLossChronic|NodeNetworkFlapping|NodePathMTUBlackHole|KconmonAgentUnresponsive|KconmonAgentsMissing|KconmonAgentStarved|KconmonAgentNotReporting|PairNetworkDown|TCPChecksFailing|UDPLossHigh|PathMTUBlackHole|ZonePathMTUBlackHole|TCPProbesFailingClusterWide|DNSFailingClusterWide|DNSChecksFailing|ExternalTargetDown|ExternalChecksFailing|KconmonControllerDown|KconmonRecordsMissing|KconmonControllerNotScraped|KconmonControllerDegraded|KconmonExternalAgentDown|KconmonConsoleDown|KconmonConsoleIngesterDisconnected|KconmonConsoleStoreErrors|KconmonConsoleWebhookDeliveryFailing"
+          }
+        ],
+        "query": "ClusterNetworkDown|ClusterNetworkDegraded|ZonePartition|NodesUnreachable|NodeNetworkDown|NodeLost|NodeNetworkDegraded|NodeUplinkDegraded|NodeNetworkLossChronic|NodeNetworkFlapping|NodePathMTUBlackHole|KconmonAgentUnresponsive|KconmonAgentsMissing|KconmonAgentStarved|KconmonAgentNotReporting|PairNetworkDown|TCPChecksFailing|UDPLossHigh|PathMTUBlackHole|ZonePathMTUBlackHole|TCPProbesFailingClusterWide|DNSFailingClusterWide|DNSChecksFailing|ExternalTargetDown|ExternalChecksFailing|KconmonControllerDown|KconmonRecordsMissing|KconmonControllerNotScraped|KconmonControllerDegraded|KconmonExternalAgentDown|KconmonConsoleDown|KconmonConsoleIngesterDisconnected|KconmonConsoleStoreErrors|KconmonConsoleWebhookDeliveryFailing",
+        "skipUrlSync": true,
+        "type": "constant"
       }
     ]
   },

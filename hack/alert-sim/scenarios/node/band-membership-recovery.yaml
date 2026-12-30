@@ -1,0 +1,25 @@
+name: band-membership-recovery
+description: >-
+  Adding two healthy peers does not resolve a cut. When n3 actually
+  recovers at 25m only two of the original six paths remain down.
+  Drop the node page and page both remaining pairs on their own timers.
+source: P6-membership and node/partial-cut-after-nnd below-band
+model: "3.0"
+cluster: {nodes: 9, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 50m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2], for: 40m}
+  - {at: 0, event: pair_block, a: n5, b: n3, for: 25m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+  - {at: 15m, event: node_add, node: n8, pull: 60s}
+  - {at: 15m, event: node_add, node: n9, pull: 60s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [25m, 26m30s]}
+  - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2], scope: pair, severity: warning}, from: [28m30s, 30m30s], to: [40m30s, 42m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [28m30s, 30m30s], to: [40m30s, 42m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [27m, 29m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2], scope: pair, severity: warning}, from: [30m, 34m], to: [41m, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [30m, 34m], to: [41m, 47m]}

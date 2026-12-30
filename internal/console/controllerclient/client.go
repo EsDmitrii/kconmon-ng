@@ -12,10 +12,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
 
 // ErrUnavailable is returned when the controller kept answering 503
@@ -246,6 +249,8 @@ type DiagnoseRequest struct {
 	// DestinationAddress carries the address an external destination is probed at.
 	DestinationKind    string `json:"destinationKind,omitempty"`
 	DestinationAddress string `json:"destinationAddress,omitempty"`
+	// Cycles is how many cycles an mtr runs; 0 is the agent's default (10).
+	Cycles int `json:"cycles,omitempty"`
 }
 
 // DestinationKindExternal is DiagnoseRequest.DestinationKind's non-node value; a deliberate copy,
@@ -341,8 +346,8 @@ func (c *Client) tryDiagnose(ctx context.Context, hc *http.Client, body []byte, 
 	ctx, cancel := context.WithTimeout(ctx, timeout+diagnoseCtxSlack)
 	defer cancel()
 
-	url := c.base + "/api/v1/diagnostics?timeout=" + strconv.Itoa(int(timeout.Seconds()))
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	endpoint := c.base + "/api/v1/diagnostics?timeout=" + strconv.Itoa(int(timeout.Seconds()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -467,11 +472,34 @@ func (c *Client) tryPutExternalChecks(ctx context.Context, hc *http.Client, body
 	return data, resp.StatusCode, nil
 }
 
+// traceListBodyBytes bounds GET /api/v1/traces: the leader's ring holds at most 8 MiB of reports.
+const traceListBodyBytes = 16 << 20
+
+// Traces reads the leader's ring of episode traces that started at or after since (all when zero),
+// oldest first. A controller that does not advertise "traces" has no such endpoint.
+func (c *Client) Traces(ctx context.Context, since time.Time) ([]model.TraceReport, error) {
+	path := "/api/v1/traces"
+	if !since.IsZero() {
+		path += "?since=" + url.QueryEscape(since.UTC().Format(time.RFC3339))
+	}
+	var out struct {
+		Traces []model.TraceReport `json:"traces"`
+	}
+	if err := c.getJSONLimit(ctx, path, &out, traceListBodyBytes); err != nil {
+		return nil, err
+	}
+	return out.Traces, nil
+}
+
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	return c.getJSONLimit(ctx, path, out, maxBodyBytes)
+}
+
+func (c *Client) getJSONLimit(ctx context.Context, path string, out any, limit int64) error {
 	ladder := newRetryLadder()
 	for {
 		hc, _ := c.clientsFor(ladder.attempt)
-		status, errBody, err := c.tryOnce(ctx, hc, path, out)
+		status, errBody, err := c.tryOnce(ctx, hc, path, out, limit)
 		switch {
 		case err == nil && status == http.StatusOK:
 			return nil
@@ -493,7 +521,7 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 
 // tryOnce issues one GET; for a non-200 it returns the start of the body, which is how a standby
 // is told apart from other 503s.
-func (c *Client) tryOnce(ctx context.Context, hc *http.Client, path string, out any) (status int, errBody []byte, err error) {
+func (c *Client) tryOnce(ctx context.Context, hc *http.Client, path string, out any, limit int64) (status int, errBody []byte, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, http.NoBody)
 	if err != nil {
 		return 0, nil, err
@@ -508,7 +536,7 @@ func (c *Client) tryOnce(ctx context.Context, hc *http.Client, path string, out 
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyBytes))
 		return resp.StatusCode, errBody, nil
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBodyBytes)).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, limit)).Decode(out); err != nil {
 		return resp.StatusCode, nil, fmt.Errorf("decode: %w", err)
 	}
 	return resp.StatusCode, nil, nil

@@ -1,0 +1,13 @@
+# Two of zone-b's four nodes lose every pair with zone-a, where Prometheus and the controller run.
+name: two-nodes-cut-from-zone
+description: >-
+  Seen from zone-a, two nodes are cut off: not scraped, their agents lost, the nodes Ready. Zone-b's
+  scraped nodes still reach zone-a, so the zone pair is healthy the other way and this is no split:
+  NodesUnreachable names the two.
+source: alerting design 3.0, section 3.5 (ZonePartition, NodesUnreachable)
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: pair_block, a: [n1, n2, n3, n4], b: [n7, n8], for: 20m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "2 nodes unreachable: n7, n8"}}

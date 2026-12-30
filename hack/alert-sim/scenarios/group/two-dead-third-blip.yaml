@@ -1,0 +1,20 @@
+# Two of seven nodes hang 20 minutes; a third is cut both ways (probes) for 45 seconds at 8m.
+name: two-dead-third-blip
+description: >-
+  A 45-second break of a third node makes strict ClusterNetworkDown true for about a minute: shorter than
+  its for, so it does not page, it arms no hysteresis, and NodesUnreachable keeps paging (its suppression
+  waits for the cluster condition to hold for min(for, for)). One page for the event.
+source: alerting design 3.0, sections 2.1 and 2.4; re-review N2 and O2
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 8m, event: iptables, node: n3, direction: both, scope: probes, for: 45s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [20m, 24m]}

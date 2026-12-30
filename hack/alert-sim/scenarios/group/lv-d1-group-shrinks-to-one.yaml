@@ -1,0 +1,95 @@
+name: lv-d1-group-shrinks-to-one
+description: 'Levels card line D1 (L3): n5 and n6 die, n6 is back at 10m, n5 stays down to 25m: NodesUnreachable only, to
+  n5''s End; NodeLost silent (row 3). @cap (D2): n5 down to 50m, past the 30m hold: NU to the cap, then NodeLost{n5} to
+  the End.'
+source: cards/levels.md section 2, line D1
+model: '3.0'
+row: L3
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+expect: &id001
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [25m, 26m30s]
+profiles:
+  stand:
+    cluster:
+      node_grace: 50s
+      evict_grace: 0s
+      eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}
+    expect: *id001
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [25m, 29m]
+  cap:
+    cluster: {duration: 58m}
+    timeline: &id002
+    - {at: 0, event: node_hang, node: n5, for: 50m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 4m30s]
+      to: [40m, 41m30s]
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [40m, 42m30s]
+      to: [50m, 51m30s]
+  cap-60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 58m}
+    timeline: *id002
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [40m, 42m]
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [40m, 43m]
+      to: [50m, 54m]
+  # X2: a 5m rule hole inside the hold keeps the one NodesUnreachable page and NodeLost silent (spec 2.2).
+  hole5m:
+    timeline:
+    - {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+    - {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+    - {at: 15m, event: rule_hole, for: 5m}
+    expect: *id001
+  # The summary names the node left (card section 4). The oracle compares an annotation from the latest start
+  # in `from` on, so the wide `from` puts the assertion inside the hold, where n5 is the one node left.
+  summary:
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 12m]
+      to: [25m, 26m30s]
+      annotations: {summary: '1 nodes unreachable: n5', nodes: n5}
+  # Three minutes apart is U2. The first hang pages on its own
+  # before the second joins. Both pages must cover the handover.
+  onset3m:
+    timeline: &join3m
+      - {at: 0s, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+      - {at: 3m, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+    expect:
+      - {alert: NodeLost, engine: prometheus, labels: {node: n5, scope: node, severity: warning}, from: 4m, to: 6m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 25m30s}
+      - {alert: NodeLost, engine: vmalert, labels: {node: n5, scope: node, severity: warning}, from: 4m, to: 7m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 26m30s}
+    handover:
+      - {from: NodeLost, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}
+  onset3m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: *join3m
+    expect:
+      - {alert: NodeLost, engine: prometheus, labels: {node: n5, scope: node, severity: warning}, from: 4m30s, to: 6m30s}
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 25m30s}
+      - {alert: NodeLost, engine: vmalert, labels: {node: n5, scope: node, severity: warning}, from: 4m30s, to: 8m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 7m30s, to: 27m}
+    handover:
+      - {from: NodeLost, to: NodesUnreachable, max_gap: 1e, max_overlap: {prometheus: 1e, vmalert: 2e}}

@@ -1,0 +1,158 @@
+# Battery of UT6b (cards/uplink-trace.md Amendment 1: NodeUplinkDegraded, the verdict record, its fleet
+# form, the five reader terms). Cells are A1-A21 of A.3 as UT5 seeded them; the 12h and 26h history seeds
+# run at 60s only (coordinator 12.12, UT5 question 3). The operators perturb A1 and A3 as A.3 places them;
+# the mutants are A.4's rule mutants (the agent-side ones, late bursts and never-answered anchors, are T2's
+# Go tests).
+family: degraded
+card: cards/uplink-trace.md
+cells:
+  # Each file runs with every profile: A1 (30.11, 15s and @60s); A2 (11.11 and UT6a's profiles, @60s);
+  # A3 and @mixed; A4 (5%, @8pct, @policed, @long); A5 (and UT6a's @U7); A6 (@segment, @no-anchors); A7;
+  # A8 (and UT6a's @U8); A9; A10 (@90s, @3m); A11 (@pod-net, @iptables); A12; A13 (@pending); A14 (its
+  # render half is chart-render-check's); A15 (known, backlog uplink-band); A16; A17; A18 (@x0.5, @x0.8,
+  # @x1, @x1.2, @x4, @step, and @tcp: A1's TCP-only pairs on seven nodes, under
+  # TCPProbesFailingClusterWide's share); A19; A20 (@20m, @alone, @alone-20m); A21.
+  - history/uplink-adm-kuber-10-3011.yaml
+  - history/uplink-adm-kuber-10-1111.yaml
+  - node/uplink-private-net.yaml
+  - node/uplink-young.yaml
+  - node/uplink-gateway-policed.yaml
+  - node/uplink-gateway-silent.yaml
+  - node/uplink-cut.yaml
+  - node/uplink-upstream-wide.yaml
+  - node/uplink-anchor-down.yaml
+  - node/uplink-upstream-staggered.yaml
+  - node/uplink-node-trouble.yaml
+  - node/uplink-agent-starve.yaml
+  - node/uplink-agent-missing.yaml
+  - node/uplink-pairs-race.yaml
+  - node/uplink-band.yaml
+  - node/uplink-dns-external.yaml
+  - node/uplink-short-episodes.yaml
+  - node/uplink-hover.yaml
+  - node/uplink-anchor-blocked.yaml
+  - node/uplink-planned-reboot.yaml
+  - node/uplink-gateway-1pct.yaml
+  # Review blockers B1 (a scrape gap on every target) and B2 (a brief fast majority), with controls
+  - node/uplink-gap-minority.yaml
+base:
+  # O1-O10 on A1 (15s, the TCP-only pairs and the reader terms) and on the hover cell (A3's private-net
+  # shape at 2x the young bar, 70m of history at 15s: A3 itself is 13h at 60s, too long to perturb ten
+  # ways). A8's fleet form is perturbed by A10's staggers (O11).
+  - spec: history/uplink-adm-kuber-10-3011.yaml
+    subject: n10
+  - spec: node/uplink-hover.yaml
+    subject: n5
+    # A14 disables the only page expected on this input. Check every reader for silence.
+    render: {disable_only_alert: NodeUplinkDegraded}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O14]
+readers: [node, pair, agent, target]
+mutants:
+  # A.4: no floor, factor x base only
+  - id: no-floor
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $bar := "(clamp_min(%v * %s, %v) or %v + 0 * %s)" -}}'
+    new: '{{- $bar := "(clamp_min(%v * %s, 0 * %v) or %v + 0 * %s)" -}}'
+    cell: node/uplink-gateway-1pct.yaml
+  # youngFloor = floor
+  - id: young-is-floor
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $young := float64 $b.youngFloor -}}'
+    new: '{{- $young := float64 $b.floor -}}'
+    cell: node/uplink-young.yaml@policed
+  # base written from the first step
+  - id: base-first-step
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'count_over_time(kconmon:uplink_loss:ratio[24h:30m]) >= 24'
+    new: 'count_over_time(kconmon:uplink_loss:ratio[24h:30m]) >= 1'
+    cell: node/uplink-young.yaml@long
+  # no gatewaySilent cap
+  - id: no-silent-cap
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $cap := ternary (printf " < %v" (float64 $b.gatewaySilent)) "" (eq $k "gateway") -}}'
+    new: '{{- $cap := "" -}}'
+    cell: node/uplink-gateway-silent.yaml
+  # no pairsCarry
+  - id: no-pairs-carry
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $carry := "(%s >= %v * %s and %s >= %v)" -}}'
+    new: '{{- $carry := "(%s >= %v * %s and %s >= %v and vector(0) > 1)" -}}'
+    cell: node/uplink-private-net.yaml@carry
+  # pairsCarry absolute (pairs over floor / 2)
+  - id: pairs-carry-absolute
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $carry := "(%s >= %v * %s and %s >= %v)" -}}'
+    new: '{{- $carry := "(%s >= %v * 0 * %s and %s >= %v)" -}}'
+    cell: node/uplink-private-net.yaml@mixed
+  # no NodeNetworkDegraded term (the race)
+  - id: no-nndeg-term
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- if include "kconmon-ng.node.degradedOn" . -}}
+      {{- /* NodeNetworkDegraded's record, and its pending form
+    new: |-
+      {{- if false -}}
+      {{- /* NodeNetworkDegraded's record, and its pending form
+    cell: node/uplink-pairs-race.yaml
+  # no fleet form
+  - id: no-fleet
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '({{ $x }} == 1 unless on () {{ $fleet }} unless on (node) ({{ $x }} and on () {{ $fastWide }} unless on (node) {{ $prior }})) or {{ $fleet }}'
+    new: '{{ $x }} == 1'
+    cell: node/uplink-upstream-wide.yaml
+  # node series not held back while the fleet is plausible (staggered onset)
+  - id: fleet-not-plausible
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '({{ $x }} == 1 unless on () {{ $fleet }} unless on (node) ({{ $x }} and on () {{ $fastWide }} unless on (node) {{ $prior }})) or {{ $fleet }}'
+    new: '({{ $x }} == 1 unless on () {{ $fleet }}) or {{ $fleet }}'
+    cell: node/uplink-upstream-staggered.yaml@90s
+  # A.4's "agent.over or the agent-missing terms dropped" (A11, A13) is not a mutant here: in the sim a
+  # hung or crashlooping agent writes no uplink series and a cut or dead pod network loses the pairs too
+  # (pairsCarry), so no cell tells the two terms from pairsCarry. They stay as the card's defence in depth.
+  # readers without the term: TCPChecksFailing, KconmonAgentUnresponsive, TCPProbesFailingClusterWide, DNS and external
+  - id: tcf-no-term
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- with include "kconmon-ng.uplinkDegraded.explains" $ }}'
+    new: '{{- with "" }}'
+    cell: node/uplink-hover.yaml@tcp-one
+  - id: agunresp-no-term
+    file: charts/kconmon-ng/templates/_rules_agent.tpl
+    old: '{{- $up := include "kconmon-ng.uplinkDegraded.explains" . -}}'
+    new: '{{- $up := "" -}}'
+    cell: node/uplink-hover.yaml@tcp
+  - id: tcpwide-no-term
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- with include "kconmon-ng.uplinkDegraded.explains" $ }}'
+    new: '{{- with "" }}'
+    cell: history/uplink-adm-kuber-10-3011.yaml
+  - id: target-node-no-term
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '{{- with include "kconmon-ng.uplinkDegraded.explains" $root }}'
+    new: '{{- with "" }}'
+    cell: node/uplink-dns-external.yaml
+  # ExternalTargetDown suppressed for local targets too
+  - id: via-ignored
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '_external_target_via{via=\"gateway\"}'
+    new: '_external_target_via'
+    cell: node/uplink-upstream-wide.yaml
+  # Review B1: the verdict written while no agent's process start is visible (a scrape gap on every target)
+  - id: gap-writes-zeros
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      and on () group({{ $process }})
+    new: ""
+    cell: node/uplink-gap-minority.yaml
+  - id: restart-splits-page
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{ $alive }} or {{ $bridge }}'
+    new: '{{ $alive }}'
+    cell: node/uplink-gap-minority.yaml@restart-60s
+  # Review B2: a fast majority suppresses an established node page that no cluster page takes over
+  - id: fast-majority-silences
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      ({{ $x }} == 1 unless on () {{ $fleet }} unless on (node) ({{ $x }} and on () {{ $fastWide }} unless on (node) {{ $prior }})) or {{ $fleet }}
+    new: |-
+      ({{ $x }} == 1 unless on () ({{ $fleet }} or count({{ $x }} > 0) >= {{ $bar }})) or {{ $fleet }}
+    cell: node/uplink-gap-minority.yaml@minority

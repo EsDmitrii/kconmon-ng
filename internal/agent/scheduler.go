@@ -4,66 +4,53 @@ import (
 	"context"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/EsDmitrii/kconmon-ng/internal/checker"
+	"github.com/EsDmitrii/kconmon-ng/internal/checker/uplink"
 	"github.com/EsDmitrii/kconmon-ng/internal/metrics"
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
 
 /*
-peerProbeConcurrency bounds simultaneous probes inside ONE checker's round, mirroring
-externalProbeConcurrency in internal/checker/external.go.
-
-A constant, not a knob, sized from the worst case the bound exists for: a partition where every
-probe waits out its full timeout. A round is then ceil(N/C) x timeout — serially (C=1) a 100-node
-fleet at the default 1s timeout took 100s per "5s" round, and the fleet stopped measuring exactly
-when it mattered. At C=32 that worst case is 4s, inside the default 5s interval with headroom;
-external.go's 8 would give 13s and still overrun. The cost is at most 32 short-lived IO-bound
-goroutines per checker, which is nothing next to the probes themselves even at the chart's 200m
-CPU limit.
+A round's fan-out is sized in whole waves of the longest probe. A probe holds its slot until it
+ends, so a round where every peer times out, a source gone dark or a fleet of lost peers, takes
+ceil(peers / workers) x probeMax, and that round must still end inside the interval:
+waves = max(1, floor(0.8 x interval / probeMax)), workers = ceil(peers / waves). The fifth of the
+interval held back absorbs the start jitter and a slow source; a probe that fits the interval only
+without it still goes out in one wave. Below 8 workers nothing is saved; 256 bounds the sockets one
+checker holds at once. A probe as long as the interval, or a fleet that needs more than 256 workers,
+cannot fit and is warned about.
 */
-const peerProbeConcurrency = 32
-
-/*
-maxConcurrentReactiveTraces bounds reactive MTR traces across ALL checkers, the same figure as
-maxConcurrentTasks in agent.go — four concurrent traces is the load the on-demand executor already
-runs at the 200m CPU limit. The per-pair cooldown never bounded this: a partition fails M DISTINCT
-destinations at once and each launched its own trace goroutine, each up to mtrTraceBudget long.
-A failure refused a slot is not lost — the pair's cooldown stays unstamped, so its next failed
-probe (one interval later) tries again as slots free.
-*/
-const maxConcurrentReactiveTraces = 4
+const (
+	minPeerProbeWorkers = 8
+	maxPeerProbeWorkers = 256
+)
 
 type SchedulerConfig struct {
 	Interval time.Duration
 	Jitter   time.Duration
-	// NodeLocal indicates that this checker does not probe individual peers.
-	// When true, the checker runs once per interval against an empty target,
-	// rather than once per peer. Used for DNS and HTTP external checks.
-	NodeLocal bool
 }
 
 type ResultHandler func(model.CheckResult)
 
 type Scheduler struct {
-	mu         sync.RWMutex
-	checkers   []checker.Checker
-	peers      []checker.Target
-	configs    map[model.CheckType]SchedulerConfig
-	handler    ResultHandler
-	source     checker.Target
-	paused     bool
-	pauseCh    chan struct{}
-	mtrChecker *checker.MTRChecker
-	// traceFn runs one reactive trace; nil means the MTR checker's own Check.
-	// Seam for tests only: MTRChecker is concrete and its Check opens sockets.
-	traceFn func(ctx context.Context, target checker.Target) model.CheckResult
-	// mtrSem is the global reactive-trace semaphore; see maxConcurrentReactiveTraces.
-	mtrSem chan struct{}
+	mu      sync.RWMutex
+	entries []ScheduledChecker
+	peers   []checker.Target
+	handler ResultHandler
+	source  checker.Target
+	paused  bool
+	pauseCh chan struct{}
+	// traces is the episode trace trigger (uplink card 4.3); nil (tests) traces nothing.
+	traces *episodeTracer
 	// selfMetrics carries the agent self-observation series; nil (tests) records nothing.
 	selfMetrics *metrics.PrometheusMetrics
+	// breaks takes every completed tcp and icmp round; nil (tests) measures nothing.
+	breaks *breakTracker
 	// peersUpdatedAt is when ReplacePeers last swapped the list, feeding agent_peer_list_age_seconds.
 	peersUpdatedAt time.Time
 	peerGen        uint64            // bumped on every peer-list swap
@@ -85,29 +72,45 @@ type Scheduler struct {
 	runCtx  context.Context //nolint:containedctx // the Run context, the parent of every checker loop
 	stopped bool
 	loops   map[model.CheckType]*checkerLoop
+
+	// uplinkGateway reads the gateway of the uplink checker in force (uplink.go), which sorts peer
+	// packets into the near and far buckets. nil while the checker is off.
+	uplinkGateway atomic.Pointer[func() string]
+	uplinkChecker atomic.Pointer[uplink.Checker]
 }
 
 // checkerLoop is one checker's schedule; cancel stops it and done closes once its round has exited.
 type checkerLoop struct {
-	c      checker.Checker
-	cfg    SchedulerConfig
+	e      ScheduledChecker
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-// ScheduledChecker is one entry of the set SetCheckers installs.
+// ScheduledChecker is one entry of the set SetCheckers installs; PeerSchedule and LocalSchedule
+// build it.
 type ScheduledChecker struct {
 	Checker checker.Checker
 	Config  SchedulerConfig
+	// peer is Checker probed once per peer each round; nil runs Checker once per interval against
+	// an empty target (DNS, HTTP, external).
+	peer checker.PeerChecker
+}
+
+// PeerSchedule probes every peer with c each round, sized from c's MaxProbeDuration.
+func PeerSchedule(c checker.PeerChecker, cfg SchedulerConfig) ScheduledChecker {
+	return ScheduledChecker{Checker: c, Config: cfg, peer: c}
+}
+
+// LocalSchedule runs c once per interval against an empty target.
+func LocalSchedule(c checker.Checker, cfg SchedulerConfig) ScheduledChecker {
+	return ScheduledChecker{Checker: c, Config: cfg}
 }
 
 func NewScheduler(source checker.Target, handler ResultHandler) *Scheduler { //nolint:gocritic // hugeParam: Target is a VALUE by design -- a checker must not be able to mutate the caller's copy, and one 80-byte copy per probe is nothing next to the probe itself
 	return &Scheduler{
-		configs: make(map[model.CheckType]SchedulerConfig),
 		handler: handler,
 		source:  source,
 		pauseCh: make(chan struct{}),
-		mtrSem:  make(chan struct{}, maxConcurrentReactiveTraces),
 	}
 }
 
@@ -116,6 +119,29 @@ func (s *Scheduler) SetSelfMetrics(m *metrics.PrometheusMetrics) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.selfMetrics = m
+}
+
+// SetBreakTracker wires the measurement of this agent's own breaks; call before Run.
+func (s *Scheduler) SetBreakTracker(b *breakTracker) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.breaks = b
+}
+
+// reportRound hands one completed peer round to the break tracker, with the planes scheduled now.
+func (s *Scheduler) reportRound(name model.CheckType, interval time.Duration, ok map[string]bool) {
+	s.mu.RLock()
+	b := s.breaks
+	r := peerRound{check: name, interval: interval, done: time.Now(), ok: ok}
+	for _, e := range s.entries {
+		scheduled := e.Checker.Name()
+		r.tcpOn = r.tcpOn || scheduled == model.CheckTCP
+		r.icmpOn = r.icmpOn || scheduled == model.CheckICMP
+	}
+	s.mu.RUnlock()
+	if b != nil {
+		b.round(&r)
+	}
 }
 
 func (s *Scheduler) getSelfMetrics() *metrics.PrometheusMetrics {
@@ -169,23 +195,32 @@ func (s *Scheduler) waitIfPaused(ctx context.Context) bool {
 	}
 }
 
-func (s *Scheduler) SetMTRChecker(c *checker.MTRChecker) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.mtrChecker = c
+// AddChecker schedules a peer checker; call before Run.
+func (s *Scheduler) AddChecker(c checker.PeerChecker, cfg SchedulerConfig) {
+	s.add(PeerSchedule(c, cfg))
 }
 
-func (s *Scheduler) AddChecker(c checker.Checker, cfg SchedulerConfig) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.checkers = append(s.checkers, c)
-	s.configs[c.Name()] = cfg
+// AddLocalChecker schedules a checker that runs once per interval with no peer; call before Run.
+func (s *Scheduler) AddLocalChecker(c checker.Checker, cfg SchedulerConfig) {
+	s.add(LocalSchedule(c, cfg))
 }
 
+func (s *Scheduler) add(e ScheduledChecker) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = append(s.entries, e)
+}
+
+// configFor is the config of the last entry scheduled under name.
 func (s *Scheduler) configFor(name model.CheckType) SchedulerConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.configs[name]
+	for _, e := range slices.Backward(s.entries) {
+		if e.Checker.Name() == name {
+			return e.Config
+		}
+	}
+	return SchedulerConfig{}
 }
 
 /*
@@ -204,7 +239,7 @@ func (s *Scheduler) SetCheckers(entries []ScheduledChecker) {
 		next[e.Checker.Name()] = e
 	}
 	for name, l := range s.loops {
-		if e, ok := next[name]; ok && e.Checker == l.c && e.Config == l.cfg {
+		if e, ok := next[name]; ok && e.Checker == l.e.Checker && e.Config == l.e.Config {
 			continue
 		}
 		l.cancel()
@@ -213,12 +248,7 @@ func (s *Scheduler) SetCheckers(entries []ScheduledChecker) {
 	}
 
 	s.mu.Lock()
-	s.checkers = make([]checker.Checker, 0, len(entries))
-	s.configs = make(map[model.CheckType]SchedulerConfig, len(entries))
-	for _, e := range entries {
-		s.checkers = append(s.checkers, e.Checker)
-		s.configs[e.Checker.Name()] = e.Config
-	}
+	s.entries = append([]ScheduledChecker(nil), entries...)
 	s.mu.Unlock()
 
 	if s.runCtx == nil || s.stopped {
@@ -226,21 +256,21 @@ func (s *Scheduler) SetCheckers(entries []ScheduledChecker) {
 	}
 	for _, e := range entries {
 		if _, running := s.loops[e.Checker.Name()]; !running {
-			s.startLoopLocked(e.Checker, e.Config)
+			s.startLoopLocked(e)
 		}
 	}
 }
 
-func (s *Scheduler) startLoopLocked(c checker.Checker, cfg SchedulerConfig) {
+func (s *Scheduler) startLoopLocked(e ScheduledChecker) {
 	ctx, cancel := context.WithCancel(s.runCtx)
-	l := &checkerLoop{c: c, cfg: cfg, cancel: cancel, done: make(chan struct{})}
+	l := &checkerLoop{e: e, cancel: cancel, done: make(chan struct{})}
 	if s.loops == nil {
 		s.loops = make(map[model.CheckType]*checkerLoop)
 	}
-	s.loops[c.Name()] = l
+	s.loops[e.Checker.Name()] = l
 	go func() {
 		defer close(l.done)
-		s.runChecker(ctx, c, cfg)
+		s.runChecker(ctx, e)
 	}()
 }
 
@@ -411,11 +441,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 	s.loopMu.Lock()
 	s.runCtx = ctx
 	s.mu.RLock()
-	checkersCopy := make([]checker.Checker, len(s.checkers))
-	copy(checkersCopy, s.checkers)
+	entries := append([]ScheduledChecker(nil), s.entries...)
 	s.mu.RUnlock()
-	for _, c := range checkersCopy {
-		s.startLoopLocked(c, s.configFor(c.Name()))
+	for _, e := range entries {
+		s.startLoopLocked(e)
 	}
 	s.loopMu.Unlock()
 
@@ -431,7 +460,8 @@ func (s *Scheduler) Run(ctx context.Context) {
 	}
 }
 
-func (s *Scheduler) runChecker(ctx context.Context, c checker.Checker, cfg SchedulerConfig) { //nolint:gocritic // hugeParam: the loop keeps its own copy of the config it was started with
+func (s *Scheduler) runChecker(ctx context.Context, e ScheduledChecker) { //nolint:gocritic // hugeParam: the loop keeps its own copy of the entry it was started with
+	cfg := e.Config
 	jitter := cfg.Jitter
 	if jitter == 0 {
 		jitter = cfg.Interval / 10
@@ -446,11 +476,12 @@ func (s *Scheduler) runChecker(ctx context.Context, c checker.Checker, cfg Sched
 	ticker := time.NewTicker(cfg.Interval)
 	defer ticker.Stop()
 
+	var warn fanoutWarning
 	for {
 		if !s.waitIfPaused(ctx) {
 			return
 		}
-		s.runRound(ctx, c, cfg)
+		s.runRound(ctx, e, &warn)
 
 		select {
 		case <-ticker.C:
@@ -473,9 +504,10 @@ func randomDelay(upTo time.Duration) time.Duration {
 	return time.Duration(rand.Int64N(int64(upTo))) //nolint:gosec // G404: non-security jitter
 }
 
-// runRound is one round of c. A probe that returns after ctx ended (shutdown, or a reload stopping
+// runRound is one round of e. A probe that returns after ctx ended (shutdown, or a reload stopping
 // this loop) is dropped: its failure is the cancellation, not the network.
-func (s *Scheduler) runRound(ctx context.Context, c checker.Checker, cfg SchedulerConfig) { //nolint:gocritic // hugeParam: see runChecker
+func (s *Scheduler) runRound(ctx context.Context, e ScheduledChecker, warn *fanoutWarning) { //nolint:gocritic // hugeParam: see runChecker
+	c, cfg := e.Checker, e.Config
 	/* Self-observation: the round's wall clock, and whether it blew its own interval. An overrun is
 	   the cadence-collapse signal M9-1 exists to prevent — a counter an operator can alert on
 	   instead of inferring it from probe-result gaps. A round truncated by shutdown is not a
@@ -494,12 +526,13 @@ func (s *Scheduler) runRound(ctx context.Context, c checker.Checker, cfg Schedul
 		}
 	}()
 
-	if cfg.NodeLocal {
+	if e.peer == nil {
 		result := c.Check(ctx, checker.Target{})
 		if ctx.Err() != nil {
 			return
 		}
 		s.deliverLocal(&result)
+		s.observeLocal(&result)
 		if !result.Success {
 			s.logFailure(&result)
 		}
@@ -512,14 +545,21 @@ func (s *Scheduler) runRound(ctx context.Context, c checker.Checker, cfg Schedul
 	gen := s.peerGen
 	s.mu.RUnlock()
 
-	/* Bounded fan-out, the shape of externalProbeConcurrency in internal/checker/external.go.
-	   Probed one after another, every unreachable peer cost its full probe timeout SERIALLY, so a
-	   partition stretched the round to N x timeout and the cadence collapsed exactly when the
-	   measurements mattered (see peerProbeConcurrency for the numbers). The handler was already
-	   called concurrently across checkers, so nothing new is demanded of it; results within a round
-	   simply arrive in completion order now instead of peer-list order. */
-	sem := make(chan struct{}, peerProbeConcurrency)
+	/* Bounded fan-out: probed one after another, every unreachable peer cost its full timeout
+	   serially and a partition stretched the round to N x timeout. Sized per round, so a changed
+	   peer list or a reloaded timeout is taken at the next round. Results within a round arrive
+	   in completion order, not peer-list order. */
+	probeMax := e.peer.MaxProbeDuration()
+	fan := sizeRoundFanout(len(peers), probeMax, cfg.Interval)
+	warn.observe(c.Name(), len(peers), probeMax, cfg.Interval, fan)
+	sem := make(chan struct{}, fan.workers)
 	var wg sync.WaitGroup
+	// Only tcp and icmp decide a break; see breakTracker.
+	var outcomeMu sync.Mutex
+	var outcomes map[string]bool
+	if name := c.Name(); name == model.CheckTCP || name == model.CheckICMP {
+		outcomes = make(map[string]bool, len(peers))
+	}
 	for i := range peers {
 		wg.Add(1)
 		go func(i int) {
@@ -540,95 +580,62 @@ func (s *Scheduler) runRound(ctx context.Context, c checker.Checker, cfg Schedul
 			if !s.deliverPeer(&result, &peer, gen) {
 				return
 			}
+			s.countPeerPackets(&peer, &result)
+			if outcomes != nil {
+				outcomeMu.Lock()
+				outcomes[peer.NodeName] = result.Success
+				outcomeMu.Unlock()
+			}
+			s.observeTrace(&peer, &result)
 			if !result.Success {
 				s.logFailure(&result)
-				s.triggerMTRAt(ctx, peer, &result, gen)
 			}
 		}(i)
 	}
 	wg.Wait()
+	if outcomes != nil && ctx.Err() == nil {
+		s.reportRound(c.Name(), cfg.Interval, outcomes)
+	}
 }
 
-// mtrTraceBudget is the whole trace's ceiling, on top of the tracer's own per-hop timeout: 30 hops
-// that each wait out a second is half a minute of tracing, and a reverse lookup per answering hop on
-// top of that. A trace that has not finished inside this is not going to say anything useful.
-const mtrTraceBudget = 90 * time.Second
+// roundFanout is one round's probe concurrency.
+type roundFanout struct {
+	workers int
+	// need is what the budget asks for before the bounds.
+	need int
+	// fits is false when a round of timeouts cannot end inside the interval: the cap is short of
+	// need, or one probe already takes the interval.
+	fits bool
+}
 
-// triggerMTRAt starts a reactive trace to peer after failedResult, a probe of peer-list generation
-// gen; the trace outlives the round, and its result is dropped if the peer left meanwhile.
-func (s *Scheduler) triggerMTRAt(ctx context.Context, peer checker.Target, failedResult *model.CheckResult, gen uint64) { //nolint:gocritic // hugeParam: Target is a VALUE by design -- a checker must not be able to mutate the caller's copy, and one 80-byte copy per probe is nothing next to the probe itself
-	s.mu.RLock()
-	mtr := s.mtrChecker
-	trace := s.traceFn
-	m := s.selfMetrics
-	s.mu.RUnlock()
+// sizeRoundFanout sizes a round over peers whose probes take up to probeMax; see minPeerProbeWorkers.
+func sizeRoundFanout(peers int, probeMax, interval time.Duration) roundFanout {
+	budget := interval * 4 / 5
+	if budget <= 0 {
+		return roundFanout{workers: maxPeerProbeWorkers, fits: true}
+	}
+	waves := max(int(budget/max(probeMax, 1)), 1)
+	need := (peers + waves - 1) / waves
+	workers := min(max(need, minPeerProbeWorkers), maxPeerProbeWorkers)
+	return roundFanout{workers: workers, need: need, fits: need <= maxPeerProbeWorkers && probeMax < interval}
+}
 
-	if mtr == nil {
+// fanoutWarning is one checker loop's memory of the budget warning: a fleet past the cap warns
+// once, not every round, and again only after a round that fitted.
+type fanoutWarning struct {
+	active bool
+}
+
+func (w *fanoutWarning) observe(name model.CheckType, peers int, probeMax, interval time.Duration, fan roundFanout) {
+	if fan.fits {
+		w.active = false
 		return
 	}
-	if trace == nil {
-		trace = mtr.Check
-	}
-
-	// Check types that must never trigger a trace. pmtu is here because MTR walks the path with
-	// small packets, which is exactly what still crosses a black hole.
-	if failedResult.Type == model.CheckDNS || failedResult.Type == model.CheckHTTP ||
-		failedResult.Type == model.CheckMTR || failedResult.Type == model.CheckExternal ||
-		failedResult.Type == model.CheckPMTU {
+	if w.active {
 		return
 	}
-
-	/* The GLOBAL bound goes before the pair cooldown, deliberately: a failure refused a slot must
-	   not stamp the pair's cooldown, or a partition-wide burst would consume every affected pair's
-	   one token on traces that never ran and silence them for the whole cooldown. Left unstamped,
-	   the pair's next failed probe retries one interval later, so a big partition trickles its
-	   traces out at maxConcurrentReactiveTraces instead of launching one goroutine per broken pair. */
-	select {
-	case s.mtrSem <- struct{}{}:
-	default:
-		if m != nil {
-			m.AgentMTRReactiveCoalesced.WithLabelValues("saturated").Inc()
-		}
-		return
-	}
-
-	if !mtr.TryAcquire(s.source.NodeName, peer.NodeName) {
-		<-s.mtrSem
-		if m != nil {
-			m.AgentMTRReactiveCoalesced.WithLabelValues("cooldown").Inc()
-		}
-		return
-	}
-
-	slog.Info("triggering MTR trace",
-		"reason", failedResult.Type,
-		"source", s.source.NodeName,
-		"destination", peer.NodeName,
-	)
-
-	/* In its OWN goroutine, because a trace is slow by construction and this is the peer-probe loop.
-	   maxHops x the tracer's timeout is thirty seconds to an unreachable peer, plus an unbounded
-	   reverse lookup per answering hop — and it ran inline, in the checker's goroutine, between one
-	   peer and the next. During an outage, which is exactly when traces fire, every remaining peer's
-	   probe waited behind them: the fleet stopped measuring at the moment the measurements mattered.
-	   mtrSem (held here, released by the goroutine) bounds how many run at once; the cooldown
-	   (TryAcquire above) keeps one destination to one trace per window.
-	   context.WithoutCancel: a trace that has started is finished and reported. The round it was
-	   triggered from may end at any moment, and a half-written trace is worse than a slow one. */
-	if m != nil {
-		m.AgentMTRReactiveInflight.WithLabelValues().Inc()
-	}
-	go func() {
-		defer func() {
-			<-s.mtrSem
-			if m != nil {
-				m.AgentMTRReactiveInflight.WithLabelValues().Dec()
-			}
-		}()
-		traceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mtrTraceBudget)
-		defer cancel()
-
-		mtrResult := trace(traceCtx, peer)
-		s.deliverPeer(&mtrResult, &peer, gen)
-	}()
+	w.active = true
+	slog.Warn("peer probe round does not fit its budget at this fan-out: peers that time out can stretch it past the interval",
+		"checker", name, "peers", peers, "probeMax", probeMax, "interval", interval,
+		"workersNeeded", fan.need, "workers", fan.workers)
 }

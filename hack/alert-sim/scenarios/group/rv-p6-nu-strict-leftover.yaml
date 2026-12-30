@@ -1,0 +1,51 @@
+name: rv-p6-nu-strict-leftover
+description: >-
+  Both strict cuts count toward NodesUnreachable. After n4 recovers at 18m the group holds n5
+  until it recovers (D1) or the 30m cap expires, when NodeNetworkDown takes over (D2).
+source: levels D1 and D2, P6 review circle 2
+row: P6
+model: '3.0'
+cluster:
+  nodes: 8
+  controller:
+    nodes:
+    - n7
+    - n8
+  prometheus: n8
+  coredns:
+  - n7
+  - n8
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  - n6
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n4
+  b:
+  - n1
+  - n2
+  - n3
+  - n6
+  for: 18m
+expect:
+- {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 5m], to: [30m30s, 32m]}
+profiles:
+  cap:
+    cluster: {duration: 65m}
+    # One evaluation may be empty when the group's thirty-minute hold expires.
+    handover:
+    - {from: NodesUnreachable, to: NodeNetworkDown, max_gap: 2e, max_overlap: 0e}
+    timeline:
+    - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3, n6], for: 55m}
+    - {at: 0, event: pair_block, a: n4, b: [n1, n2, n3, n6], for: 18m}
+    expect:
+    - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 5m], to: [48m, 51m]}
+    - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [48m, 51m], to: [55m30s, 57m]}

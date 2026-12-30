@@ -1,0 +1,35 @@
+name: lv-d5-fb-staggered-recovery-slow-n12
+description: 'Levels card line D5 (L3): a group outage recovers node by node, the last back at 55m: one ClusterNetworkDown
+  to the last node''s End, nothing else (no page per level).'
+source: cards/levels.md section 2, line D5
+model: '3.0'
+row: L3
+cluster: {nodes: 12, duration: 62m}
+timeline:
+- {at: 0, event: node_hang, node: n08, for: 15m}
+- {at: 0, event: node_hang, node: n09, for: 25m}
+- {at: 0, event: node_hang, node: n10, for: 35m}
+- {at: 0, event: node_hang, node: n11, for: 45m}
+- {at: 0, event: node_hang, node: n12, for: 55m}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [55m, 56m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [55m, 59m]
+  # The summary names the held node and its number (card section 4), asserted from 48m on: n12 alone once
+  # n11's verdicts have aged out (1 of 11 pairs from each live node down).
+  summary:
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [2m, 47m30s]
+      to: [55m, 56m30s]
+      annotations: {summary: 'Cluster network down: 9.091% of pairs, 1 nodes: n12', nodes: n12}

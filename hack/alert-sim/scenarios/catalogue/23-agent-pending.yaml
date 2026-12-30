@@ -1,0 +1,26 @@
+# The agent pod is replaced and the new one stays Pending for 20 minutes.
+name: 23-agent-pending
+description: >-
+  Spec 4.1 #23, the Pending pod: no agent on n6, KconmonAgentsMissing{n6} once the pod has been
+  pending for more than half of 15m. Its pairs stop being probed; TCPChecksFailing and UDPLossHigh are the kept 2.5.2 pair rules (T4.4b).
+source: alerting design 3.0, section 4.1, entry 23
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_pending, node: n6, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [8m, 9m30s], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [8m, 11m], to: [20m, 23m]}
+  "shift15":
+    timeline:
+      - {at: 15s, event: agent_pending, node: n6, for: 20m}
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n6, scope: agent, severity: warning}, from: [8m, 11m], to: [20m, 23m]}

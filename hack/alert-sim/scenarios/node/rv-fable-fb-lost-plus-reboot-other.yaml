@@ -1,0 +1,25 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-fb-lost-plus-reboot-other
+description: fable behaviour probe
+model: '3.0'
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 30m}
+- {at: 10m, event: reboot, node: n6, for: 3m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeLost
+      labels: {namespace: default, node: n5, scope: node, severity: warning}
+      from: [4m, 4m30s]
+      to: [30m30s, 31m]
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-lost-plus-reboot-other.yaml
+expect:
+- alert: NodeLost
+  labels: {namespace: default, node: n5, scope: node, severity: warning}
+  from: [3m30s, 4m]
+  to: [30m, 30m30s]

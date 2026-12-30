@@ -1,0 +1,43 @@
+# Three nodes of one segment drop off together four times in an hour, for 2 to 5 minutes each.
+name: 19-triple-flaps
+description: >-
+  Spec 4.1 #19, the paging part. The three are below the ClusterNetworkDown floor of 12 nodes, so
+  each long episode is one NodesUnreachable; the 2- and the 3-minute ones end before it pages.
+  The members never page one by one. By the fourth episode the three are flapping, NodeNetworkDown's
+  condition is held, and NodesUnreachable counts them only from NodeLost, about 90s into the break.
+  NodeNetworkFlapping on each from the third episode, as 19-triple-flaps-flapping times it.
+source: alerting design 3.0, section 4.1, entry 19; flaps of three nodes, 9 in 27 hours (compressed)
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+row: [T25]
+cluster: {nodes: 12, duration: 75m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n04, n05, n06], for: 2m}
+  - {at: 20m, event: segment_isolate, nodes: [n04, n05, n06], for: 5m}
+  - {at: 40m, event: segment_isolate, nodes: [n04, n05, n06], for: 3m}
+  - {at: 55m, event: segment_isolate, nodes: [n04, n05, n06], for: 5m}
+# NodeNetworkFlapping on the three is asserted in 19-triple-flaps-flapping.
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [22m, 24m], to: [25m, 27m]}
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [57m, 59m], to: [59m, 61m]}
+  - {alert: NodeNetworkFlapping, labels: {node: [n04, n05, n06], scope: node, severity: warning}, from: [45m, 46m]}
+profiles:
+  # At 60s the onset alone takes about 3 minutes, and the three leave the count when their agents answer
+  # again (their pair verdicts aging out no longer count): Prometheus pages the 5-minute episodes for a
+  # minute before they end, vmalert, an evaluation behind, none. Its pages used to come from that tail,
+  # after the nodes were back.
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      # At 60s Prometheus pages the last minute of each 5-minute isolation; vmalert, an evaluation behind, pages it
+      # too and holds the page a minute past the recovery (triage row 25, owner 15.11: either is allowed).
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 23m30s, to: 24m30s, engine: prometheus, row: T25}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 58m30s, to: 59m30s, engine: prometheus, row: T25}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 24m30s, to: 26m, engine: vmalert, row: T25}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 59m30s, to: 1h1m, engine: vmalert, row: T25}
+      - {alert: NodeNetworkFlapping, labels: {node: [n04, n05, n06], scope: node, severity: warning}, from: [46m30s, 47m30s]}

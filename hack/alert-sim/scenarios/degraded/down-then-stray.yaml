@@ -1,0 +1,15 @@
+# The DG5 gate (node.yaml tier 2, O12 on catalogue/13-ingress-cut @60s): n5's ingress is cut for 20m, then a 30s
+# stray cut at 26m. The 15m median of n5's inbound pairs is the outage's tail and the stray (12.5%), so n5 enters
+# the node record for an evaluation or two at 31m, as on integ. The member keep held it there and vmalert paged
+# NodeNetworkDegraded{n5} 32m30s..38m. A node down within 15m is not kept.
+name: down-then-stray
+description: >-
+  n5's ingress is cut for 20m, then for 30s at 26m (60s): NodeNetworkDown{n5} once, no NodeNetworkDegraded.
+source: DG5 gate (node.yaml O12-stray30s on catalogue/13-ingress-cut @60s and 11-pod-net-down @60s)
+model: "3.0"
+cluster: {nodes: 7, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+  - {at: 26m, event: iptables, node: n5, direction: ingress, scope: all, for: 30s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [4m30s, 11m30s], to: [18m30s, 26m30s], annotations: {direction: "ingress: its peers cannot reach it"}}

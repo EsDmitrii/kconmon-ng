@@ -1,0 +1,17 @@
+# Two sources probe an external target; one loses it for 10 minutes.
+name: external-two-sources
+description: >-
+  ExternalTargetDown needs minSources failing sources: with two sources, one failing source is half of
+  them but below two, so it is that source's ExternalChecksFailing, not the target's.
+source: alerting design 3.0, section 3.5
+model: "3.0"
+cluster: {nodes: 2, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n2], for: 10m}
+expect:
+  - {alert: ExternalChecksFailing, labels: {node: n2, target: api-gw, scope: target, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n2, target: api-gw, scope: target, severity: warning}, from: [6m, 10m], to: [10m, 15m]}

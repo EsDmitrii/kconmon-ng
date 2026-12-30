@@ -1,0 +1,111 @@
+# Task P20 (card pmtu, M2: triage row 52): the size arm of NodePathMTUBlackHole, a node whose paths carry
+# less than its zone's usual probe size with frag-needed working. Cells are the card's S lines; the P19
+# cells stay as they are with the size arm beside them.
+family: pmtu
+card: cards/pmtu.md
+cells:
+  # S1 (base, 60s), S2 (own-size), S3 (zone-wide, cluster-wide), S4 (vpn-site), S5 (one-path, half),
+  # S6 (then-hole), S7 (next-hop), S8 (half-holed)
+  - pair/pmtu-node-smaller-mtu.yaml
+  # the first arm with the size arm beside it: R1-R6, E1, E2, the stray after a fix
+  - pair/pmtu-recover.yaml
+  - pair/pmtu-ecmp.yaml
+  - pair/pmtu-stray-after-fix.yaml
+  - catalogue/29-pmtu-node.yaml
+  - catalogue/29-pmtu-pair.yaml
+  - catalogue/29-pmtu-zones.yaml
+  - node/pmtu-node-one-by-one.yaml
+  - node/pmtu-node-hang.yaml
+  - pair/pmtu-pair-peer-hang.yaml
+base:
+  - spec: pair/pmtu-node-smaller-mtu.yaml
+    subject: n5
+    # S1 checks the exact path count. On the 15s grid a missing peer ages out
+    # after 5m30s. The rebooted agent returns after a 1m pull, new peers
+    # contribute after their first probe. Times are relative to the fault.
+    summary_steps:
+      reboot20m:
+        - [12m30s, "n5: path MTU 1400, fleet 1450, 5 of 5 paths"]
+        - [28m, "n5: path MTU 1400, fleet 1450, 6 of 6 paths"]
+      reboot5m:
+        - [16m30s, "n5: path MTU 1400, fleet 1450, 5 of 5 paths"]
+        - [17m, "n5: path MTU 1400, fleet 1450, 6 of 6 paths"]
+      join2:
+        - [13m, "n5: path MTU 1400, fleet 1450, 8 of 8 paths"]
+      remove-peer:
+        - [16m30s, "n5: path MTU 1400, fleet 1450, 5 of 5 paths"]
+  - spec: pair/pmtu-recover.yaml
+    subject: n5
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  - id: size-arm-off
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- if include "kconmon-ng.pmtu.sizeOn" $ }}{{ $nodes = printf "%s or %s" $nodes (include "kconmon-ng.pmtu.size" $) }}{{ end }}
+    new: |-
+      {{- if false }}{{ end }}
+    cell: pair/pmtu-node-smaller-mtu.yaml@
+  - id: size-arm-off-own-size
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- if include "kconmon-ng.pmtu.sizeOn" $ }}{{ $nodes = printf "%s or %s" $nodes (include "kconmon-ng.pmtu.size" $) }}{{ end }}
+    new: |-
+      {{- if false }}{{ end }}
+    cell: pair/pmtu-node-smaller-mtu.yaml@own-size
+  - id: smallest-of-10m
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      (max_over_time(%s_pmtu_bytes[%s]) or last_over_time(%s_pmtu_bytes[%s]))" $p $w $p $t.gapBridge)
+    new: |-
+      (min_over_time(%s_pmtu_bytes[10m]) or last_over_time(%s_pmtu_bytes[%s]))" $p $p $t.gapBridge)
+    cell: pair/pmtu-node-smaller-mtu.yaml@next-hop
+  - id: no-zone-pair-exclusion
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $y := printf "(%s unless on (source_zone, destination_zone) (avg by (source_zone, destination_zone) (%s) >= %v and count by (source_zone, destination_zone) (avg by (source_zone, destination_zone, source_node) (%s) > 0.5) >= 2))" $x $x (float64 $b.zoneShare) $x -}}
+    new: |-
+      {{- $y := $x -}}
+    cell: pair/pmtu-node-smaller-mtu.yaml@vpn-site
+  - id: no-zone-pair-exclusion-zone-wide
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $y := printf "(%s unless on (source_zone, destination_zone) (avg by (source_zone, destination_zone) (%s) >= %v and count by (source_zone, destination_zone) (avg by (source_zone, destination_zone, source_node) (%s) > 0.5) >= 2))" $x $x (float64 $b.zoneShare) $x -}}
+    new: |-
+      {{- $y := $x -}}
+    cell: pair/pmtu-node-smaller-mtu.yaml@zone-wide
+  - id: cluster-median
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $x := printf "(%s < bool on (source_zone) group_left () %s)" $sz $r.ref -}}
+    new: |-
+      {{- $x := printf "(%s < bool scalar(quantile(0.5, max by (source_node) (last_over_time(%s_pmtu_probe_bytes[5m30s])))))" $sz .Values.config.metricsPrefix -}}
+    cell: pair/pmtu-node-smaller-mtu.yaml@vpn-site-node
+  - id: record-first-arm-only
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- include "kconmon-ng.compact" $nodes | nindent 4 }}
+    new: |-
+      {{- include "kconmon-ng.compact" (include "kconmon-ng.pmtu.nodes" $) | nindent 4 }}
+    cell: pair/pmtu-node-smaller-mtu.yaml@half-holed
+  - id: black-hole-not-below
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $sz := printf "(%s and %s)" $r.size $r.probed -}}
+    new: |-
+      {{- $sz := printf "(%s and %s unless on (source_node, destination_node, source_zone, destination_zone) sum by (source_node, destination_node, source_zone, destination_zone) (increase(%s_pmtu_results_total{result=\"fail\"}[10m])) > 0)" $r.size $r.probed .Values.config.metricsPrefix -}}
+    cell: pair/pmtu-node-smaller-mtu.yaml@then-hole
+  - id: one-probe-reads-as-three
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $sz := printf "(%s and %s)" $r.size $r.probed -}}
+    new: |-
+      {{- $sz := $r.size -}}
+    cell: node/pmtu-node-hang.yaml@long
+  - id: summary-size-while-first-arm
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{ if $first }}path MTU black hole
+    new: |-
+      {{ if false }}path MTU black hole
+    cell: pair/pmtu-node-smaller-mtu.yaml@hole

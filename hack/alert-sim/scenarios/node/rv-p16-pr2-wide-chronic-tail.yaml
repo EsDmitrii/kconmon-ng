@@ -1,0 +1,26 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr2-wide-chronic-tail
+description: probe, n1-n6 lose 5% from 0 for 20m (moderate cluster-wide loss); n7 loses 10% from 0 for 45m (its own NIC)
+model: '3.0'
+cluster: {nodes: 7, duration: 50m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+- {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+- {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+- {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+- {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+- {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+- {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 45m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as degraded/cluster-chronic-tail.yaml@60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [10m, 12m30s], to: [47m, 50m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 13m30s, to: [47m, 50m], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/r2/scen/pr2-wide-chronic-tail.yaml
+# Same input and contract as degraded/cluster-chronic-tail.yaml (degraded card, DG5 recovery).
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [9m30s, 11m], to: [49m30s, 51m], engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 11m30s, to: [49m30s, 51m], engine: vmalert}
+row: P16

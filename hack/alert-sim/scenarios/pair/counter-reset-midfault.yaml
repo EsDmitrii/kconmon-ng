@@ -1,0 +1,26 @@
+# n3 <-> n6 blocked for 10 minutes; n3's agent crashes and restarts at 3m, n6's pod is replaced at 6m.
+name: counter-reset-midfault
+description: >-
+  Spec 4.1 #40, the 3.0 counterpart of the audit's timing-counter-reset-midfault: the restart resets
+  the counters and the replacement departs n6 for seconds; neither loses the verdict, so one
+  PairNetworkDown per direction holds to the end of the block.
+source: alerting design 3.0, section 4.1, entry 40
+model: "3.0"
+cluster: {nodes: 7, zones: 2, duration: 25m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+  - {at: 3m, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 6m, event: agent_pending, node: n6, for: 2s}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+profiles:
+  tcp-only:
+    timeline:
+      - {at: 0, event: tcp_block, src: n3, dst: n6, reason: timeout, for: 10m}
+      - {at: 6m, event: agent_crash, node: n3, restart_after: 10s}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n3, n6], destination_node: [n3, n6], source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [5m, 8m], to: [13m, 17m]}

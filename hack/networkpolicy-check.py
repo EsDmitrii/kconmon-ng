@@ -15,7 +15,11 @@ direction once any policy selecting it lists that policyType) and asserts:
     when that knob and the cilium.io/v2 API say so,
   - networkPolicy.clusterCIDRs carves the cluster's own addresses out of the default ipBlock rules
     that are meant for off-cluster peers (on Calico an ipBlock matches pod IPs), and the default
-    OIDC egress reaches an IdP served by an in-cluster ingress controller.
+    OIDC egress reaches an IdP served by an in-cluster ingress controller,
+  - the agent alone reaches its gateway (networkPolicy.uplinkEgress), the uplink anchors and the
+    peers' node addresses (networkPolicy.nodeCidrs; under Cilium the remote-node entity) on every
+    protocol, for echo bursts and episode traces, and the gateway walk's 192.0.2.1 when no anchor is
+    configured; without uplinkEgress neither the gateway nor the walk is opened (discovery is off).
 Usage: hack/networkpolicy-check.py charts/kconmon-ng
 """
 import ipaddress
@@ -33,6 +37,10 @@ EXT_PEER = "203.0.113.7"      # inside networkPolicy.externalPeerCidrs
 EXT_AGENT = "198.51.100.7"    # inside networkPolicy.externalAgentCidrs (gateway)
 NODE = "10.0.0.5"             # inside networkPolicy.nodeCidrs
 INTERNET = "93.184.216.34"
+GATEWAY = "198.18.0.1"        # inside networkPolicy.uplinkEgress: the first router past the node
+ANCHOR = "1.1.1.1"            # config.checkers.uplink.anchors
+WALK = "192.0.2.1"            # the gateway walk's destination without anchors
+TRACE_UDP = 33434             # the trace's UDP fallback where the ping socket is denied
 NODELOCAL_DNS = "169.254.20.10"  # NodeLocal DNSCache on a host-network pod: no selector matches it
 HTTP, GRPC, METRICS, GW = 8080, 9090, 9091, 9443
 KINDS = ("NetworkPolicy", "CiliumNetworkPolicy")
@@ -54,6 +62,8 @@ def render(extra, api_versions=()):
             "--set", "config.checkers.http.enabled=true",
             "--set", "config.checkers.http.targets[0].url=https://example.com",
             "--set", "controller.externalGateway.bootstrapToken.secretName=gw-token",
+            "--set-json", 'networkPolicy.uplinkEgress=[{"to":[{"ipBlock":{"cidr":"198.18.0.0/15"}}]}]',
+            "--set-json", f'config.checkers.uplink.anchors=[{{"name":"cloudflare","address":"{ANCHOR}"}}]',
             ] + extra
     for v in api_versions:
         args += ["--api-versions", v]
@@ -242,6 +252,8 @@ MUST = [
     ("console -> DNS", console, kubedns, "UDP", 53),
     ("controller -> apiserver", ctrl, apiserver, "TCP", 443),
     ("agent -> http checker target (default httpEgress)", agent, ip(INTERNET), "TCP", 443),
+    ("agent -> peer node address trace", agent, ip(NODE), "ICMP", None),
+    ("agent -> peer node address UDP trace", agent, ip(NODE), "UDP", TRACE_UDP),
 ]
 MUST_NOT = [
     ("external peer -> controller gRPC", ip(EXT_PEER), ctrl, "TCP", GRPC),
@@ -261,6 +273,11 @@ MUST_NOT = [
     ("controller -> external peer (agent peer egress)", ctrl, ip(EXT_PEER), "UDP", GRPC),
     ("controller -> agent", ctrl, agent, "TCP", HTTP),
     ("console -> agent API", console, agent, "TCP", HTTP),
+    ("agent -> internet echo (not an anchor)", agent, ip(INTERNET), "ICMP", None),
+    ("controller -> gateway (agent uplinkEgress)", ctrl, ip(GATEWAY), "ICMP", None),
+    ("controller -> anchor (agent uplink egress)", ctrl, ip(ANCHOR), "ICMP", None),
+    ("console -> anchor (agent uplink egress)", console, ip(ANCHOR), "ICMP", None),
+    ("controller -> node address trace (agent trace egress)", ctrl, ip(NODE), "ICMP", None),
 ]
 
 
@@ -286,7 +303,24 @@ def check(label, extra, must=(), must_not=(), api_versions=()):
     return not bad
 
 
-ok = check("defaults+cidrs", [])
+ANCHORED = [
+    ("agent -> anchor echo and trace", agent, ip(ANCHOR), "ICMP", None),
+    ("agent -> anchor UDP trace", agent, ip(ANCHOR), "UDP", TRACE_UDP),
+]
+ANCHORED_NOT = [("agent -> gateway walk destination with anchors set", agent, ip(WALK), "ICMP", None)]
+
+
+GATEWAY_MUST = [("agent -> gateway echo (uplinkEgress)", agent, ip(GATEWAY), "ICMP", None)]
+
+
+ok = check("defaults+cidrs", [], must=[*ANCHORED, *GATEWAY_MUST], must_not=ANCHORED_NOT)
+# Without anchors the agent walks toward 192.0.2.1 to find its gateway; the routers on the way answer.
+ok &= check("uplink without anchors", ["--set", "config.checkers.uplink.anchors=null"],
+            must=[("agent -> gateway walk destination", agent, ip(WALK), "ICMP", None)],
+            must_not=[("agent -> anchor without anchors", agent, ip(ANCHOR), "ICMP", None)])
+# Without a gateway rule the chart turns discovery off instead of failing: anchors only.
+ok &= check("uplink without uplinkEgress", ["--set", "networkPolicy.uplinkEgress=null"], must=ANCHORED,
+            must_not=[("agent -> gateway without uplinkEgress", agent, ip(GATEWAY), "ICMP", None), *ANCHORED_NOT])
 ok &= check("hostNetwork", ["--set", "agent.hostNetwork=true"])
 # dnsEgress replaces the namespaceSelector DNS rule, which cannot match a host-network cache. The
 # kube-dns pod stays in the list here, so the MUST flow to it is kept as well.
@@ -329,8 +363,19 @@ ok &= check("cilium auto", CONSOLE_K8S, must=CILIUM_MUST, must_not=CILIUM_MUST_N
 ok &= check("cilium, host-network agents", [*CONSOLE_K8S, "--set", "agent.hostNetwork=true"],
             must=[*CILIUM_MUST, *CILIUM_NODE_MUST], must_not=[*CILIUM_MUST_NOT, *CILIUM_NODE_MUST_NOT],
             api_versions=[CILIUM_API])
-ok &= check("cilium, pod-network agents", CONSOLE_K8S, must=[*CILIUM_MUST, CILIUM_NODE_MUST[2]],
-            must_not=[*CILIUM_MUST_NOT, *CILIUM_NODE_MUST_NOT, *CILIUM_NODE_MUST[:2]],
+# Episode traces go to the peers' node addresses, which Cilium tags remote-node: only the agent's own
+# CNP lets them out there, and only for pod-network agents.
+CILIUM_TRACE_MUST = [
+    ("agent -> peer node (remote-node) trace", agent, REMOTE_NODE, "ICMP", None),
+    ("agent -> peer node (remote-node) UDP trace", agent, REMOTE_NODE, "UDP", TRACE_UDP),
+]
+CILIUM_TRACE_MUST_NOT = [
+    ("controller -> remote-node (agent trace egress)", ctrl, REMOTE_NODE, "ICMP", None),
+    ("console -> remote-node (agent trace egress)", console, REMOTE_NODE, "ICMP", None),
+    ("agent -> its own node (host)", agent, HOST, "TCP", 10250),
+]
+ok &= check("cilium, pod-network agents", CONSOLE_K8S, must=[*CILIUM_MUST, CILIUM_NODE_MUST[2], *CILIUM_TRACE_MUST],
+            must_not=[*CILIUM_MUST_NOT, *CILIUM_NODE_MUST_NOT, *CILIUM_NODE_MUST[:2], *CILIUM_TRACE_MUST_NOT],
             api_versions=[CILIUM_API])
 
 # On Calico and Antrea an ipBlock matches pod IPs, so 0.0.0.0/0 opens every pod on those ports too.
@@ -377,12 +422,13 @@ def cnps(extra, api_versions=()):
 
 # A CNP isolates every pod it selects for its direction, so it must never render without the plain
 # policies that already isolate them. render() turns the gateway on, so the node-ingress one renders
-# next to the kube-apiserver one.
+# next to the kube-apiserver one, and pod-network agents add their node egress for traces.
 for label, extra, api, want in [
-    ("auto, API present", [], [CILIUM_API], 2),
-    ("auto, API present, no gateway", ["--set", "controller.externalGateway.enabled=false"], [CILIUM_API], 1),
+    ("auto, API present", [], [CILIUM_API], 3),
+    ("auto, API present, no gateway", ["--set", "controller.externalGateway.enabled=false"], [CILIUM_API], 2),
+    ("auto, API present, host-network agents", ["--set", "agent.hostNetwork=true"], [CILIUM_API], 2),
     ("auto, API absent", [], [], 0),
-    ("true, API absent", ["--set", "networkPolicy.ciliumKubeAPIEgress=true"], [], 2),
+    ("true, API absent", ["--set", "networkPolicy.ciliumKubeAPIEgress=true"], [], 3),
     ("false, API present", ["--set", "networkPolicy.ciliumKubeAPIEgress=false"], [CILIUM_API], 0),
     ("networkPolicy off, API present", ["--set", "networkPolicy.enabled=false"], [CILIUM_API], 0),
     ("networkPolicy off, forced true", ["--set", "networkPolicy.enabled=false",

@@ -1,0 +1,38 @@
+# deps.py readers RENDER kconmon:node_down:bool kconmon:cluster_down:bool kconmon:cluster_down_hold:bool kconmon:zone_split:bool kconmon:zone_split_hold:bool
+# RENDER: gen.py render --resolution 15s on integ 81fdcbb (card section 6)
+alert  agent  KconmonAgentNotReporting  reads kconmon:zone_split_hold:bool <- kconmon:agent_not_reporting:bool
+alert  agent  KconmonAgentStarved  reads kconmon:zone_split_hold:bool <- kconmon:agent_starving:bool <- kconmon:agent_starved:bool
+alert  agent  KconmonAgentUnresponsive  reads kconmon:zone_split_hold:bool
+alert  agent  KconmonAgentsMissing  reads kconmon:zone_split_hold:bool <- kconmon:agent_missing:bool
+alert  group  ClusterNetworkDegraded  reads kconmon:zone_split_hold:bool
+alert  group  ClusterNetworkDown  reads kconmon:zone_split_hold:bool
+alert  group  NodesUnreachable  reads kconmon:zone_split_hold:bool
+alert  group  ZonePartition  reads kconmon:zone_split_hold:bool
+alert  group  ZonePathMTUBlackHole  reads kconmon:zone_split_hold:bool
+alert  node   NodeLost  reads kconmon:zone_split_hold:bool
+alert  node   NodeNetworkDegraded  reads kconmon:zone_split_hold:bool
+alert  node   NodeNetworkDown  reads kconmon:zone_split_hold:bool
+alert  node   NodeNetworkFlapping  reads kconmon:cluster_down:bool <- kconmon:node_episode_fall:bool <- kconmon:node_flaps:count7d
+alert  node   NodePathMTUBlackHole  reads kconmon:zone_split_hold:bool
+alert  pair   PairNetworkDown  reads kconmon:zone_split_hold:bool
+alert  pair   PathMTUBlackHole  reads kconmon:zone_split_hold:bool
+alert  pair   TCPChecksFailing  reads kconmon:zone_split_hold:bool
+alert  pair   UDPLossHigh  reads kconmon:zone_split_hold:bool
+alert  self   KconmonControllerNotScraped  reads kconmon:zone_split_hold:bool
+alert  target DNSChecksFailing  reads kconmon:zone_split_hold:bool
+alert  target DNSFailingClusterWide  reads kconmon:zone_split_hold:bool
+alert  target ExternalChecksFailing  reads kconmon:zone_split_hold:bool
+alert  target ExternalTargetDown  reads kconmon:zone_split_hold:bool
+record -      kconmon:agent_missing:bool  reads kconmon:zone_split_hold:bool
+record -      kconmon:agent_missing_fleet:bool  reads kconmon:zone_split_hold:bool <- kconmon:agent_missing:bool
+record -      kconmon:agent_not_reporting:bool  reads kconmon:zone_split_hold:bool
+record -      kconmon:agent_not_reporting_fleet:bool  reads kconmon:zone_split_hold:bool <- kconmon:agent_not_reporting:bool
+record -      kconmon:agent_starved:bool  reads kconmon:zone_split_hold:bool <- kconmon:agent_starving:bool
+record -      kconmon:agent_starved_fleet:bool  reads kconmon:zone_split_hold:bool <- kconmon:agent_starving:bool <- kconmon:agent_starved:bool
+record -      kconmon:agent_starving:bool  reads kconmon:zone_split_hold:bool
+record -      kconmon:agent_unresponsive:bool  reads kconmon:zone_split_hold:bool
+record -      kconmon:node_degraded:ratio  reads kconmon:node_down:bool
+record -      kconmon:node_down_band:bool  reads kconmon:node_down:bool
+record -      kconmon:node_down_restart:bool  reads kconmon:node_down:bool
+record -      kconmon:node_episode_fall:bool  reads kconmon:cluster_down:bool
+record -      kconmon:node_flaps:count7d  reads kconmon:cluster_down:bool <- kconmon:node_episode_fall:bool

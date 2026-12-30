@@ -1,0 +1,43 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: a five-minute scrape gap leaves a plausible cluster failure undecided
+    interval: 30s
+    input_series:
+      - &first {series: 'kconmon:node_down:bool{node="a"}', values: '1x24'}
+      - &second {series: 'kconmon:node_down:bool{node="b"}', values: '1x24'}
+      - &upper {series: kconmon:nu_plausible:bool, values: '1x24'}
+      - &missing {series: 'up{job="kconmon-agent",node="a"}', values: '1x2 _x11 1x10'}
+    promql_expr_test: &wait
+      - &no
+        expr: kconmon:nodes_unreachable:bool
+        eval_time: 6m
+        exp_samples: [{labels: 'kconmon:nodes_unreachable:bool{}', value: 0}]
+      - {<<: *no, eval_time: 8m}
+      - &yes
+        expr: kconmon:nodes_unreachable:bool
+        eval_time: 10m
+        exp_samples: [{labels: 'kconmon:nodes_unreachable:bool{}', value: 1}]
+  - name: all targets failed and the controller has no verdict either
+    interval: 30s
+    input_series: [*first, *second, *upper, &failed {<<: *missing, values: '1x2 0x11 1x10'}]
+    promql_expr_test: *wait
+  - name: a live controller distinguishes a failure from the gap
+    interval: 30s
+    input_series: [*first, *second, *upper, *failed, {series: 'kconmon_ng_node_ready{node="a"}', values: '0x24'}]
+    promql_expr_test: [{<<: *yes, eval_time: 6m}]
+  - name: the gap does not delay an ordinary two-node failure
+    interval: 30s
+    input_series: [*first, *second, {<<: *upper, values: '0x24'}, *missing]
+    promql_expr_test: [{<<: *yes, eval_time: 6m}]
+  - name: recurring gaps must not block a sustained lower-level incident forever
+    interval: 30s
+    input_series:
+      - *first
+      - *second
+      - *upper
+      - {<<: *missing, values: '1 0x2 1 0x2 1 0x2 1 0x2 1 0x2 1 0x2 1'}
+    promql_expr_test:
+      - expr: sum(min_over_time(kconmon:nodes_unreachable:bool[2m]))
+        eval_time: 12m
+        exp_samples: [{labels: '{}', value: 1}]

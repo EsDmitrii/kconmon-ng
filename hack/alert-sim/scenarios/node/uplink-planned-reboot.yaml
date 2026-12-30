@@ -1,0 +1,42 @@
+# n5 is drained and rebooted gracefully (3m, @20m: 20m) during A3's uplink loss, and on its own.
+name: uplink-planned-reboot
+description: >-
+  uplink-trace card A20 (O7, metamorphic): a planned reboot of the node whose uplink is lossy changes
+  nothing: NodeUplinkDegraded{n5} once, as uplink-private-net. @alone and @alone-20m: the same
+  maintenance without the loss pages nothing. 13h of history, 60s only, as uplink-private-net.
+source: uplink-trace card A.3 (A20)
+model: "3.0"
+row: [UT6b]
+tags: [slow]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 13h, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 5, pairs: false, for: 30m, seed: 3}
+  - {at: 4m, event: drain, node: n5, for: 10m}
+  - {at: 5m, event: reboot, node: n5, for: 3m}
+# The reboot takes the agent before the first page; the page comes once the returned agent has run one
+# fast window and for has passed, the 15m median still holding the steps before the reboot (UT6b,
+# coordinator 12.12: no agent, no data, no page). Prometheus 16m, vmalert 19m30s: vmalert's [15m:E] median
+# has no lookback over the gap and its returned agent's records arrive an evaluation late.
+expect:
+  - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [15m, 20m], to: [33m, 36m]}
+profiles:
+  # The agent is away 5m-27m and the loss ends at 30m, before the returned agent has run a fast window:
+  # nothing pages (UT6b).
+  20m:
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 5, pairs: false, for: 30m, seed: 3}
+      - {at: 4m, event: drain, node: n5, for: 27m}
+      - {at: 5m, event: reboot, node: n5, for: 20m}
+    expect_silent: true
+  alone:
+    pending: false
+    timeline:
+      - {at: 4m, event: drain, node: n5, for: 10m}
+      - {at: 5m, event: reboot, node: n5, for: 3m}
+    expect_silent: true
+  alone-20m:
+    pending: false
+    timeline:
+      - {at: 4m, event: drain, node: n5, for: 27m}
+      - {at: 5m, event: reboot, node: n5, for: 20m}
+    expect_silent: true

@@ -61,9 +61,14 @@ under it says what that means:
 The legend rows read *Full size*, *Reduced or recovering* and *Black hole*. A
 pair with no pmtu verdict in the last 5 minutes (every probe came back
 unreachable) reads no data rather than its last size, live and under the Time
-Machine alike. An agent that lists its planes without `plane:pmtu` (2.4.x, or
-`checkers.pmtu.enabled: false`) gets a row that reads "the source does not run
-PMTU probes" instead of an empty cell. The walkthrough is
+Machine alike. Since 3.0.0 an agent drops a pair's size as soon as a probe
+gives no verdict, so a pair whose last probe was unreachable reads no data
+too, unless the 5 minutes still hold a failed probe: a black hole that turned
+unreachable keeps the colour of its failure ratio, without a size. An agent
+that lists its planes without `plane:pmtu` (2.4.x,
+`checkers.pmtu.enabled: false`, or since 3.0.0 an OS the probe does not
+support) gets a row that reads "the source does not run PMTU probes" instead
+of an empty cell. The walkthrough is
 [Catch an MTU black hole](../scenarios/mtu-black-hole.md).
 
 ## Cell states

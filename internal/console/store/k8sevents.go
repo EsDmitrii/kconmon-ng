@@ -189,7 +189,7 @@ func (db *DB) InsertK8sEvent(ctx context.Context, in K8sEventInput) (bool, error
 		Count:       count,
 	})
 	if err != nil {
-		db.observe(queryInsertK8sEvent, start, resultError)
+		db.observe(queryInsertK8sEvent, start, queryResult(err))
 		return false, fmt.Errorf("store: insert k8s event: %w", err)
 	}
 

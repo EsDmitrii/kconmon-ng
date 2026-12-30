@@ -1,0 +1,73 @@
+# Same inputs as half-cut-after-lost@hang-after-pairs.
+# Apply the T4.12 contract to this review probe. See also half-cut-controls.
+name: rv-t412-probe-half-cut-then-hang
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 50m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 45m
+- {at: 8m, event: node_hang, node: n5, for: 8m}
+source: harvested from persist/probes/t412-review/sc/probe-half-cut-then-hang.yaml
+expect:
+- alert: NodeLost
+  labels: {namespace: default, node: n5, scope: node, severity: warning}
+  from: [11m30s, 12m]
+  to: [16m, 16m30s]
+- alert: PairNetworkDown
+  labels: {destination_node: n1, namespace: default, scope: pair, severity: warning, source_node: n5}
+  from: [4m, 4m30s]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {destination_node: n2, namespace: default, scope: pair, severity: warning, source_node: n5}
+  from: [4m, 4m30s]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {destination_node: n3, namespace: default, scope: pair, severity: warning, source_node: n5}
+  from: [4m, 4m30s]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {destination_node: n5, namespace: default, scope: pair, severity: warning, source_node: n1}
+  from: [3m30s, 4m]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {destination_node: n5, namespace: default, scope: pair, severity: warning, source_node: n2}
+  from: [4m, 4m30s]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {destination_node: n5, namespace: default, scope: pair, severity: warning, source_node: n3}
+  from: [3m30s, 4m]
+  to: [8m, 8m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n1, scope: pair, severity: warning}
+  from: &id001 [22m30s, 24m30s]
+  to: &id002 [46m, 46m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n2, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n3, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n1, destination_node: n5, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n2, destination_node: n5, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n3, destination_node: n5, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+row: R-t412

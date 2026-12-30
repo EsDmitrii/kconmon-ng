@@ -1,0 +1,52 @@
+# CPU pressure repeatedly interrupts the same unresponsive agent.
+name: stand-overload-1
+description: >-
+  The peers keep connecting but their readiness checks time out. Approximate
+  the observed registration gaps with a stuck process and the seven PID
+  replacements with crashes. Back off longer before the final replacement.
+  Registration drops before the destination verdict can hold. Repeated
+  back-offs on a Ready node make this catalogue 23 even though CPU pressure
+  caused the kills. Expect one missing agent and no target page on recovery.
+source: kconmon-stand overload-1, catalogue/24-agent-overload and agent/overload-liveness-restarts
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 33m
+  duration: 35m
+  eval_phase: {kconmon-alerts: 5s, kconmon-verdicts: 19s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 0, event: agent_overload, node: n3, for: 20m}
+  # Stop heartbeats shortly before the measured lost transitions.
+  - {at: 125s, event: agent_hang, node: n3, for: 79s}
+  - {at: 204s, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 332s, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 395s, event: agent_hang, node: n3, for: 84s}
+  - {at: 479s, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 644s, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 695s, event: agent_hang, node: n3, for: 48s}
+  - {at: 743s, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 860s, event: agent_hang, node: n3, for: 32s}
+  - {at: 892s, event: agent_crash, node: n3, restart_after: 10s}
+  - {at: 1013s, event: agent_crash, node: n3, restart_after: 165s}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [14m, 15m], to: [25m, 26m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 35s, n2: 30s, n3: 50s, n4: 55s, n5: 45s}}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [19m, 20m], to: [24m30s, 26m30s]}
+  # O9 can miss every short back-off. Preserve SF4's operator windows.
+  shifted:
+    cluster: {scrape_phase: {agents: 7s, controller: 13s}}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [13m30s, 15m30s], to: [24m30s, 27m]}
+  shifted-60s:
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {agents: 7s, controller: 13s}}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: [17m30s, 21m30s], to: [23m, 28m]}

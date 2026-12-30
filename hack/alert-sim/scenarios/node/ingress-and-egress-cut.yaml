@@ -1,0 +1,50 @@
+# Four nodes; one loses its probe ingress and another its egress, both for 15 minutes.
+name: ingress-and-egress-cut
+description: >-
+  Down both ways means the inbound pairs fail and the outbound ones are not healthy. n2 with its probe
+  ingress cut is still scraped and its outbound pairs are healthy, so it explains nothing about n3's
+  pairs: n3, which cannot reach any peer, keeps all three checkers and is NodeNetworkDown (egress), n2
+  (ingress).
+source: alerting design 3.0, section 3.4
+model: "3.0"
+cluster: {nodes: 4, prometheus: n1, controller: {nodes: [n1, n4]}, coredns: [n1, n4]}
+# The group alerts above are off: this file pins the node verdicts themselves, which NodesUnreachable or
+# ClusterNetworkDown would collapse; the collapsed profile has them on.
+values: {prometheusRule.nodesUnreachable.enabled: false, prometheusRule.clusterNetworkDown.enabled: false, prometheusRule.zonePartition.enabled: false}
+timeline:
+  - {at: 0, event: iptables, node: n2, direction: ingress, scope: probes, for: 15m}
+  - {at: 0, event: iptables, node: n3, direction: egress, scope: all, for: 15m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [5m, 7m], to: [15m, 17m], annotations: {direction: "ingress: its peers cannot reach it"}}
+  - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [5m, 7m], to: [15m, 17m], annotations: {direction: "egress: it cannot reach its peers"}}
+profiles:
+  # n3 cannot register with the replacement controller. Its pairs are
+  # explained, but n1, n4 and n5 still meet the checker floor for n2.
+  failover-five:
+    cluster: {nodes: 5}
+    timeline:
+      - {at: 0, event: iptables, node: n2, direction: ingress, scope: probes, for: 15m}
+      - {at: 0, event: iptables, node: n3, direction: egress, scope: all, for: 15m}
+      - {at: 4m, event: controller_crash, replica: leader}
+    expect:
+      - {alert: NodeNetworkDown, labels: {scope: node, severity: critical, node: n2}, from: 7m, to: 16m}
+      - {alert: NodeNetworkDown, labels: {scope: node, severity: critical, node: n3}, from: 6m30s, to: 16m}
+    expect_records:
+      - {record: "kconmon:node_explained:bool", labels: {node: n3}, from: 9m, to: 13m, value: 1, else: any}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [6m, 10m], to: [15m, 18m], annotations: {direction: "ingress: its peers cannot reach it"}}
+      - {alert: NodeNetworkDown, labels: {node: n3, scope: node, severity: critical}, from: [6m, 10m], to: [15m, 18m], annotations: {direction: "egress: it cannot reach its peers"}}
+  # With the group alerts on, two nodes at once are NodesUnreachable, one series, and neither node pages.
+  # Only n2 loses ingress. Egress alone does not count towards cluster plausibility,
+  # so the group fires without the additional wait for ClusterNetworkDown.
+  collapsed:
+    values: {}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 4m30s], to: [15m, 17m], annotations: {summary: "2 nodes unreachable: n2, n3", nodes: "n2, n3"}}
+  collapsed-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [5m, 5m30s], to: [18m, 19m], annotations: {nodes: "n2, n3"}}

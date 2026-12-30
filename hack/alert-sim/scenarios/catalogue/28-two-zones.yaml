@@ -1,0 +1,87 @@
+# Two zones of four nodes cannot reach each other for 20 minutes.
+name: 28-two-zones
+description: >-
+  Spec 4.1 #28, two zones; the controller and Prometheus on zone-a's n1 and n2. Every cross-zone pair
+  is down, the zone-b agents are lost and not scraped, the nodes stay Ready: their dead-pod-network
+  conditions, NodesUnreachable and ClusterNetworkDown (every node has more than half its inbound
+  pairs down) all hold, and ZonePartition, one series, takes the event: within the zones the pairs
+  are up.
+source: alerting design 3.0, section 4.1, entry 28
+model: "3.0"
+row: [T14]
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The e2e stand's timing (see 17-third-unreachable@stand): ZonePartition by 3m, resolved within 1m30s in
+  # Prometheus: zone-a's nodes, which it took, stay in NodeNetworkDown's condition until their verdicts
+  # from zone-b age out, and it holds them that long.
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 2m30s], to: [20m, 21m30s], annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: prometheus}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: vmalert}
+  "stand-calico":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 22s, kconmon-verdicts: 24s}}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 3m], to: [20m, 21m30s], annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: prometheus}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: vmalert}
+  # The e2e stand's vmalert at 60s (T5.2b): its group phases and node graces, onset on the minute and 50s into it.
+  # A full window of failed reverse scrapes removes the stale reverse veto.
+  # Fresh successful probes release the zone before the cluster verdict clears.
+  "stand-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 32m, node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 19s, kconmon-verdicts: 3s}}
+    # The zone owns the page. The underlying cluster verdict must still
+    # read the held pair samples, including the last tick before 23m.
+    expect_records:
+      - {record: kconmon:cluster_down:bool, value: 1, from: 3m, to: 23m, engine: prometheus}
+      - {record: kconmon:cluster_down:bool, value: 1, from: 4m, to: 23m, engine: vmalert}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 4m30s, to: 21m30s, annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: prometheus, row: T14}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 5m30s, to: 22m, annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: vmalert, row: T14}
+  "stand-60s-late":
+    cluster: {scrape: 60s, dedup: 60s, duration: 32m, node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 19s, kconmon-verdicts: 3s}}
+    timeline:
+      - {at: 50s, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 5m30s, to: 22m30s, annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: prometheus, row: T14}
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: 6m30s, to: 23m, annotations: {summary: "zone-a ↔ zone-b split: 100% of cross-zone pairs down"}, engine: vmalert, row: T14}
+
+  nufor:
+    cluster: {}
+    values:
+      prometheusRule.nodesUnreachable.for: 1m30s
+      prometheusRule.clusterNetworkDown.for: 1m30s
+      prometheusRule.zonePartition.for: 1m30s
+  nufor-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ZonePartition
+      labels:
+        scope: zones
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 24m
+    values:
+      prometheusRule.nodesUnreachable.for: 2m
+      prometheusRule.clusterNetworkDown.for: 2m
+      prometheusRule.zonePartition.for: 2m
+  60s-monitor-gap:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+      - {at: 2m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [5m30s, 6m30s], to: [21m30s, 22m]}

@@ -1,0 +1,11 @@
+# n003 drained and deleted.
+name: topology-node-removed
+description: >-
+  Audit of 2.5.2 (audit-topology.md): noise: 6 alerts. 3.0 target: nothing (catalogue 3).
+source: "audit-topology.md"
+model: "2.5.2"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: node_remove, node: n003, drained: true}
+expect:
+  - {alert: PairWentSilent, labels: {destination_node: [n000, n001, n002, n004, n005, n006], source_node: n003}, from: 15m, to: 1h4m30s}

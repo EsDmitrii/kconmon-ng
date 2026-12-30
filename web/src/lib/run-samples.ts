@@ -424,6 +424,18 @@ export const MTR_PER_PAIR_BUDGET_NS = 90_000_000_000;
  */
 export const PMTU_PER_PAIR_BUDGET_NS = 15_000_000_000;
 
+/** The most cycles an on-demand mtr may ask for. Mirrors checks.MaxMTRCycles. */
+export const MAX_MTR_CYCLES = 100;
+
+/**
+ * mtrCyclesTimeoutNs is the per-pair timeout a trace of `cycles` cycles needs: one 1s interval per
+ * cycle and room for the last probe's wait and the agent's task queue (the CLI's n+5s), capped at
+ * the server's 120s. The server refuses a trace that needs more than n+3s of its per-pair timeout.
+ */
+export function mtrCyclesTimeoutNs(cycles: number): number {
+  return Math.min((cycles + 5) * 1_000_000_000, 120_000_000_000);
+}
+
 /** Mirrors checks.maxConcurrency / checks.maxPerSourceConcurrency. */
 export const MAX_CONCURRENCY = 8;
 export const MAX_PER_SOURCE_CONCURRENCY = 2;
@@ -532,6 +544,7 @@ export function planCadenceFor(
   pairCount: number,
   sourceCount: number,
   requestedNs = 0,
+  timeoutNs = 0,
 ): PlannedCadence {
   const requested = Number.isFinite(requestedNs) && requestedNs > 0 ? requestedNs : 0;
   const baseNs = baseSampleIntervalNs(durationNs, requested);
@@ -544,7 +557,9 @@ export function planCadenceFor(
   };
   if (baseNs <= 0) return plan;
 
-  const budget = perPairBudgetNs(checkType);
+  // A posted timeoutNs above the type's floor is the per-pair timeout the server plans with.
+  const floorNs = perPairBudgetNs(checkType);
+  const budget = floorNs > 0 ? Math.max(floorNs, Number.isFinite(timeoutNs) ? timeoutNs : 0) : 0;
   const pairs = asCount(pairCount);
   const sources = asCount(sourceCount);
   if (budget > 0 && pairs > 0) {

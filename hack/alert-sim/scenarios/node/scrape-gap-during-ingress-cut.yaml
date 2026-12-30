@@ -1,0 +1,19 @@
+# A node's ingress is cut for 25 minutes; twelve minutes in, Prometheus scrapes nothing for 2 minutes.
+name: scrape-gap-during-ingress-cut
+description: >-
+  Spec 2.2 and 2.4: a Prometheus gap up to 5 minutes pages nothing new, and an alert under way does not
+  resolve on it. While the pair records are missing, NodeNetworkDown reads their last value and the
+  controller's last word; the first fresh evaluation after the gap decides again. One alert for the cut.
+source: alerting design 3.0, sections 2.2 and 2.4
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 25m}
+  - {at: 12m, event: scrape_gap, targets: all, for: 2m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [25m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [25m, 30m]}

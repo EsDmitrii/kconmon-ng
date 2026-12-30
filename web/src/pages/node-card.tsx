@@ -70,7 +70,7 @@ const MESH_PLANES: readonly Plane[] = ["tcp", "udp", "icmp", "pmtu", "mtr"];
 
 /**
  * nodeHealth derives the header's health% and status tier from the worst pair this node is on, in
- * either direction: a node nobody can reach is what NodeUnreachable fires on, and its own outbound
+ * either direction: a node nobody can reach is what the node alerts fire on, and its own outbound
  * row stays green. Self-cells are excluded (a node never reports a pair against itself). The tier
  * is the matrix's own cellTier, so a reduced path reads Degraded here as it does in the grid; the
  * percentage counts failures only, and is withheld when the tier rests on something else.

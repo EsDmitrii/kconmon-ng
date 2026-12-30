@@ -1,0 +1,54 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+# FLOOR (owner ruling 17.12, card M2): the cluster band engages at 0.8 x floor, so vmalert pages the cluster alert first at 15s (REG2 moved the pins).
+# P16/P17c, cards/degraded.md:62 M2 and DG5 A3.2 lines 745-748. Half the nodes take the page cluster-wide.
+row: E-engines
+name: rv-p16-pr-five-2p5
+description: probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: 0
+  event: loss
+  node: n1
+  pct: 2.5
+  seed: 31
+  for: 30m
+- at: 0
+  event: loss
+  node: n2
+  pct: 2.5
+  seed: 32
+  for: 30m
+- at: 0
+  event: loss
+  node: n3
+  pct: 2.5
+  seed: 33
+  for: 30m
+- at: 0
+  event: loss
+  node: n4
+  pct: 2.5
+  seed: 34
+  for: 30m
+- at: 0
+  event: loss
+  node: n5
+  pct: 2.5
+  seed: 35
+  for: 30m
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [14m30s, 15m], to: 34m30s, engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m, to: 34m30s, engine: vmalert}
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: 37m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 15m30s, to: 38m, engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-five-2p5.yaml

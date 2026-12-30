@@ -1,0 +1,56 @@
+# P22 review guard. The episode oracle allows one evaluation on each boundary.
+name: rv-p22-external-hover
+description: >-
+  Only ext1 and ext2 stay lost long enough to page. Repeated short losses of ext3 must not take over.
+source: 'harvested from persist/probes/p22-review/c1/tree/hack/alert-sim/scenarios/zp22rev/external-hover.yaml (was:
+  review)'
+model: '3.0'
+cluster:
+  nodes: 4
+  external_agents:
+  - ext1
+  - ext2
+  - ext3
+  - ext4
+  - ext5
+  duration: 35m
+timeline:
+- at: 0
+  event: external_agent_down
+  agent: ext1
+  for: 30m
+- at: 0
+  event: external_agent_down
+  agent: ext2
+  for: 30m
+- at: 1m
+  event: external_agent_down
+  agent: ext3
+  for: 3m
+- at: 6m
+  event: external_agent_down
+  agent: ext3
+  for: 3m
+- at: 11m
+  event: external_agent_down
+  agent: ext3
+  for: 3m
+- at: 16m
+  event: external_agent_down
+  agent: ext3
+  for: 3m
+- at: 21m
+  event: external_agent_down
+  agent: ext3
+  for: 3m
+- at: 26m
+  event: external_agent_down
+  agent: ext3
+  for: 3m
+expect:
+  - {alert: KconmonExternalAgentDown, labels: {namespace: default, node: [ext1, ext2], scope: self, severity: warning}, from: 6m30s, to: 30m30s}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonExternalAgentDown, labels: {namespace: default, node: [ext1, ext2], scope: self, severity: warning}, from: 7m, to: [30m30s, 31m30s]}

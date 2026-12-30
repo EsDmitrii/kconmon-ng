@@ -1,0 +1,43 @@
+name: stand-zone-sustained
+description: >-
+  Extend stand-zone-short by two minutes with the same observer and phases.
+  Exactly one critical zone page must cover the split, including recovery.
+source: kconmon-stand zone-short, group/zone-split-short
+row: L5
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 40m
+  duration: 15m
+  eval_phase: {kconmon-alerts: 27s, kconmon-verdicts: 13s}
+  vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}
+  scrape_phase: {n1: 10s, n2: 5s, n4: 5s, n5: 5s}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 5m}
+expect:
+  - {alert: ZonePartition, engine: prometheus, labels: {scope: zones, severity: critical}, from: [3m30s, 4m], to: [6m30s, 7m]}
+  - {alert: ZonePartition, engine: vmalert, labels: {scope: zones, severity: critical}, from: [4m, 4m30s], to: [7m, 7m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 15s, n2: 10s, n3: 25s, n4: 5s, n5: 35s}}
+    expect:
+      - {alert: ZonePartition, engine: prometheus, labels: {scope: zones, severity: critical}, from: [5m, 5m30s], to: [7m, 7m30s]}
+      - {alert: ZonePartition, engine: vmalert, labels: {scope: zones, severity: critical}, from: [6m, 6m30s], to: [7m30s, 8m]}
+  calico:
+    cluster:
+      warmup: 5m
+      eval_phase: {kconmon-alerts: 7s, kconmon-verdicts: 29s}
+      scrape_phase: {n1: 5s, n2: 10s, n3: 5s, n5: 5s}
+  calico-60s:
+    cluster:
+      warmup: 5m
+      scrape: 60s
+      dedup: 60s
+      scrape_phase: {n1: 5s, n2: 5s, n3: 35s, n4: 55s, n5: 50s}
+    expect:
+      - {alert: ZonePartition, engine: prometheus, labels: {scope: zones, severity: critical}, from: [5m, 5m30s], to: [7m, 7m30s]}
+      - {alert: ZonePartition, engine: vmalert, labels: {scope: zones, severity: critical}, from: [6m, 6m30s], to: [7m30s, 8m]}

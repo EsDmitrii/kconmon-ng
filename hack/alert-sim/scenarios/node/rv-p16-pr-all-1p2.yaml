@@ -1,0 +1,23 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Reviewer probe (p16-review): every node loses 1.2%, about 2.4% per pair, just over the node floor.
+# Owner ruling 17.12 (card M2): one ClusterNetworkDegraded and no node page, in both engines.
+name: rv-p16-pr-all-1p2
+description: probe
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 1.2, seed: 41, for: 30m}
+- {at: 0, event: loss, node: n2, pct: 1.2, seed: 42, for: 30m}
+- {at: 0, event: loss, node: n3, pct: 1.2, seed: 43, for: 30m}
+- {at: 0, event: loss, node: n4, pct: 1.2, seed: 44, for: 30m}
+- {at: 0, event: loss, node: n5, pct: 1.2, seed: 45, for: 30m}
+- {at: 0, event: loss, node: n6, pct: 1.2, seed: 46, for: 30m}
+- {at: 0, event: loss, node: n7, pct: 1.2, seed: 47, for: 30m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [15m, 18m], to: [34m, 36m30s]}
+source: harvested from persist/probes/p16-review/c1/scen/pr-all-1p2.yaml
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [14m, 17m30s], to: [32m, 33m30s]}

@@ -38,14 +38,19 @@ func (db *DB) observe(query string, start time.Time, result string) {
 	db.m.StoreQueries.WithLabelValues(query, result).Inc()
 }
 
-// queryResult classifies one query's outcome into the closed {ok, conflict, error} label set; a
-// miss -- ErrNotFound, whether from pgx.ErrNoRows or from a zero-row UPDATE -- is "ok".
+// queryResult classifies one query's outcome into the closed {ok, conflict, error, canceled} label
+// set; a miss -- ErrNotFound, whether from pgx.ErrNoRows or from a zero-row UPDATE -- is "ok".
+// canceled is a caller that gave up (a closed browser tab, a shutdown): the database did nothing
+// wrong, and counting it as an error made KconmonConsoleStoreErrors need a share bar high enough
+// to ride over tab closes. A deadline that ran out stays an error: that is the database too slow.
 func queryResult(err error) string {
 	switch {
 	case err == nil, errors.Is(err, ErrNotFound):
 		return resultOK
 	case errors.Is(err, ErrAlreadyExists):
 		return resultConflict
+	case errors.Is(err, context.Canceled):
+		return resultCanceled
 	default:
 		return resultError
 	}

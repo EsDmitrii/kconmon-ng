@@ -1,0 +1,56 @@
+# Two nodes lose their ingress for probes for 20 minutes; one or both agents miss scrapes during it.
+name: two-ingress-scrape-miss
+description: >-
+  A real two-node NodeNetworkDown event: the agents stay registered and scraped. A failed scrape of one
+  of them (15 s at 10m, a minute at 60s, or both for the event's first minute or two) is no recovery: the
+  node stays in NodesUnreachable's count, which leaves out only a node coming back from a lost agent.
+  NodesUnreachable once, no NodeNetworkDown.
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+  - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [1m, 9m], to: [19m, 23m]}
+profiles:
+  "blip":
+    timeline:
+      - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: [n6], for: 15s}
+  # The scrapes fail for the event's first minute: NodesUnreachable as without the gap (spec 2.4: groups
+  # within 2-4 minutes).
+  "onset-gap":
+    timeline:
+      - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: scrape_gap, targets: [n6, n7], for: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [19m, 23m]}
+  "stand-blip":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: [n6], for: 15s}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 14m], to: [19m, 26m]}
+  "60s-blip":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+      - {at: 10m, event: scrape_gap, targets: [n6], for: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 14m], to: [19m, 26m]}
+  "60s-onset-gap":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n6, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n7, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: scrape_gap, targets: [n6, n7], for: 2m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [19m, 26m]}

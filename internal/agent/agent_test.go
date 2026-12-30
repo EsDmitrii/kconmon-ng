@@ -2,11 +2,13 @@ package agent
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +20,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"google.golang.org/grpc/codes"
+	grpcstatus "google.golang.org/grpc/status"
 )
 
 // testNewConfig is DefaultConfig plus a resolvable advertise address: New now
@@ -29,51 +33,284 @@ func testNewConfig() *config.Config {
 	return cfg
 }
 
-type mockDeregisterer struct {
-	called    bool
-	gotCtx    context.Context
-	returnErr error
+// scriptedDeregisterer answers each Deregister with the next entry of script, and with the last one
+// once the script runs out; hang makes every call wait for its context instead. It records when
+// each call came, its deadline, and how many times the loop reconnected.
+type scriptedDeregisterer struct {
+	mu         sync.Mutex
+	script     []error
+	hang       bool
+	calls      []time.Time
+	deadlines  []time.Time
+	reconnects int
 }
 
-func (m *mockDeregisterer) Deregister(ctx context.Context) error {
-	m.called = true
-	m.gotCtx = ctx
-	return m.returnErr
+func (s *scriptedDeregisterer) Deregister(ctx context.Context) error {
+	s.mu.Lock()
+	n := len(s.calls)
+	s.calls = append(s.calls, time.Now())
+	dl, _ := ctx.Deadline()
+	s.deadlines = append(s.deadlines, dl)
+	var err error
+	if len(s.script) > 0 {
+		err = s.script[min(n, len(s.script)-1)]
+	}
+	s.mu.Unlock()
+	if s.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return err
 }
 
-func TestGracefulDeregisterCallsClient(t *testing.T) {
-	a := &Agent{}
-	m := &mockDeregisterer{}
+func (s *scriptedDeregisterer) Reconnect() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reconnects++
+	return nil
+}
 
-	a.gracefulDeregister(m)
+func (s *scriptedDeregisterer) snapshot() (calls, deadlines []time.Time, reconnects int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.calls), slices.Clone(s.deadlines), s.reconnects
+}
 
-	if !m.called {
-		t.Fatal("expected Deregister to be called on shutdown")
+// captureLogs sends slog to a buffer for the rest of the test.
+func captureLogs(t *testing.T) *lockedBuffer {
+	t.Helper()
+	logs := &lockedBuffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return logs
+}
+
+// An ACK on the first call ends the loop at once, and even a long budget leaves each call its own
+// short deadline: one hung call must not eat the whole grace period.
+func TestGracefulDeregisterStopsAtTheFirstAck(t *testing.T) {
+	logs := captureLogs(t)
+	d := &scriptedDeregisterer{}
+
+	start := time.Now()
+	(&Agent{}).gracefulDeregister(d, start.Add(28*time.Second))
+
+	calls, deadlines, reconnects := d.snapshot()
+	if len(calls) != 1 || reconnects != 0 {
+		t.Fatalf("%d calls and %d reconnects for an ACK on the first call, want 1 and 0", len(calls), reconnects)
 	}
-	if _, ok := m.gotCtx.Deadline(); !ok {
-		t.Error("expected Deregister to be called with a bounded (timeout) context")
+	if deadlines[0].IsZero() || deadlines[0].After(start.Add(deregisterCallTimeout+100*time.Millisecond)) {
+		t.Errorf("the call's deadline is %v after the start, want at most the %v per-call timeout",
+			deadlines[0].Sub(start), deregisterCallTimeout)
+	}
+	if !strings.Contains(logs.String(), `level=INFO msg="deregistered from the controller" attempts=1`) {
+		t.Errorf("no INFO with the attempt count on success; logs:\n%s", logs.String())
 	}
 }
 
-func TestGracefulDeregisterDoesNotBlockOnError(t *testing.T) {
-	a := &Agent{}
-	m := &mockDeregisterer{returnErr: errors.New("controller unreachable")}
+/*
+A 3.0 controller turns the ACK into the "departed" record, so a failed call is retried, NotFound
+included: the leader records the departure by pod UID even for an agent ID it does not know (a
+failover emptied its registry). Only a failure of the connection reconnects; the waits between
+calls start at 250ms and double.
+*/
+func TestGracefulDeregisterRetriesUntilTheControllerAcks(t *testing.T) {
+	logs := captureLogs(t)
+	d := &scriptedDeregisterer{script: []error{
+		grpcstatus.Error(codes.Unavailable, "not the leader"),
+		grpcstatus.Error(codes.NotFound, "agent not registered"),
+		nil,
+	}}
 
-	done := make(chan struct{})
-	go func() {
-		a.gracefulDeregister(m)
-		close(done)
-	}()
+	(&Agent{}).gracefulDeregister(d, time.Now().Add(10*time.Second))
 
-	select {
-	case <-done:
-		// A failing Deregister must not block or panic the shutdown path.
-	case <-time.After(3 * time.Second):
-		t.Fatal("gracefulDeregister blocked on Deregister error")
+	calls, _, reconnects := d.snapshot()
+	if len(calls) != 3 {
+		t.Fatalf("%d Deregister calls for two failures and an ACK, want 3", len(calls))
+	}
+	if reconnects != 1 {
+		t.Errorf("%d reconnects, want 1: after the standby's refusal, not after NotFound", reconnects)
+	}
+	if gap := calls[1].Sub(calls[0]); gap < deregisterFirstWait {
+		t.Errorf("second call %v after the first, want at least %v", gap, deregisterFirstWait)
+	}
+	if gap := calls[2].Sub(calls[1]); gap < 2*deregisterFirstWait {
+		t.Errorf("third call %v after the second, want at least %v (doubled)", gap, 2*deregisterFirstWait)
+	}
+	out := logs.String()
+	if !strings.Contains(out, `level=INFO msg="deregistered from the controller" attempts=3`) {
+		t.Errorf("no INFO with attempts=3; logs:\n%s", out)
+	}
+	if strings.Contains(out, "level=WARN") {
+		t.Errorf("a deregistration that was ACKed in the end logged a WARN; logs:\n%s", out)
+	}
+}
+
+// A timed-out call reconnects like a refusal: a replica that hangs instead of refusing keeps its
+// connection open until keepalive gives up on it, about half of the default budget.
+func TestRedialsCall(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{grpcstatus.Error(codes.Unavailable, "not the leader"), true},
+		{grpcstatus.Error(codes.Unavailable, "connection refused"), true},
+		{grpcstatus.Error(codes.DeadlineExceeded, "context deadline exceeded"), true},
+		{fmt.Errorf("deregistering agent: %w", grpcstatus.Error(codes.DeadlineExceeded, "context deadline exceeded")), true},
+		{grpcstatus.Error(codes.NotFound, "agent not registered"), false},
+		{grpcstatus.Error(codes.Internal, "store write failed"), false},
+		{grpcstatus.Error(codes.InvalidArgument, "deregister: agent id is empty"), false},
+	} {
+		if got := redialsCall(tc.err); got != tc.want {
+			t.Errorf("redialsCall(%v) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
+/*
+InvalidArgument says the request itself is wrong, and PermissionDenied that the call does not come
+from the address the controller knows for the pod; a redial changes neither, so the same request
+will not do better.
+*/
+func TestGracefulDeregisterStopsOnARefusal(t *testing.T) {
+	for _, refusal := range []error{
+		grpcstatus.Error(codes.InvalidArgument, "deregister: agent id is empty"),
+		grpcstatus.Error(codes.PermissionDenied, "deregister: the call does not come from the pod it names"),
+	} {
+		logs := captureLogs(t)
+		d := &scriptedDeregisterer{script: []error{refusal}}
+
+		start := time.Now()
+		(&Agent{}).gracefulDeregister(d, start.Add(10*time.Second))
+
+		if calls, _, _ := d.snapshot(); len(calls) != 1 {
+			t.Fatalf("%d Deregister calls after %v, want exactly 1", len(calls), refusal)
+		}
+		if took := time.Since(start); took >= deregisterFirstWait {
+			t.Errorf("gave up on %v after %v, want at once", refusal, took)
+		}
+		if n := strings.Count(logs.String(), "level=WARN"); n != 1 {
+			t.Errorf("%d WARN lines for %v, want 1; logs:\n%s", n, refusal, logs.String())
+		}
+	}
+}
+
+// A controller that never answers keeps the loop going until the deadline, not past it, and the
+// operator learns once what that means for the alerts.
+func TestGracefulDeregisterGivesUpWhenTheBudgetRunsOut(t *testing.T) {
+	logs := captureLogs(t)
+	d := &scriptedDeregisterer{script: []error{grpcstatus.Error(codes.Unavailable, "connection refused")}}
+	const budget = 600 * time.Millisecond
+
+	start := time.Now()
+	(&Agent{}).gracefulDeregister(d, start.Add(budget))
+	took := time.Since(start)
+
+	if took < budget || took > budget+time.Second {
+		t.Errorf("the loop ran %v for a %v budget", took, budget)
+	}
+	calls, deadlines, _ := d.snapshot()
+	if len(calls) < 2 {
+		t.Errorf("%d Deregister calls in %v of failures, want retries", len(calls), budget)
+	}
+	for i, dl := range deadlines {
+		if dl.IsZero() || dl.After(start.Add(budget)) {
+			t.Errorf("call %d has deadline %v after the start, past the %v budget", i+1, dl.Sub(start), budget)
+		}
+	}
+	out := logs.String()
+	if n := strings.Count(out, "level=WARN"); n != 1 || !strings.Contains(out, "controller will treat this agent as lost") {
+		t.Errorf("want one WARN saying the controller will treat the agent as lost, got %d; logs:\n%s", n, out)
+	}
+}
+
+// A call that hangs is cut at the deadline.
+func TestGracefulDeregisterCutsAHungCallAtTheBudget(t *testing.T) {
+	captureLogs(t)
+	d := &scriptedDeregisterer{hang: true}
+	const budget = 300 * time.Millisecond
+
+	start := time.Now()
+	(&Agent{}).gracefulDeregister(d, start.Add(budget))
+
+	if took := time.Since(start); took > budget+time.Second {
+		t.Errorf("a hung call held the loop %v past a %v budget", took-budget, budget)
+	}
+	calls, deadlines, _ := d.snapshot()
+	if len(calls) != 1 || !deadlines[0].Equal(start.Add(budget)) {
+		t.Errorf("%d calls with deadlines %v, want the one that hung, cut at the %v deadline", len(calls), deadlines, budget)
+	}
+}
+
+// After the deregister loop the HTTP shutdown gets what the loop left of the grace period, and no
+// more: together they fit the deadline the kubelet enforces.
+func TestHTTPShutdownAfterDeregisterFitsTheGracePeriod(t *testing.T) {
+	if httpShutdownAfterDeregister != 2*time.Second {
+		t.Errorf("HTTP shutdown after the deregister is capped at %v, want 2s", httpShutdownAfterDeregister)
+	}
+	for _, grace := range []time.Duration{4 * time.Second, 30 * time.Second, 120 * time.Second} {
+		if total := deregisterBudget(grace) + httpShutdownAfterDeregister; total > grace {
+			t.Errorf("grace %v: deregister budget plus HTTP shutdown is %v, past the deadline", grace, total)
+		}
+	}
+}
+
+// What is left of the grace period after the loop is the rest of the shutdown; a grace period too
+// short for that still gets the floor, since a pod killed mid-retry loses nothing it had.
+func TestDeregisterBudget(t *testing.T) {
+	for _, tc := range []struct{ grace, want time.Duration }{
+		{30 * time.Second, 28 * time.Second},
+		{120 * time.Second, 118 * time.Second},
+		{4 * time.Second, 2 * time.Second},
+		{3 * time.Second, 2 * time.Second},
+		{time.Second, 2 * time.Second},
+	} {
+		if got := deregisterBudget(tc.grace); got != tc.want {
+			t.Errorf("deregisterBudget(%v) = %v, want %v", tc.grace, got, tc.want)
+		}
+	}
+}
+
+// The Downward API cannot expose the grace period, so the chart passes it; without it (an external
+// agent, an older chart) the agent assumes the Kubernetes default.
+func TestTerminationGracePeriodFromTheEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+	}{
+		{"", 30 * time.Second},
+		{"45", 45 * time.Second},
+		{"1", time.Second},
+	} {
+		t.Setenv(terminationGracePeriodEnv, tc.value)
+		got, err := terminationGracePeriod()
+		if err != nil || got != tc.want {
+			t.Errorf("%s=%q: got %v, %v; want %v", terminationGracePeriodEnv, tc.value, got, err, tc.want)
+		}
+	}
+	for _, bad := range []string{"0", "-30", "30s", "1.5", " 30", "thirty", "9223372037"} {
+		t.Setenv(terminationGracePeriodEnv, bad)
+		if got, err := terminationGracePeriod(); err == nil || !strings.Contains(err.Error(), terminationGracePeriodEnv) {
+			t.Errorf("%s=%q: got %v, %v; want an error naming the variable", terminationGracePeriodEnv, bad, got, err)
+		}
+	}
+}
+
+// A grace period the agent cannot read refuses the start: guessing would either give up before the
+// kubelet's deadline or get killed mid-retry.
+func TestNewTakesTheDeregisterBudgetFromTheGracePeriod(t *testing.T) {
+	t.Setenv(terminationGracePeriodEnv, "45")
+	a, err := New(testNewConfig())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if a.deregisterBudget != 43*time.Second {
+		t.Errorf("deregister budget %v for a 45s grace period, want 43s", a.deregisterBudget)
 	}
 
-	if !m.called {
-		t.Fatal("expected Deregister to be attempted even though it fails")
+	t.Setenv(terminationGracePeriodEnv, "0")
+	if _, err := New(testNewConfig()); err == nil || !strings.Contains(err.Error(), terminationGracePeriodEnv) {
+		t.Errorf("New with %s=0: %v, want an error naming the variable", terminationGracePeriodEnv, err)
 	}
 }
 
@@ -689,6 +926,84 @@ func TestResultHandlerTCPReadinessFailureRecordsConnectNotTotal(t *testing.T) {
 	}
 }
 
+// A connect that failed measured nothing: its time to give up stays out of the connect quantiles.
+func TestResultHandlerTCPConnectFailureObservesNoConnectTime(t *testing.T) {
+	reg, handle := newTestRegistry(t)
+	handle(model.CheckResult{
+		Type: model.CheckTCP, Source: "node-a", Destination: "node-b",
+		SourceZone: "zone-a", DestZone: "zone-b", Success: false, Duration: 3 * time.Second,
+		Error:   "TCP connect failed: dial tcp 10.0.0.2:8080: i/o timeout",
+		Details: &model.TCPDetails{Reason: model.TCPReasonTimeout},
+	})
+
+	out := exposition(t, reg)
+	for _, family := range []string{"kconmon_ng_tcp_connect_duration_seconds", "kconmon_ng_zone_tcp_connect_seconds"} {
+		if strings.Contains(out, family+"{") {
+			t.Errorf("a failed connect was observed in %s", family)
+		}
+	}
+}
+
+// Every failed probe counts under exactly one reason, so a pair's reasons add up to its fails; a
+// reason outside the closed set, or none at all, is other.
+func TestResultHandlerTCPFailureCountsItsReason(t *testing.T) {
+	_, m, handle := newZoneTestHandler(t, "zone-a")
+	probe := func(success bool, d *model.TCPDetails) {
+		res := model.CheckResult{
+			Type: model.CheckTCP, Source: "node-a", Destination: "node-b",
+			SourceZone: "zone-a", DestZone: "zone-b", Success: success,
+		}
+		if !success {
+			res.Error = "tcp failed"
+		}
+		if d != nil {
+			res.Details = d
+		}
+		handle(res)
+	}
+	probe(false, &model.TCPDetails{Reason: model.TCPReasonRefused})
+	probe(false, &model.TCPDetails{Reason: model.TCPReasonRefused})
+	probe(false, &model.TCPDetails{ConnectTime: time.Millisecond, TotalTime: time.Millisecond,
+		Reason: model.TCPReasonReadinessStatus})
+	probe(false, nil)
+	probe(false, &model.TCPDetails{Reason: "made_up"})
+	probe(true, &model.TCPDetails{ConnectTime: time.Millisecond, TotalTime: 2 * time.Millisecond})
+
+	if got := testutil.CollectAndCount(m.TCPFailures); got != 3 {
+		t.Fatalf("tcp_failures_total has %d series, want 3 (refused, readiness_status, other)", got)
+	}
+	pair := []string{"node-a", "node-b", "zone-a", "zone-b"}
+	var sum float64
+	for reason, want := range map[string]float64{
+		model.TCPReasonRefused: 2, model.TCPReasonReadinessStatus: 1, model.TCPReasonOther: 2,
+	} {
+		got := testutil.ToFloat64(m.TCPFailures.WithLabelValues(slices.Concat(pair, []string{reason})...))
+		if got != want {
+			t.Errorf("tcp_failures_total{reason=%q} = %v, want %v", reason, got, want)
+		}
+		sum += got
+	}
+	if fails := testutil.ToFloat64(m.TCPResults.WithLabelValues(slices.Concat(pair, []string{"fail"})...)); sum != fails {
+		t.Errorf("the reasons add up to %v, tcp_results_total{result=\"fail\"} is %v", sum, fails)
+	}
+}
+
+// tcp_failures_total is created by the first failure of a reason, never ahead of it: preinitializing
+// seven reasons would cost every healthy pair seven series.
+func TestPreinitPeerResultsLeavesTCPFailuresAbsent(t *testing.T) {
+	m := metrics.NewPrometheusMetrics("test_preinit_tcp_failures", prometheus.NewRegistry())
+	source := checker.Target{NodeName: "node-1", Zone: "zone-a"}
+	peers := []checker.Target{{NodeName: "node-2", Zone: "zone-a"}, {NodeName: "node-3", Zone: "zone-b"}}
+
+	preinitPeerResults(m, source, peers, map[model.CheckType]checker.Checker{model.CheckTCP: nil})
+	if got := testutil.CollectAndCount(m.TCPResults); got != 4 {
+		t.Fatalf("setup: tcp_results_total has %d series, want 4", got)
+	}
+	if got := testutil.CollectAndCount(m.TCPFailures); got != 0 {
+		t.Errorf("tcp_failures_total has %d series before any failure, want none", got)
+	}
+}
+
 // The same guard driven through the REAL ICMPChecker against RFC 5737 TEST-NET-1, which cannot
 // answer.
 func TestResultHandlerICMPUnreachableTargetReportsTotalLoss(t *testing.T) {
@@ -728,7 +1043,9 @@ What the agent asserts is what an operator CONFIGURED, and nothing else.
 */
 func TestRegistrationAssertsOnlyTheConfiguredZone(t *testing.T) {
 	// No agent.zone: the agent has adopted "zone-from-node" from a previous registration.
-	adopted := &Agent{configuredZone: "", info: model.AgentInfo{ID: "a1", NodeName: "node-a", Zone: "zone-from-node"}}
+	adopted := &Agent{configuredZone: "", info: model.AgentInfo{
+		ID: "a1", NodeName: "node-a", Zone: "zone-from-node", PodUID: "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55",
+	}}
 	if got := adopted.registrationInfo().Zone; got != "" {
 		t.Errorf("registration zone = %q, want empty: an adopted zone must not be re-asserted, "+
 			"or it overrides the node label the controller resolved it from", got)
@@ -736,6 +1053,9 @@ func TestRegistrationAssertsOnlyTheConfiguredZone(t *testing.T) {
 	// Everything else about the agent still travels.
 	if got := adopted.registrationInfo().NodeName; got != "node-a" {
 		t.Errorf("registration nodeName = %q, want node-a", got)
+	}
+	if got := adopted.registrationInfo().PodUID; got != "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55" {
+		t.Errorf("registration podUID = %q, want the agent's own", got)
 	}
 	// And the agent's own effective zone is untouched — it is what labels its metrics.
 	if adopted.info.Zone != "zone-from-node" {
@@ -773,6 +1093,34 @@ func TestPreinitPeerResultsCoversEveryEnabledPeerChecker(t *testing.T) {
 	}
 	if got := testutil.CollectAndCount(m.ICMPResults); got != 0 {
 		t.Errorf("icmp_results_total series = %d, want 0 when the icmp checker is disabled", got)
+	}
+}
+
+/*
+The pair packet counters exist from the peer list on, both at 0: rate() needs a sample before the
+first probe, or the first burst after a peer joins is never counted, and a pair that never answered
+would have a sent series and no received one to divide by.
+*/
+func TestPreinitPeerResultsCreatesUDPPacketCounters(t *testing.T) {
+	m := metrics.NewPrometheusMetrics("test_preinit_packets", prometheus.NewRegistry())
+	source := checker.Target{NodeName: "node-1", Zone: "zone-a"}
+	peers := []checker.Target{{NodeName: "node-2", Zone: "zone-a"}, {NodeName: "node-3", Zone: "zone-b"}}
+
+	preinitPeerResults(m, source, peers, map[model.CheckType]checker.Checker{model.CheckTCP: nil, model.CheckICMP: nil})
+	if got := testutil.CollectAndCount(m.UDPPacketsSent) + testutil.CollectAndCount(m.UDPPacketsReceived); got != 0 {
+		t.Fatalf("udp packet counters = %d series with udp disabled, want none", got)
+	}
+
+	preinitPeerResults(m, source, peers, map[model.CheckType]checker.Checker{model.CheckUDP: nil})
+	for name, vec := range map[string]*prometheus.CounterVec{
+		"udp_packets_sent_total": m.UDPPacketsSent, "udp_packets_received_total": m.UDPPacketsReceived,
+	} {
+		if got := testutil.CollectAndCount(vec); got != len(peers) {
+			t.Errorf("%s has %d series, want one per peer (%d)", name, got, len(peers))
+		}
+		if got := testutil.ToFloat64(vec.WithLabelValues("node-1", "node-3", "zone-a", "zone-b")); got != 0 {
+			t.Errorf("%s preinitialized at %v, want 0", name, got)
+		}
 	}
 }
 
@@ -915,6 +1263,42 @@ func TestResultHandlerTCPWritesZoneFamily(t *testing.T) {
 	// The per-pair family still gets its write: the zone family is a second write, not a move.
 	if got := testutil.ToFloat64(m.TCPResults.WithLabelValues("node-a", "node-b", "zone-a", "zone-b", "success")); got != 1 {
 		t.Errorf("per-pair tcp success = %v, want 1", got)
+	}
+}
+
+/*
+The pair packet counters add what the probe put on the wire and what came back in time, the two
+the 3.0 loss records divide. A probe that never sent (no details: dial error, no port) adds nothing.
+*/
+func TestResultHandlerUDPPairPacketCounters(t *testing.T) {
+	_, m, handle := newZoneTestHandler(t, "zone-a")
+	for _, d := range []*model.UDPDetails{
+		{PacketsSent: 5, PacketsRecv: 0, LossRatio: 1},
+		{PacketsSent: 5, PacketsRecv: 3, LossRatio: 0.4, MeanRTT: time.Millisecond},
+	} {
+		handle(model.CheckResult{
+			Type: model.CheckUDP, Source: "node-a", Destination: "node-b",
+			SourceZone: "zone-a", DestZone: "zone-b", Success: d.PacketsRecv > 0, Details: d,
+		})
+	}
+	handle(model.CheckResult{
+		Type: model.CheckUDP, Source: "node-a", Destination: "node-c",
+		SourceZone: "zone-a", DestZone: "zone-b", Error: "UDP dial: no route",
+	})
+
+	pair := []string{"node-a", "node-b", "zone-a", "zone-b"}
+	if got := testutil.ToFloat64(m.UDPPacketsSent.WithLabelValues(pair...)); got != 10 {
+		t.Errorf("udp packets sent = %v, want 10", got)
+	}
+	if got := testutil.ToFloat64(m.UDPPacketsReceived.WithLabelValues(pair...)); got != 3 {
+		t.Errorf("udp packets received = %v, want 3", got)
+	}
+	if got := testutil.CollectAndCount(m.UDPPacketsSent); got != 1 {
+		t.Errorf("udp packets sent has %d series, want only node-b's: a probe with nothing on the wire counts nothing", got)
+	}
+	// The gauge stays for dashboards.
+	if got := testutil.ToFloat64(m.UDPLossRatio.WithLabelValues(pair...)); got != 0.4 {
+		t.Errorf("udp loss gauge = %v, want the last probe's 0.4", got)
 	}
 }
 
@@ -1156,8 +1540,12 @@ func TestSyncPeerMetricsRetiresStaleProbeIntended(t *testing.T) {
 
 // New stamps the config's listener ports onto the identity it registers (2.4.0), so peers can dial
 // THIS agent's ports; UDP is config.grpcPort, the echo port's long-standing name. The same ports
-// are the fallback for peers that reported none.
+// are the fallback for peers that reported none. The pod UID from the Downward API reaches the
+// registration the same way (3.0.0).
 func TestNewAgentAdvertisesItsListenerPorts(t *testing.T) {
+	const uid = "4b0e2c3a-8d0f-4c43-9a8e-0c6f1d2a7b55"
+	t.Setenv("KCONMON_NG_POD_NAME", "kconmon-ng-agent-x7c9k")
+	t.Setenv("KCONMON_NG_POD_UID", uid)
 	cfg := testNewConfig()
 	cfg.HTTPPort, cfg.GRPCPort, cfg.MetricsPort = 18080, 19090, 19091
 
@@ -1175,6 +1563,10 @@ func TestNewAgentAdvertisesItsListenerPorts(t *testing.T) {
 	}
 	if got, want := a.ownPorts(), (checker.PeerPorts{HTTP: 18080, UDP: 19090}); got != want {
 		t.Errorf("ownPorts() = %+v, want %+v", got, want)
+	}
+	if a.info.PodUID != uid || a.registrationInfo().PodUID != uid {
+		t.Errorf("podUID info/registration = %q/%q, want %q from KCONMON_NG_POD_UID",
+			a.info.PodUID, a.registrationInfo().PodUID, uid)
 	}
 }
 
@@ -1255,6 +1647,48 @@ func TestResultHandlerPMTUUnreachableWritesNothing(t *testing.T) {
 	}
 }
 
+// A pair whose probe stops giving a verdict must not keep reading its last size, or a peer whose
+// echo port a policy closed reads "full size" exactly while it is broken. The size comes back with
+// the next verdict; the probe size is the source's route, not a measurement, and stays.
+func TestResultHandlerPMTUNoVerdictDropsThePairsSize(t *testing.T) {
+	reg, handle := newTestRegistry(t)
+	verdict := func(dst string, path int, v string) model.CheckResult {
+		return model.CheckResult{
+			Type: model.CheckPMTU, Source: "node-a", Destination: dst,
+			SourceZone: "zone-a", DestZone: "zone-b", Success: v != model.PMTUVerdictBlackhole && v != model.PMTUVerdictUnreachable,
+			Details: &model.PMTUDetails{ProbeMTU: 1500, PathMTU: path, Verdict: v},
+		}
+	}
+	handle(verdict("node-b", 1500, model.PMTUVerdictOK))
+	handle(verdict("node-c", 1500, model.PMTUVerdictOK))
+	handle(verdict("node-d", 1400, model.PMTUVerdictBlackhole))
+
+	handle(verdict("node-b", 0, model.PMTUVerdictUnreachable))
+	handle(model.CheckResult{
+		Type: model.CheckPMTU, Source: "node-a", Destination: "node-d",
+		SourceZone: "zone-a", DestZone: "zone-b", Success: false,
+		Error: "UDP dial: connect: network is unreachable",
+	})
+	got := gaugeByPeer(t, reg, "kconmon_ng_pmtu_bytes")
+	if _, still := got["node-b"]; still {
+		t.Errorf("pmtu_bytes{node-b} = %v after an unreachable probe, want no series", got["node-b"])
+	}
+	if _, still := got["node-d"]; still {
+		t.Errorf("pmtu_bytes{node-d} = %v after a probe that could not send, want no series", got["node-d"])
+	}
+	if got["node-c"] != 1500 {
+		t.Errorf("pmtu_bytes{node-c} = %v, want its own 1500 untouched", got["node-c"])
+	}
+	if probe := gaugeByPeer(t, reg, "kconmon_ng_pmtu_probe_bytes"); probe["node-b"] != 1500 || probe["node-d"] != 1500 {
+		t.Errorf("pmtu_probe_bytes = %v, want 1500 kept for node-b and node-d", probe)
+	}
+
+	handle(verdict("node-b", 1450, model.PMTUVerdictReduced))
+	if got := gaugeByPeer(t, reg, "kconmon_ng_pmtu_bytes"); got["node-b"] != 1450 {
+		t.Errorf("pmtu_bytes{node-b} = %v after a reduced verdict, want 1450 back", got["node-b"])
+	}
+}
+
 // gaugeByPeer reads one gauge family as destination_node -> value.
 func gaugeByPeer(t *testing.T, reg *prometheus.Registry, family string) map[string]float64 {
 	t.Helper()
@@ -1327,5 +1761,32 @@ func TestAgentCapabilitiesAdvertisePMTU(t *testing.T) {
 	want := []string{"plane:udp", "plane:pmtu", "plane:mtr"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("agentCapabilities = %v, want %v", got, want)
+	}
+}
+
+// On an OS without pmtu socket code every pmtu probe fails before it sends. Advertising the plane
+// there would have the console wait for series that never come and the controller send pmtu runs
+// the agent can only fail.
+func TestAgentCapabilitiesLeavePMTUOutWhereTheOSCannotProbe(t *testing.T) {
+	prev := pmtuSupported
+	pmtuSupported = func() bool { return false }
+	t.Cleanup(func() { pmtuSupported = prev })
+
+	cfg := &config.Config{}
+	cfg.Checkers.UDP.Enabled = true
+	cfg.Checkers.PMTU.Enabled = true
+	got := agentCapabilities(cfg)
+	want := []string{"plane:udp", "plane:mtr"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("agentCapabilities = %v, want %v", got, want)
+	}
+}
+
+// The leader counts an agent pod that stays unregistered for model.PresenceGrace as lost; a
+// re-registration retry after a long controller outage has to land inside it, jitter included.
+func TestReregisterBackoffStaysInsideThePresenceGrace(t *testing.T) {
+	longest := reregisterMaxWait + reregisterMaxWait/reregisterJitterDivisor
+	if longest >= model.PresenceGrace {
+		t.Errorf("a re-registration retry may wait %v, not inside the %v presence grace", longest, model.PresenceGrace)
 	}
 }

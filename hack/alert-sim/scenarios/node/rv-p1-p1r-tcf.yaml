@@ -1,0 +1,197 @@
+# Same 4/6 -> 3/6 cut as node/partial-cut-after-nnd. Keep its exact P6
+# release windows. The old 11m and 13m lower bounds are separately tested
+# with a real recovery in pair/independent-protocol-after-recovery.
+# Reviewer probe (p1-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: TCPChecksFailing missing
+# [source_node=n5,destination_node=n6]; base vmalert: TCPChecksFailing missing
+# [source_node=n5,destination_node=n6]; 60s prometheus: TCPChecksFailing missing
+# [source_node=n5,destination_node=n6]; 60s vmalert: TCPChecksFailing missing
+# [source_node=n5,destination_node=n6]; no-band-60s prometheus: TCPChecksFailing ends at 35m30s, want
+# 30m..34m [source_node=n5,destination_node=n6]; no-band-60s vmalert: TCPChecksFailing starts at 22m, want
+# 18m..21m [source_node=n5,destination_node=n6]; TCPChecksFailing ends at 36m, want 30m..34m
+# [source_node=n5,destination_node=n6]; udp prometheus: UDPLossHigh missing [source_node=n5,d
+name: rv-p1-p1r-tcf
+description: 'Review probe for triage row 28: controls for the UDP and 60s profiles, and the same cut with the band.'
+source: 'harvested from persist/probes/p1-review/c1/sc/p1r-tcf.yaml (was: review probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n6
+    - n7
+  prometheus: n7
+  coredns:
+  - n6
+  - n7
+  duration: 40m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b:
+  - n1
+  - n2
+  - n3
+  for: 30m
+- at: 0
+  event: pair_block
+  a: n5
+  b: n4
+  for: 7m
+- at: 15m
+  event: tcp_block
+  src: n5
+  dst: n6
+  reason: timeout
+  for: 15m
+expect:
+- alert: NodeNetworkDown
+  labels:
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 6m30s
+  to:
+  - 30m30s
+  - 32m
+- alert: TCPChecksFailing
+  labels:
+    source_node: n5
+    destination_node: n6
+    scope: pair
+    severity: warning
+  from:
+  - 18m
+  - 20m
+  to:
+  - 30m
+  - 32m
+profiles:
+  udp:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b:
+      - n1
+      - n2
+      - n3
+      for: 30m
+    - at: 0
+      event: pair_block
+      a: n5
+      b: n4
+      for: 7m
+    - at: 15m
+      event: loss
+      pct: 80
+      src: n5
+      dst: n6
+      protocols:
+      - udp
+      for: 15m
+      seed: 5
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 5m
+      - 6m30s
+      to:
+      - 30m30s
+      - 32m
+    - alert: UDPLossHigh
+      labels:
+        source_node: n5
+        destination_node: n6
+        scope: pair
+        severity: warning
+      from:
+      - 18m
+      - 20m
+      to:
+      - 30m
+      - 32m
+  udp-no-band:
+    timeline:
+    - at: 15m
+      event: loss
+      pct: 80
+      src: n5
+      dst: n6
+      protocols:
+      - udp
+      for: 15m
+      seed: 5
+    expect:
+    - alert: UDPLossHigh
+      labels:
+        source_node: n5
+        destination_node: n6
+        scope: pair
+        severity: warning
+      from:
+      - 18m
+      - 20m
+      to:
+      - 30m
+      - 32m
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 6m
+      - 9m
+      to:
+      - 31m
+      - 34m
+    - alert: TCPChecksFailing
+      labels:
+        source_node: n5
+        destination_node: n6
+        scope: pair
+        severity: warning
+      from:
+      - 18m
+      - 21m
+      to:
+      - 30m
+      - 34m
+  no-band-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 15m
+      event: tcp_block
+      src: n5
+      dst: n6
+      reason: timeout
+      for: 15m
+    expect:
+    - alert: TCPChecksFailing
+      labels:
+        source_node: n5
+        destination_node: n6
+        scope: pair
+        severity: warning
+      from:
+      - 18m
+      - 21m
+      to:
+      - 30m
+      - 34m
+row: P1

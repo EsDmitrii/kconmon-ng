@@ -210,8 +210,9 @@ type ListPathSnapshotsParams struct {
 
 // The pair's route history, newest ROUTE first.
 //
-// Ordered and paged on first_seen, which never changes after the insert — not on last_seen, which
-// every repeat trace bumps (UpsertPathSnapshot's ON CONFLICT). A keyset cursor over a mutable sort
+// Ordered on first_seen. A delayed backfill can only move a route toward older pages, so it may
+// repeat a row (mergeSnapshots deduplicates) but cannot skip an unseen one. A cursor on last_seen
+// moves forward with each repeat trace. A keyset cursor over a mutable sort
 // key drops rows: the reader takes page 1 (the routes with the largest last_seen), a route sitting
 // just below the cursor is re-traced before they press "Load older", its last_seen jumps ABOVE the
 // cursor, and page 2's predicate excludes it — from a page it was never on. The route then exists
@@ -367,7 +368,11 @@ VALUES (
     $7, $7, 1, $8
 )
 ON CONFLICT ON CONSTRAINT mtr_path_snapshots_pair_hash DO UPDATE
-SET last_seen = GREATEST(mtr_path_snapshots.last_seen, EXCLUDED.last_seen),
+SET first_seen = LEAST(mtr_path_snapshots.first_seen, EXCLUDED.first_seen),
+    hops = CASE WHEN EXCLUDED.first_seen < mtr_path_snapshots.first_seen THEN EXCLUDED.hops ELSE mtr_path_snapshots.hops END,
+    hop_count = CASE WHEN EXCLUDED.first_seen < mtr_path_snapshots.first_seen THEN EXCLUDED.hop_count ELSE mtr_path_snapshots.hop_count END,
+    run_id = CASE WHEN EXCLUDED.first_seen < mtr_path_snapshots.first_seen THEN EXCLUDED.run_id ELSE mtr_path_snapshots.run_id END,
+    last_seen = GREATEST(mtr_path_snapshots.last_seen, EXCLUDED.last_seen),
     trace_count = mtr_path_snapshots.trace_count + 1
 RETURNING id, source_node, destination, path_hash, hop_count, hops,
           first_seen, last_seen, trace_count, run_id,

@@ -21,8 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write  # goreleaser creates the draft release and uploads assets
-      packages: write  # image pushes to GHCR
-      id-token: write  # cosign keyless signing (OIDC)
+      packages: write  # image pushes to GHCR, provenance pushed next to the images
+      id-token: write  # cosign keyless signing and provenance attestations (OIDC)
+      attestations: write  # provenance for the archives and images
     # Digest-pinned refs of the :<version> images this job pushed: e2e tests the amd64 ones, and
     # publish points :latest at the indexes once e2e has passed.
     outputs:
@@ -33,7 +34,7 @@ jobs:
       controller_amd64: ${{ steps.digests.outputs.controller_amd64 }}
       console_amd64: ${{ steps.digests.outputs.console_amd64 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -41,33 +42,33 @@ jobs:
       # No restored cache: goreleaser builds and cosign signs the release binaries here, and a Go
       # cache entry is writable by any job that runs on main.
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7
         with:
           go-version-file: go.mod
           cache: false
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6  # v4.1.2
         with:
           # Pinned: blob-signing output changes between majors; bump together with .goreleaser.yaml signs:.
-          cosign-release: v3.1.3
+          cosign-release: v3.1.4
 
       # goreleaser's `sboms` section shells out to syft; goreleaser-action does not install it.
       # Pinned like cosign.
       - name: Install syft
-        uses: anchore/sbom-action/download-syft@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
+        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c  # v0.24.3
         with:
-          syft-version: v1.52.0
+          syft-version: v1.55.0
 
       - name: Compute version
         id: ver
@@ -75,39 +76,10 @@ jobs:
           echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
           echo "build_date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
 
-      # Before any push on purpose: a missing notes section must fail the release while it is
-      # still a no-op, not after the console image has already been published.
-      - name: Extract current release notes
-        run: |
-          # RELEASE_NOTES.md keeps the full history; the Release body is this tag's section, never
-          # the topmost one. A prerelease tag (v2.5.0-rc.1) ships the section of the release it previews.
-          version="${GITHUB_REF_NAME#v}"
-          version="${version%%-*}"
-          awk -v want="## kconmon-ng v${version}" '
-            $0 == want {found = 1; print; next}
-            found && /^## kconmon-ng v/ {exit}
-            found {print}
-          ' RELEASE_NOTES.md > /tmp/current-release-notes.md
-          if [ ! -s /tmp/current-release-notes.md ]; then
-            echo "RELEASE_NOTES.md has no '## kconmon-ng v${version}' section; add it before tagging." >&2
-            exit 1
-          fi
-
-      # Same early-fail contract as the notes check: `helm package --version/--app-version` override
-      # Chart.yaml, so a forgotten bump would ship the wrong artifacthub.io/changes.
-      - name: Chart version matches the tag
-        run: |
-          # A prerelease tag is checked against the release it previews; helm package stamps the full version.
-          version="${GITHUB_REF_NAME#v}"
-          version="${version%%-*}"
-          chart_version=$(awk '$1 == "version:" {print $2; exit}' charts/kconmon-ng/Chart.yaml)
-          app_version=$(awk '$1 == "appVersion:" {gsub(/"/, "", $2); print $2; exit}' charts/kconmon-ng/Chart.yaml)
-          if [ "$chart_version" != "$version" ] || [ "$app_version" != "$version" ]; then
-            echo "Chart.yaml has version=${chart_version} appVersion=${app_version}," \
-              "tag says ${version}; bump the chart before tagging." >&2
-            exit 1
-          fi
-          echo "Chart.yaml version and appVersion match tag v${version}"
+      - name: Validate chart versions and extract release notes before pushing
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: bash hack/release-inputs.sh "$VERSION" > /tmp/current-release-notes.md
 
       # The console image cannot go through goreleaser dockers (those need a prebuilt binary + thin Dockerfile;
       # Dockerfile.console has a Node build stage and needs full source context).
@@ -115,7 +87,7 @@ jobs:
       # image job builds both platforms the same way.
       - name: Build and push console image
         id: console-image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
           context: .
           file: Dockerfile.console
@@ -139,10 +111,10 @@ jobs:
           cosign sign --yes "ghcr.io/esdmitrii/kconmon-ng-console@${{ steps.console-image.outputs.digest }}"
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
           # Exact, not ~>v2: a minor once changed blob-signing output.
-          version: v2.18.2
+          version: v2.19.0
           args: release --clean --release-notes /tmp/current-release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -170,9 +142,57 @@ jobs:
             echo "${repo}:${VERSION} is ${index}, linux/amd64 ${amd64}"
             {
               echo "${c}=${repo}@${index}"
+              echo "${c}_digest=${index}"
               echo "${c}_amd64=${repo}@${amd64}"
             } >> "$GITHUB_OUTPUT"
           done
+
+      # By the digests e2e pulls and publish tags. A binary for the other architecture, or a cgo
+      # build distroless cannot load, pulls fine and fails only on the node that starts it.
+      - name: Every image binary is a static ELF for its platform
+        env:
+          AGENT: ${{ steps.digests.outputs.agent }}
+          CONTROLLER: ${{ steps.digests.outputs.controller }}
+          CONSOLE: ${{ steps.digests.outputs.console }}
+        run: |
+          args=()
+          for ref in "$AGENT" "$CONTROLLER" "$CONSOLE"; do
+            args+=(--image "linux/amd64=${ref}" --image "linux/arm64=${ref}")
+          done
+          python3 hack/image-elf-check.py "${args[@]}"
+
+      # SLSA build provenance, signed keyless through the same public Sigstore as the cosign
+      # signatures and kept in the repository's attestations; the image ones also go to GHCR next to
+      # each index. docs/operations/verify-a-release.md has the verify commands. No storage record:
+      # GitHub creates those only for organization-owned repositories.
+      - name: Attest the archives, packages and SBOMs
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Attest the agent image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-name: ghcr.io/esdmitrii/kconmon-ng-agent
+          subject-digest: ${{ steps.digests.outputs.agent_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest the controller image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-name: ghcr.io/esdmitrii/kconmon-ng-controller
+          subject-digest: ${{ steps.digests.outputs.controller_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest the console image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-name: ghcr.io/esdmitrii/kconmon-ng-console
+          subject-digest: ${{ steps.digests.outputs.console_digest }}
+          push-to-registry: true
+          create-storage-record: false
 
       # Stays in this job because render-manifest.sh reads the archives from dist/; the upload only
       # attaches an asset to the DRAFT release, which stays unpublished until the e2e gate passes.
@@ -217,18 +237,18 @@ jobs:
     outputs:
       latest: ${{ steps.newest.outputs.latest }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
           persist-credentials: false
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6  # v4.1.2
         with:
           # Pinned like the draft job's.
-          cosign-release: v3.1.3
+          cosign-release: v3.1.4
 
       - name: Set up Helm
-        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
+        uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
         with:
           version: v4.3.2
 
@@ -252,7 +272,7 @@ jobs:
 
       # cosign reads ~/.docker/config.json, not helm's or oras' registry config.
       - name: Log in to GHCR for cosign
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6  # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -267,7 +287,7 @@ jobs:
       # No version: input. The action installs only the CLI releases it ships checksums for, so a
       # pin newer than the action fails the release; the CLI follows the action's own default.
       - name: Set up ORAS
-        uses: oras-project/setup-oras@1d808f7d7f6995cc68b7bf507bfe5c5446e1dc9d # v2.0.1
+        uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4  # v2.0.2
 
       - name: Publish Artifact Hub repository metadata
         env:
@@ -370,6 +390,6 @@ jobs:
           gh release download "$GITHUB_REF_NAME" --pattern kconmon.yaml
 
       - name: Open krew-index bump PR
-        uses: rajatjindal/krew-release-bot@c970b8a8f6dbc2f2285a26e3ae160903b87002c3 # v0.0.51
+        uses: rajatjindal/krew-release-bot@c970b8a8f6dbc2f2285a26e3ae160903b87002c3  # v0.0.51
         with:
           krew_template_file: kconmon.yaml

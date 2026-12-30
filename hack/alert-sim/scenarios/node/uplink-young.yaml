@@ -1,0 +1,31 @@
+# A3 on a fresh install: 6 minutes of uplink history, so youngFloor (6%) is the bar.
+name: uplink-young
+description: >-
+  uplink-trace card A4: cell A3 (S7, private network, n5's uplink) with 6 minutes of history. 5%: nothing
+  (under youngFloor); @8pct: one page; @policed: n2's gateway polices echo at 3% from the start, nothing;
+  @long: 8% for 30m starting at 40m of history, one page for the whole 30m (a base written from the first
+  step would learn the fault and end the page mid-fault). At 8% against 6% a fifth of the fast windows fall
+  under the bar, so the 15m median crosses near 9m, not 7.5m: onset pinned at [12m, 16m] (UT6b).
+source: uplink-trace card A.3 (A4)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 6m}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 5, pairs: false, for: 30m, seed: 3}
+expect_silent: true
+profiles:
+  8pct:
+    row: [UT6b]
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 8, pairs: false, for: 30m, seed: 3}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 16m], to: [31m, 33m]}
+  policed:
+    timeline:
+      - {at: -6m, event: gateway_policed, node: n2, pct: 3, seed: 5}
+  long:
+    row: [UT6b]
+    cluster: {warmup: 40m}
+    timeline:
+      - {at: 0, event: uplink_loss, node: n5, pct: 8, pairs: false, for: 30m, seed: 3}
+    expect:
+      - {alert: NodeUplinkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [12m, 16m], to: [31m, 33m]}

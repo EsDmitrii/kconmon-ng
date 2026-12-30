@@ -1,0 +1,198 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43c-rr2-blip-after-fire
+description: probe, O2 in the window between NodesUnreachable firing and its age term
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n7
+  for: 20m
+  restart_after: 60s
+- at: 2m30s
+  event: iptables
+  node: n3
+  direction: both
+  scope: probes
+  for: 45s
+expect:
+- alert: NodesUnreachable
+  labels:
+    scope: nodes
+    severity: critical
+  from:
+  - 1m
+  - 8m
+  to:
+  - 20m
+  - 24m
+profiles:
+  b3m:
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 3m
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  b3m30:
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 3m30s
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  b4m:
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 4m
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  60s-b4m:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 4m
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  60s-b4m30:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 4m30s
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  60s-b5m:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 5m
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  60s-b5m30:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 5m30s
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+  60s-b6m:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: node_hang
+      node: n6
+      for: 20m
+      restart_after: 60s
+    - at: 0
+      event: node_hang
+      node: n7
+      for: 20m
+      restart_after: 60s
+    - at: 6m
+      event: iptables
+      node: n3
+      direction: both
+      scope: probes
+      for: 45s
+source: harvested from persist/probes/t43c-review/rr2/rr2-blip-after-fire.yaml
+row: R-t43c

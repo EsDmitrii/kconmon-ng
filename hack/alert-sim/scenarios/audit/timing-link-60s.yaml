@@ -1,0 +1,13 @@
+# Link n3<->n6 down 60s.
+name: timing-link-60s
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: TCPChecksFailing flash at 5m30s in 11 of 15 offsets. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 60s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n3, destination_zone: auto, source_node: n6, source_zone: auto}, from: 5m30s, to: 5m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 6m, to: 6m, engine: vmalert}

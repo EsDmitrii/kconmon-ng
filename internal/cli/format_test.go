@@ -250,6 +250,13 @@ func TestFormatCheckUniformGrammar(t *testing.T) {
 		{model.CheckTCP, false,
 			map[string]any{"connectTime": float64(0), "totalTime": float64(time.Second)},
 			"sent=1 recv=0 loss=100% rtt=1s connect=0s"},
+		// 3.0.0+: a failed connect measured nothing and carries only its reason.
+		{model.CheckTCP, false,
+			map[string]any{"connectTime": float64(0), "totalTime": float64(0), "reason": "refused"},
+			"sent=1 recv=0 loss=100% reason=refused"},
+		{model.CheckTCP, false,
+			map[string]any{"connectTime": float64(time.Millisecond), "totalTime": float64(time.Second), "reason": "readiness_status"},
+			"sent=1 recv=0 loss=100% rtt=1s connect=1ms reason=readiness_status"},
 		{model.CheckUDP, true,
 			map[string]any{"packetsSent": 5, "packetsRecv": 5, "lossRatio": 0.0,
 				"meanRtt": float64(time.Millisecond), "jitter": float64(200 * time.Microsecond)},

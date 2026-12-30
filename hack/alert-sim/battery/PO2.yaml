@@ -1,0 +1,24 @@
+# Task PO2 (card pair-identity, operator O2): Prometheus down 5m while PairNetworkDown fires keeps the one
+# page in both engines (spec 2.2 and 11). The pair verdict the alert reads went absent with the raw data two
+# minutes into the outage and the page ended there; it is now read as its last value within gapBridge, as
+# the degraded and agent-self families read theirs.
+family: pair
+card: cards/pair-identity.md
+cells:
+  # O2 on I1
+  - catalogue/21-pair-blocked-10m.yaml@promdown
+  - catalogue/21-pair-blocked-10m.yaml@promdown-60s
+  # O2 on I3
+  - pair/pair-oneway.yaml@promdown
+  - pair/pair-oneway.yaml@promdown-60s
+  # O2 on J2
+  - catalogue/29-pmtu-zones.yaml@promdown
+  - catalogue/29-pmtu-zones.yaml@promdown-60s
+readers: [node, agent]
+mutants:
+  # the fast verdict read without the bridge: the page ends two minutes into the outage and pages again
+  - id: pnd-no-gap-bridge
+    file: charts/kconmon-ng/templates/_rules_pair.tpl
+    old: '{{- $pdHeld := printf "(%s or (last_over_time(kconmon:pair_down:bool[%s]) and max_over_time(%s[%s:%s]) >= %d))" $pd $pt.gapBridge $observed $pt.gapBridge $pt.evaluationInterval $samples }}'
+    new: '{{- $pdHeld := $pd }}'
+    cell: pair/pair-oneway.yaml@promdown

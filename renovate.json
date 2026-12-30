@@ -70,18 +70,30 @@
     },
     {
       "customType": "regex",
-      "description": "syft is installed by anchore/sbom-action/download-syft from a `syft-version:` input, which the github-actions manager does not extract.",
-      "managerFilePatterns": ["/^\\.github/workflows/release\\.yaml$/"],
+      "description": "syft is installed by anchore/sbom-action/download-syft from a `syft-version:` input, which the github-actions manager does not extract. The release and its dry run pin the same version.",
+      "managerFilePatterns": ["/^\\.github/workflows/release(-dry-run)?\\.yaml$/"],
       "matchStrings": ["syft-version: (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
       "depNameTemplate": "anchore/syft",
       "datasourceTemplate": "github-releases"
     },
     {
       "customType": "regex",
-      "description": "promtool for the Helm Lint rules gate is downloaded from the Prometheus release URL in ci.yaml. The version appears twice in that URL; the match covers both, and Renovate replaces every occurrence inside it. The sha256 line below it is updated by hand.",
-      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yaml$/"],
-      "matchStrings": ["\\$base/v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)/prometheus-[0-9]+\\.[0-9]+\\.[0-9]+\\.linux-amd64\\.tar\\.gz"],
+      "description": "Prometheus release used for promtool in the Helm Lint rules gate.",
+      "managerFilePatterns": ["/^\\.github/actions/rule-tools/action\\.yml$/"],
+      "matchStrings": ["PROMTOOL_VERSION: v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
       "depNameTemplate": "prometheus/prometheus",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "vmalert-tool for the Helm Lint rules gate and the alert simulator comes from the VictoriaMetrics vmutils tarball URL in .github/actions/rule-tools/action.yml. The version appears twice in that URL; the match covers both, and Renovate replaces every occurrence inside it. The second match is the tarball's cache key, which has to move with the URL or a bump would restore the old tarball and fail its sha256. The sha256 line below the URL is updated by hand.",
+      "managerFilePatterns": ["/^\\.github/actions/rule-tools/action\\.yml$/"],
+      "matchStrings": [
+        "\\$base/v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)/vmutils-linux-amd64-v[0-9]+\\.[0-9]+\\.[0-9]+\\.tar\\.gz",
+        "key: vmutils-linux-amd64-v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "depNameTemplate": "VictoriaMetrics/VictoriaMetrics",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.*)$"
     },
@@ -96,11 +108,91 @@
     },
     {
       "customType": "regex",
+      "description": "shellcheck for the Lint job is downloaded from its release URL in ci.yaml. The version appears twice in that URL; the match covers both. The sha256 line below it is updated by hand from the release asset's digest.",
+      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yaml$/"],
+      "matchStrings": ["\\$base/v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)/shellcheck-v[0-9]+\\.[0-9]+\\.[0-9]+\\.linux\\.x86_64\\.tar\\.xz"],
+      "depNameTemplate": "koalaman/shellcheck",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
       "description": "sqlc is run by `go run ...@$(SQLC_VERSION)` from the Makefile, which no built-in manager reads.",
       "managerFilePatterns": ["/^Makefile$/"],
       "matchStrings": ["SQLC_VERSION \\?= (?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
       "depNameTemplate": "github.com/sqlc-dev/sqlc",
       "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's kind node image is a readonly variable in e2e/stand/stand.sh, which no built-in manager reads; it has to move with the kind CLI the stand job installs (e2e.yaml), as the release gate's node image does.",
+      "managerFilePatterns": ["/^e2e/stand/stand\\.sh$/"],
+      "matchStrings": ["readonly KIND_NODE_IMAGE=kindest/node:(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "kindest/node",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's Cilium chart (e2e/stand/stand.sh).",
+      "managerFilePatterns": ["/^e2e/stand/stand\\.sh$/"],
+      "matchStrings": ["readonly CILIUM_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "cilium",
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://helm.cilium.io"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's Calico: the tigera-operator chart and, from the same variable, its CRD chart (e2e/stand/stand.sh).",
+      "managerFilePatterns": ["/^e2e/stand/stand\\.sh$/"],
+      "matchStrings": ["readonly CALICO_VERSION=(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "tigera-operator",
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://docs.tigera.io/calico/charts"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's kube-prometheus-stack (e2e/stand/stand.sh). Its operator has to publish an arm64 image for local stands on arm64 (93.x did not).",
+      "managerFilePatterns": ["/^e2e/stand/stand\\.sh$/"],
+      "matchStrings": ["readonly KPS_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "kube-prometheus-stack",
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://prometheus-community.github.io/helm-charts"
+    },
+    {
+      "customType": "regex",
+      "description": "The prometheus-operator CRDs the rules stand's VictoriaMetrics leg converts from (e2e/stand/stand.sh).",
+      "managerFilePatterns": ["/^e2e/stand/stand\\.sh$/"],
+      "matchStrings": ["readonly PROMETHEUS_CRDS_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "prometheus-operator-crds",
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://prometheus-community.github.io/helm-charts"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's VictoriaMetrics operator chart (e2e/stand/stand.sh).",
+      "managerFilePatterns": ["/^e2e/stand/stand\\.sh$/"],
+      "matchStrings": ["readonly VM_OPERATOR_VERSION=(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "victoria-metrics-operator",
+      "datasourceTemplate": "helm",
+      "registryUrlTemplate": "https://victoriametrics.github.io/helm-charts"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's Prometheus image tag: the promtool release CI tests the rules with, so it joins the prometheus group. kube-prometheus-stack values carry only the tag, which the helm-values manager does not extract.",
+      "managerFilePatterns": ["/^e2e/stand/kube-prometheus-stack\\.yaml$/"],
+      "matchStrings": ["tag: v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "prometheus/prometheus",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "The rules stand's vmsingle, vmagent and vmalert image tags: the vmalert-tool release CI tests the rules with, so they join it in the victoriametrics group. The custom resources carry only the tag, which no built-in manager extracts.",
+      "managerFilePatterns": ["/^e2e/stand/victoria-metrics\\.yaml$/"],
+      "matchStrings": ["tag: v(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
+      "depNameTemplate": "VictoriaMetrics/VictoriaMetrics",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.*)$"
     }
   ],
 
@@ -229,6 +321,7 @@
         "sigstore/cosign-installer",
         "sigstore/cosign",
         "anchore/sbom-action",
+        "actions/attest",
         "oras-project/setup-oras",
         "rajatjindal/krew-release-bot",
         "helm/kind-action",
@@ -245,6 +338,12 @@
       "enabled": false
     },
     {
+      "description": "PyYAML is pinned twice: .github/requirements-ci.txt for the Helm Lint job's Python steps (pip_requirements) and, as an mkdocs dependency, .github/requirements-docs.lock (pip-compile). One PR moves both, so the rule tests and the docs build never run on different PyYAML. In the lock it is an indirect dependency, which pip-compile leaves disabled unless a rule enables it.",
+      "matchPackageNames": ["pyyaml"],
+      "groupName": "pyyaml",
+      "enabled": true
+    },
+    {
       "description": "The Pages actions run only on a push to main: docs.yaml keeps the upload step and the deploy job off pull requests, so a green PR never executed the bump and its first run would be the production deploy.",
       "matchManagers": ["github-actions"],
       "matchPackageNames": ["actions/upload-pages-artifact", "actions/deploy-pages"],
@@ -258,9 +357,22 @@
       "automerge": false
     },
     {
-      "description": "promtool in the rules gate and the e2e fixture Prometheus are one Prometheus release and move together. The promtool sha256 in ci.yaml needs the new release's sha256sums.txt entry by hand, so the PR stays red until someone adds it.",
+      "description": "The rules stand's pins in e2e/stand: the kind node image, the CNI and metrics-stack charts. Only the nightly and e2e-labelled stand legs run them, so a green PR never did; the node image moves with the kind CLI in this group. Before the prometheus and victoriametrics rules below, which take the engine images out of it again.",
+      "matchFileNames": ["e2e/stand/**"],
+      "groupName": "release tooling",
+      "automerge": false
+    },
+    {
+      "description": "promtool and the Prometheus images used by e2e and the rules stand move together.",
       "matchDepNames": ["prometheus/prometheus", "prom/prometheus"],
       "groupName": "prometheus",
+      "prBodyNotes": ["Update `PROMTOOL_SHA256` in `.github/actions/rule-tools/action.yml` with the SHA256 for `prometheus-<version>.linux-amd64.tar.gz` from the matching [Prometheus release](https://github.com/prometheus/prometheus/releases). Helm Lint verifies the pinned SHA256 and all three version pins."],
+      "automerge": false
+    },
+    {
+      "description": "vmalert-tool in the rules gate and the rules stand's VictoriaMetrics images are one VictoriaMetrics release and move together. The vmutils sha256 in .github/actions/rule-tools/action.yml needs the new release's entry by hand.",
+      "matchDepNames": ["VictoriaMetrics/VictoriaMetrics"],
+      "groupName": "victoriametrics",
       "automerge": false
     },
     {

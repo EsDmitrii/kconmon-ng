@@ -11,11 +11,11 @@
 **Someone says "the network is fine." Prove it.**
 
 kconmon-ng makes inter-node connectivity a measured fact. An agent on every
-node probes every other node over TCP, UDP and ICMP every five seconds,
-resolves DNS and checks HTTP endpoints from each node, and exports latency,
-jitter and packet loss for every ordered node pair, per protocol; a failed
-probe fires an MTR trace, so the bad hop is on record before anyone looks.
-Each protocol is measured separately for each pair, so the partial failures
+node probes its assigned peers over TCP, UDP and ICMP every five seconds,
+resolves DNS and can check HTTP endpoints. The default mesh covers every
+ordered pair through 75 nodes and uses sparse peering above that. During a
+loss episode the agent can trace selected peers and anchors.
+Each protocol is measured separately for each monitored pair, so the partial failures
 that cost you the evening (UDP dropping on one pair while TCP stays clean)
 read as exactly that instead of vanishing into a green aggregate. Everything
 downstream is built on those measurements: an N×N matrix, a topology map, MTR
@@ -53,35 +53,35 @@ Everything lives at **<https://esdmitrii.github.io/kconmon-ng/>**; start with:
 - [Enable the console](https://esdmitrii.github.io/kconmon-ng/getting-started/enable-the-console/)
 - [Console guide](https://esdmitrii.github.io/kconmon-ng/console/overview/)
 - [Helm values](https://esdmitrii.github.io/kconmon-ng/reference/helm-values/)
-- [Metrics and alerting](https://esdmitrii.github.io/kconmon-ng/metrics/)
+- [Metrics](https://esdmitrii.github.io/kconmon-ng/metrics/)
+- [How alerting works](https://esdmitrii.github.io/kconmon-ng/alerting/)
+- [Upgrading to 3.0](https://esdmitrii.github.io/kconmon-ng/alerting/upgrading-to-3.0/)
 - [External agents](https://esdmitrii.github.io/kconmon-ng/external-agents/)
 - [FAQ](https://esdmitrii.github.io/kconmon-ng/faq/)
 - [Release notes](https://esdmitrii.github.io/kconmon-ng/reference/release-notes/)
 
 ## What it does
 
-- **Measures every pair on every protocol.** One controller Deployment, one
-  agent per node; agents register over gRPC and get a live-pushed peer list,
-  and every metric carries `source_zone`/`destination_zone` read from the node
-  labels. TCP, UDP, ICMP and DNS run on a 5s interval; HTTP is opt-in.
+- **Measures each planned pair by protocol.** Agents register over gRPC
+  with the controller and receive updates to their peer lists. Pair metrics
+  carry `source_zone` and `destination_zone` from the node labels. TCP, UDP
+  and ICMP run every 5s, DNS every second, and HTTP is opt-in.
   [Architecture](https://esdmitrii.github.io/kconmon-ng/concepts/architecture/)
-- **Traces the failure while it is happening.** A failed TCP, UDP or ICMP probe
-  triggers MTR for that pair under a per-pair cooldown; paths are content-hashed
-  at ingest, so path history is a list of changes, not identical traces.
+- **Traces the failure while it is happening.** During loss episodes
+  agents trace selected anchors and peers, with a 15m cooldown per target.
+  The console stores reports and groups repeated routes in path history.
   [Routes (MTR)](https://esdmitrii.github.io/kconmon-ng/console/routes-mtr/)
 - **Finds MTU black holes.** A once-a-minute path MTU probe sends full-size
   datagrams with DF set and bisects on loss, so a pair where handshakes and
   pings pass but large packets vanish goes red with the size that still
   crosses, instead of staying green on every other plane.
   [Catch an MTU black hole](https://esdmitrii.github.io/kconmon-ng/scenarios/mtu-black-hole/)
-- **Speaks Prometheus.** Stable metric names, three Grafana dashboards in
-  [`dashboards/`](dashboards/), fourteen alert rules with the chart (UDP loss,
-  failing TCP, an MTU black hole per pair and per zone pair, a node
-  unreachable or isolated, DNS and external checks, a pair gone silent, two
-  zone rules,
-  `KconmonAgentsMissing` and `KconmonControllerDown`, so a monitor that goes
-  quiet pages you, plus an opt-in `KconmonExternalAgentDown` for bare-host
-  agents), each tunable via `prometheusRule.<alertName>.*`; the
+- **Speaks Prometheus.** Three Grafana dashboards in
+  [`dashboards/`](dashboards/) and chart rules for network failures, agent
+  health and controller availability. `KconmonRecordsMissing` is critical
+  when required verdicts disappear while at least two eligible agents are
+  still being scraped.
+  Tune rules with `prometheusRule.<alertName>.*`. The
   console's own families share the prefix, documented by their HELP strings.
   [Metrics and alerting](https://esdmitrii.github.io/kconmon-ng/metrics/)
 - **Adds an optional Console, off by default.** N×N heatmap, topology map,
@@ -113,7 +113,7 @@ helm upgrade --install kconmon-ng oci://ghcr.io/esdmitrii/charts/kconmon-ng \
 ```
 
 ```bash
-# one controller pod plus one agent per node
+# two controller pods (leader and standby) plus one agent per node
 kubectl get pods -l app.kubernetes.io/name=kconmon-ng -o wide
 ```
 
@@ -149,8 +149,8 @@ OK udp node-1 -> node-2 (us-east-1a -> us-east-1b)  duration=1.1ms
   sent=5 recv=5 loss=0% rtt=1.1ms jitter=240µs
 ```
 
-Install it from the krew index with `kubectl krew install kconmon`, or pin a
-release with `kubectl krew install --manifest-url https://github.com/EsDmitrii/kconmon-ng/releases/latest/download/kconmon.yaml`.
+Install it from the krew index with `kubectl krew install kconmon`, or use
+the latest release manifest with `kubectl krew install --manifest-url https://github.com/EsDmitrii/kconmon-ng/releases/latest/download/kconmon.yaml`.
 
 ## Scope and limits
 
@@ -164,10 +164,10 @@ release with `kubectl krew install --manifest-url https://github.com/EsDmitrii/k
   ([why](https://esdmitrii.github.io/kconmon-ng/faq/#does-the-agent-run-on-windows)),
   two agents on one IP, a CSR flow for agent certificates; the full list is
   [What v1 does not do](https://esdmitrii.github.io/kconmon-ng/external-agents/#what-v1-does-not-do).
-- **Scale envelope**: 50–100 nodes on a full mesh is production-proven; each
-  directed pair keeps 78 active series and pairs grow as N×(N−1), about 770k
-  series at 100 nodes. `topology.mode: sparse` (since v2.3.0) trims probed
-  pairs to a ring plus cross-zone chords. Arithmetic and levers:
+- **Scale.** Use full mesh through 75 nodes and sparse above 75.
+  Full mesh above that boundary is experimental. For example, 125 nodes
+  produce 15,500 directed pairs in full mesh or 750 with six sparse
+  probers before zone repair. See
   [Scaling and cardinality](https://esdmitrii.github.io/kconmon-ng/metrics/#scaling-and-cardinality).
 
 ## How it compares
@@ -203,10 +203,12 @@ make lint       # golangci-lint; make helm-lint runs the chart against CI value 
 make local-up   # Minikube + Prometheus + Grafana + kconmon-ng, one command
 ```
 
-CI runs lint (the e2e suite included), race tests, cross-compile, helm-lint
-and a build of every image on every PR; a `v*` tag builds and signs the
-images, runs e2e on them, and only then publishes the chart, the release and,
-on the newest stable tag, `:latest`. Start with
+[CI](.github/workflows/ci.yaml) checks pull requests to `main` that touch
+the paths listed in the workflow. Checks include linting, race tests,
+cross-compilation, Helm validation and container builds. The [docs workflow](.github/workflows/docs.yaml)
+checks documentation changes. A `v*` tag builds and signs the images and
+runs the end-to-end tests before publishing the chart and release. Only
+the newest stable release updates `:latest`. Start with
 [CONTRIBUTING.md](CONTRIBUTING.md) and [hack/README.md](hack/README.md).
 
 ## Community

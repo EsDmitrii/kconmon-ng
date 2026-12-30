@@ -1,0 +1,30 @@
+name: lv-d3-two-ingress-staggered-end
+description: 'Levels card line D3 (L1): a group event that ends node by node pages the group alert only, to the last node''s
+  End. Copied from ln e0af371 with its pins. One event, two nodes with their ingress cut: NodesUnreachable only, through
+  a staggered end. When n5 is back the group is one node, and NodesUnreachable keeps firing while n6, which it took, stays
+  in its condition, up to NodeNetworkDown''s for; n6 is back before that, so its NodeNetworkDown never pages.'
+source: cards/levels.md section 2, line D3; alerting design 3.0, sections 2.1 and 2.4; P2 review circle 1 (B1)
+model: '3.0'
+cluster: {nodes: 7, duration: 35m}
+timeline:
+- {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+- {at: 0, event: iptables, node: n6, direction: ingress, scope: all, for: 21m}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m, 9m]
+  to: [19m, 26m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+  end-3m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+    - {at: 0, event: iptables, node: n6, direction: ingress, scope: all, for: 23m}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m, 9m]
+      to: [22m, 27m30s]
+row: L1

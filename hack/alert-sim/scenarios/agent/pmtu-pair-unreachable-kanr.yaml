@@ -1,0 +1,22 @@
+name: pmtu-pair-unreachable-kanr
+description: >-
+  Card agent-self N1 (P23, triage row 61): node/pmtu-pair-unreachable's block of n2 and n4 with the pair
+  alerts as on the base and no KconmonAgentNotReporting{n4} in either engine: n4 is an end of a cut no
+  node alert explains, and that pair is its trouble. A 60s profile beside it.
+source: card agent-self, line N1; triage row 61
+model: "3.0"
+cluster: {zones: 2, duration: 50m}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n2, n4], for: 40m}
+  - {at: 15m, event: pair_block, a: n2, b: n4, for: 12m}
+expect:
+  - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: 8m30s, to: [43m, 45m]}
+  - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [18m, 20m], to: [27m, 29m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m30s], to: [43m, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n4, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [20m, 23m], to: [30m, 32m]}
+  "evalphase8-21":
+    cluster: {eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}}

@@ -43,10 +43,96 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $total -}}
 {{- end -}}
 
+{{/* config.checkers.uplink as JSON, the agent's defaults standing in for each missing key (a
+--reuse-values upgrade over 2.x values has no block). Each anchor carries the /32 or /128 its
+NetworkPolicy rule opens. discovery is what the agent gets: off while the agent's NetworkPolicy has no
+rule to the gateway (networkPolicy.uplinkEgress), because the chart cannot name an address found at
+runtime and a blocked gateway would read as 100% loss; gatewayClosed says that happened. */}}
+{{- define "kconmon-ng.uplink" -}}
+{{- $u := dig "checkers" "uplink" dict (.Values.config | default dict) | default dict -}}
+{{- $anchors := list -}}
+{{- range ($u.anchors | default list) -}}
+{{- $addr := toString .address -}}
+{{- $anchors = append $anchors (dict "name" (toString .name) "address" $addr "cidr" (printf "%s/%d" $addr (ternary 128 32 (contains ":" $addr)))) -}}
+{{- end -}}
+{{- $enabled := ternary $u.enabled true (hasKey $u "enabled") -}}
+{{- $discovery := toString (dig "gateway" "discovery" "auto" $u) -}}
+{{- $np := .Values.networkPolicy | default dict -}}
+{{- $closed := and $enabled $np.enabled (not (.Values.agent | default dict).hostNetwork) (not $np.uplinkEgress) (ne $discovery "off") -}}
+{{- dict "enabled" $enabled "gatewayClosed" $closed "interval" (toString ($u.interval | default "5s")) "packets" (ternary $u.packets 10 (hasKey $u "packets") | int) "packetGap" (toString ($u.packetGap | default "20ms")) "probeTimeout" (toString ($u.probeTimeout | default "1s")) "discovery" (ternary "off" $discovery $closed) "anchors" $anchors | toJson -}}
+{{- end -}}
+
+{{/* The NodeUplinkDegraded block over its defaults, as JSON; a --reuse-values upgrade over 2.x values
+has no block. */}}
+{{- define "kconmon-ng.prometheusRule.nodeUplinkDegraded" -}}
+{{- include "kconmon-ng.prometheusRule.block" (dict "block" (.Values.prometheusRule.nodeUplinkDegraded | default dict) "defaults" (dict "enabled" true "for" "3m" "severity" "warning" "labels" (dict) "floor" 0.02 "youngFloor" 0.06 "baselineFactor" 3 "gatewaySilent" 0.9 "pairsShare" 0.5 "clusterShare" 0.5)) -}}
+{{- end -}}
+
+{{/* NodeUplinkDegraded and NodeNetworkDegraded read the same onset through 15m medians; the uplink
+alert's pending must outlast NodeNetworkDegraded's by a minute, so that alert's record resets it first
+when both see the loss. Only while both render. */}}
+{{- define "kconmon-ng.nodeUplinkDegraded.check" -}}
+{{- $up := include "kconmon-ng.prometheusRule.nodeUplinkDegraded" . | fromJson -}}
+{{- if and $up.enabled (include "kconmon-ng.uplink" . | fromJson).enabled (include "kconmon-ng.node.degradedOn" .) -}}
+{{- $nn := include "kconmon-ng.prometheusRule.nodeNetworkDegraded" . | fromJson -}}
+{{- $upMs := include "kconmon-ng.rules.ms" (list "prometheusRule.nodeUplinkDegraded.for" $up.for) | int64 -}}
+{{- $nnMs := include "kconmon-ng.rules.ms" (list "prometheusRule.nodeNetworkDegraded.for" $nn.for) | int64 -}}
+{{- if lt $upMs (add $nnMs 60000) -}}
+{{- fail (printf "prometheusRule.nodeUplinkDegraded.for (%v) must be at least prometheusRule.nodeNetworkDegraded.for (%v) + 1m: both alerts take a node's loss from 15m medians of the same onset, and when the node's pairs carry it too NodeNetworkDegraded must win. A shorter for lets NodeUplinkDegraded page first and both page for one trouble. Raise nodeUplinkDegraded.for, or disable NodeNetworkDegraded." $up.for $nn.for) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* "true" while the chart renders its CiliumNetworkPolicies (networkPolicy.ciliumKubeAPIEgress). */}}
+{{- define "kconmon-ng.cilium.on" -}}
+{{- if .Values.networkPolicy.enabled -}}
+{{- $mode := .Values.networkPolicy.ciliumKubeAPIEgress -}}
+{{- if kindIs "invalid" $mode -}}{{- $mode = "auto" -}}{{- end -}}
+{{- if or (eq (toString $mode) "true") (and (eq (toString $mode) "auto") (.Capabilities.APIVersions.Has "cilium.io/v2/CiliumNetworkPolicy")) -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* Selector labels. */}}
 {{- define "kconmon-ng.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "kconmon-ng.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+
+{{/* The agent DaemonSet's selector labels. */}}
+{{- define "kconmon-ng.agent.selectorLabels" -}}
+{{ include "kconmon-ng.selectorLabels" . }}
+app.kubernetes.io/component: agent
+{{- end }}
+
+{{/* The same labels as a label selector string, for the controller's agent pod watch. */}}
+{{- define "kconmon-ng.agent.podSelector" -}}
+{{- $terms := list }}
+{{- range $k, $v := include "kconmon-ng.agent.selectorLabels" . | fromYaml }}
+{{- $terms = append $terms (printf "%s=%s" $k $v) }}
+{{- end }}
+{{- join "," $terms }}
+{{- end }}
+
+{{/* The agent pod's scheduling constraints for the controller (KCONMON_NG_AGENT_SCHEDULING), from the values the DaemonSet renders; hack/chart-render-check.py holds the two equal. */}}
+{{- define "kconmon-ng.agent.scheduling" -}}
+{{- dict "nodeSelector" (.Values.agent.nodeSelector | default dict) "affinity" (.Values.agent.affinity | default dict) "tolerations" (.Values.agent.tolerations | default list) "hostNetwork" (.Values.agent.hostNetwork | default false) | toJson }}
+{{- end }}
+
+{{/* The controller's state ConfigMap. `default dict` keeps a --reuse-values upgrade over 2.x values rendering. */}}
+{{- define "kconmon-ng.controller.stateConfigMap" -}}
+{{- (.Values.controller.stateConfigMap | default dict).name | default (printf "%s-controller-state" (include "kconmon-ng.fullname" .)) }}
+{{- end }}
+
+{{/* Controller replicas: controller.replicaCount when set, else 2 with leader election (a standby on
+     another node) and 1 without, where a second replica would split the mesh. Read the count only
+     through this. */}}
+{{- define "kconmon-ng.controller.replicas" -}}
+{{- $set := .Values.controller.replicaCount -}}
+{{- if kindIs "invalid" $set -}}
+{{- ternary 2 1 (.Values.controller.leaderElection | default false) -}}
+{{- else -}}
+{{- $set | int64 -}}
+{{- end -}}
 {{- end }}
 
 {{/* Controller service host:port, used as the agent controllerAddress. */}}
@@ -54,13 +140,29 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-controller:%d" (include "kconmon-ng.fullname" .) (int .Values.config.grpcPort) }}
 {{- end }}
 
-{{/* Agent/controller ServiceAccount name. */}}
+{{/* Controller ServiceAccount name, the subject of the chart's controller grants. */}}
 {{- define "kconmon-ng.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create }}
 {{- default (include "kconmon-ng.fullname" .) .Values.serviceAccount.name }}
 {{- else }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
+{{- end }}
+
+{{/*
+Agent ServiceAccount name, bound to nothing: the node authorizer lets a kubelet get a token for any
+account a pod on its node names, so on the controller's account the DaemonSet would hand every node
+the controller's grants. Without the key (--reuse-values over 2.5.x or 3.0 rc values) the default
+name applies; with create false and no name the agent stays on the controller's account, as in 2.5.
+*/}}
+{{- define "kconmon-ng.agent.serviceAccountName" -}}
+{{- $sa := (.Values.agent | default dict).serviceAccount | default dict -}}
+{{- $name := $sa.name | default "" -}}
+{{- if .Values.serviceAccount.create -}}
+{{- default (include "kconmon-ng.agent.fullname" .) $name -}}
+{{- else -}}
+{{- default (include "kconmon-ng.serviceAccountName" .) $name -}}
+{{- end -}}
 {{- end }}
 
 {{/*
@@ -321,7 +423,7 @@ disabled
 {{- define "kconmon-ng.agent.metricRelabelings" -}}
 {{- if eq .Values.agent.metrics.detail "counters-only" -}}
 metricRelabelings:
-  # Drop only the four per-pair histograms: 64 of the 78 series a directed pair costs.
+  # Drop only the four per-pair histograms: 66 of the 82 series a healthy directed pair costs.
   # The prefix needs no regex escaping: the schema pins it to [a-z][a-z0-9_]*. The zone
   # histograms do not match, their names carry "zone_" between prefix and protocol.
   - sourceLabels: [__name__]

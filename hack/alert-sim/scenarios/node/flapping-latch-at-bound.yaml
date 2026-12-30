@@ -1,0 +1,20 @@
+# forWhenFlapping at its largest allowed value at 15s (20m): a third stall 9 minutes before a 40-minute cut.
+name: flapping-latch-at-bound
+description: >-
+  The latch window min(hold, gapBridge + for) bridges a paged episode until it has lasted the hold only
+  while forWhenFlapping <= gapBridge + 3 x for - evaluationInterval (20m at 15s); the render refuses
+  more. At the bound, with the third stall 9 minutes before the cut, the node's flapping verdict
+  (read hold = 15m back) lands just after the cut has held for `for`: the cut pages once and holds to
+  its end. The same shape at 30m (now refused) resolved mid-cut and paged again.
+source: alerting design 3.0, section 3.5 (NodeNetworkDown)
+model: "3.0"
+cluster: {nodes: 7, warmup: 90m, duration: 50m}
+values: {prometheusRule.nodeNetworkDown.forWhenFlapping: 20m}
+timeline:
+  - {at: -80m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: -60m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: -9m, event: node_hang, node: n5, for: 60s, recover: resume}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 40m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [40m, 42m]}
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: -2m}

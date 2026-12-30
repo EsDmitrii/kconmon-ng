@@ -1,0 +1,40 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 18m..20m30s
+# [node=n5]; base vmalert: NodeNetworkDown ends at 13m, want 18m..20m30s [node=n5]; 60s prometheus:
+# NodeNetworkDown ends at 13m30s, want 18m..22m [node=n5]; 60s vmalert: NodeNetworkDown ends at 14m30s,
+# want 18m..22m [node=n5]
+name: rv-p6-heal-while-away
+description: 'Spec 2.4: an alert resolves within 2 minutes of the recovery. n1''s latched down pairs alone (one of six) must
+  not hold the band once n2 and n3 heal.'
+source: 'harvested from persist/probes/p6-review/c3/tree/hack/alert-sim/scenarios/zp6c3/heal-while-away.yaml (was: P6 review
+  circle 3 probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 45m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 18m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+- {at: 12m, event: cordon, node: n1, for: 26m}
+- {at: 13m, event: reboot, node: n1, for: 20m}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 6m30s]
+  to: [18m, 20m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [18m, 22m]

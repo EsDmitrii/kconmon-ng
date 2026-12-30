@@ -1,0 +1,27 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-pr-three-38
+description: probe, three of seven lossy near CND's bar
+model: '3.0'
+cluster: {nodes: 7, duration: 25m}
+timeline:
+- {at: 0, event: loss, node: n4, pct: 38, seed: 3, for: 15m}
+- {at: 0, event: loss, node: n5, pct: 38, seed: 4, for: 15m}
+- {at: 0, event: loss, node: n6, pct: 38, seed: 5, for: 15m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # Same input and contract as node/degraded-three-lossy.yaml@38-60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n4, scope: node, severity: warning}, from: 13m, to: [23m30s, 26m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n5, scope: node, severity: warning}, from: 13m, to: [23m30s, 26m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n6, scope: node, severity: warning}, from: 13m, to: [23m30s, 26m], engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n4, scope: node, severity: warning}, from: 12m, to: [24m, 26m30s], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n5, scope: node, severity: warning}, from: 12m, to: [24m, 26m30s], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n6, scope: node, severity: warning}, from: 12m, to: [24m, 26m30s], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-three-38.yaml
+row: P16
+# Same input and contract as node/degraded-three-lossy.yaml@38 (degraded card, DG5 recovery).
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 9m, to: [21m, 22m30s], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: [n4, n6], scope: node, severity: warning}, from: 11m, to: [21m, 22m30s], engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n5, scope: node, severity: warning}, from: 11m30s, to: [21m, 22m30s], engine: vmalert}

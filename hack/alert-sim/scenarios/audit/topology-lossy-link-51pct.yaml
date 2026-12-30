@@ -1,0 +1,27 @@
+# UDP and ICMP lose 51% round trip on n003's link.
+name: topology-lossy-link-51pct
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate: 10 alerts. 3.0 target: NodeNetworkDegraded{n003} (catalogue 26).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: loss, node: n003, pct: 51, protocols: [udp, icmp]}
+expect:
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: z1}, from: 6m30s, to: end}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z1}, from: 7m, to: end}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: z2}, from: 8m, to: end}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: z3}, from: 8m, to: end}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z3, source_zone: z1}, from: 8m, to: end}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 8m, to: end, engine: prometheus}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 9m, to: end, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z3, source_zone: z1}, from: 9m30s, to: 1h14m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z3}, from: 9m30s, to: 33m30s, engine: prometheus}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z3}, from: 10m, to: 25m30s, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z2}, from: 10m, to: end}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 10m, to: end}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z3}, from: 31m30s, to: 33m30s, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z3}, from: 42m30s, to: end, engine: prometheus}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z3}, from: 43m, to: end, engine: vmalert}
+  - {alert: UDPLossHigh, labels: {destination_node: n002, destination_zone: auto, instance: '10.244.3.1:9091', job: kconmon-ng-agent, pod: agent-n003, source_node: n003, source_zone: auto}, from: 1h6m30s, to: 1h6m30s}

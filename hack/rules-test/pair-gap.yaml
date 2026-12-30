@@ -1,0 +1,54 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: the first down endpoint after a gap explains a held pair
+    interval: 30s
+    input_series:
+      - &order {series: 'kconmon_ng_pair_order{source_node="a",destination_node="b"}', values: '1x19'}
+      - &pair {series: 'kconmon:pair_down:bool{source_node="a",destination_node="b"}', values: '0x5 1x3 stale _x5 1x3'}
+      - &young {series: 'kconmon:node_new:bool{node="a"}', values: '0x19'}
+      - &node {series: 'kconmon:node_down:bool{node="b"}', values: '0x9 stale _x5 1x3'}
+    promql_expr_test: &explained
+      - &on {expr: 'test:pair_gap', eval_time: 7m30s, exp_samples: [{labels: 'test:pair_gap{source_node="a",destination_node="b"}', value: 1}]}
+      - {expr: 'test:pair_gap', eval_time: 8m, exp_samples: []}
+  - name: the source endpoint can also explain the pair
+    interval: 30s
+    input_series: [*order, *pair, *young, {<<: *node, series: 'kconmon:node_down:bool{node="a"}'}]
+    promql_expr_test: *explained
+  - name: a partial verdict still requires group arbitration
+    interval: 30s
+    input_series: [*order, *pair, *young, {<<: *node, values: '0x9 stale _x5 0.5x3'}]
+    promql_expr_test: &unexplained [{<<: *on, eval_time: 8m}]
+  - name: a down peer cannot hide this pair
+    interval: 30s
+    input_series: [*order, *pair, *young, {<<: *node, series: 'kconmon:node_down:bool{node="c"}'}]
+    promql_expr_test: *unexplained
+  - name: no endpoint verdict leaves a genuine pair outage visible
+    interval: 30s
+    input_series: [*order, *pair, *young]
+    promql_expr_test: *unexplained
+  - name: a recent healthy tick keeps the normal aligned handover
+    interval: 30s
+    input_series: [*order, *pair, *young, {<<: *node, values: '0x15 1x3'}]
+    promql_expr_test: *unexplained
+  # With a one-minute scrape, three half-minute verdicts can repeat the last
+  # scrape. The same three verdicts are sufficient if a scrape confirms them.
+  - name: three positive ticks without a live scrape cannot bridge a fleet gap
+    interval: 30s
+    input_series:
+      - *order
+      - &short {<<: *pair, values: '0x6 1x2 stale _x5 1x3'}
+      - *young
+    promql_expr_test:
+      - {<<: *on, exp_samples: []}
+      - {<<: *on, eval_time: 8m, exp_samples: []}
+  - name: a live scrape confirms the short verdict before a gap
+    interval: 30s
+    input_series:
+      - *order
+      - *short
+      - *young
+      - {series: 'up{job="kconmon",node="a"}', values: '1x9 stale _x5 1x3'}
+    promql_expr_test:
+      - *on
+      - {<<: *on, eval_time: 8m}

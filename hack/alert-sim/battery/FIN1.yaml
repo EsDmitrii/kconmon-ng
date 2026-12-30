@@ -1,0 +1,51 @@
+# Freeze the P13 O3 and P16d O9 failures as card cells so an unchanged
+# failure cannot pass just because it is also red in the base matrix.
+family: degraded
+cells:
+  - catalogue/19-triple-flaps.yaml@
+  - catalogue/19-triple-flaps-flapping.yaml@
+  - catalogue/19-triple-flaps-flapping.yaml@lag
+  - node/rv-t412-probe-two-ingress-crash-at-end.yaml
+  - target/dns-node-resolver-variants.yaml@60s-restart
+  - target/dns-node-resolver-variants.yaml@restart
+  - node/rv-fable-thrash-2.yaml@
+  - node/rv-fable-thrash-3.yaml@
+  - target/dns-inbound-loss.yaml@60s
+  - target/dns-later-burst.yaml@60s
+  - pair/pmtu-ecmp.yaml@
+  - pair/pmtu-pair-peer-hang.yaml@
+  - pair/pmtu-dest-removed.yaml@
+  - node/pmtu-removed-controller-gap.yaml@
+  - history/planned-reboots-13-cordoned.yaml@
+  - group/cluster-down-zone-blip.60s.O3-hole2m.after.yaml
+  - group/cluster-down-zone-blip.60s.O3-hole5m.after.yaml
+  - degraded/node-then-cluster-tcp.O9-grouporderRVA-RVA.yaml
+  - degraded/node-then-cluster-tcp.yaml
+base:
+  - spec: group/cluster-down-zone-blip.yaml
+  - spec: degraded/node-then-cluster-tcp.yaml
+    subject: n1
+operators: [O3, O9]
+readers: []
+mutants:
+  - id: stale-health-between-scrapes
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: '$clean $span $step (divf $lag 1000) $first'
+    new: '$clean $span $t.evaluationInterval (divf $lag 1000) $first'
+    cell: target/dns-node-resolver-variants.yaml@60s-restart
+  - id: ignore-hold-lag
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: '{{- $dMs = sub $dMs $t.evaluationIntervalMs -}}'
+    new: ''
+    cell: degraded/node-then-cluster-tcp.O9-grouporderRVA-RVA.yaml
+  - id: read-every-source-state
+    stock_limit: {time: 54m30s, rules: ["kconmon:pair_pmtu_blackhole:ratio"]}
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{- $seen := printf "%s,state=\"registered\"}" $a -}}'
+    new: '{{- $seen := printf "%s}" $a -}}'
+    cell: history/planned-reboots-13-cordoned.yaml@
+  - id: keep-resumed-group
+    file: charts/kconmon-ng/templates/_rules_group_nu.tpl
+    old: 'unless on (node) {{ include "kconmon-ng.group.resumed" . }}'
+    new: 'unless on (node) ({{ include "kconmon-ng.group.resumed" . }} unless on () count({{ include "kconmon-ng.group.resumed" . }}) >= 2)'
+    cell: catalogue/19-triple-flaps.yaml@

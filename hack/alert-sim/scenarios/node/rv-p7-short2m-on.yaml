@@ -1,0 +1,26 @@
+# Reviewer probe (p7-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+# Ruled by the ha review (task-W0-ha-review.md, 15.11): the observed pages were wrong; the expectation is
+# the review's right one and the scenario is known on the row that will fix it.
+name: rv-p7-short2m-on
+description: probe
+source: 'harvested from persist/probes/p7-review/c1/obs/sc/short2m-on.yaml (was: p7 review)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 35m
+timeline:
+- {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 30m}
+- {at: 8m, event: iptables, node: n4, direction: ingress, scope: probes, for: 2m}
+expect:
+- alert: NodeNetworkDown
+  labels: {namespace: default, node: n5, scope: node, severity: critical}
+  from: [6m, 6m30s]
+  to: [30m30s, 31m]
+row: P7

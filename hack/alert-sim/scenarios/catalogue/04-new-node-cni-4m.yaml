@@ -1,0 +1,14 @@
+# A new node joins; its pod network to the other workers comes up 4 minutes after the agent starts.
+name: 04-new-node-cni-4m
+description: >-
+  Spec 4.1 #4. The agent is registered and scraped through the controller nodes while most of its
+  pairs fail for four minutes: NodeNetworkDown would need those pairs down for its whole for 5m, so
+  the slow CNI pages nothing.
+source: alerting design 3.0, section 4.1, entry 4
+model: "3.0"
+cluster: {nodes: 8}
+timeline:
+  - {at: 0, event: node_add, node: n8, pull: 60s, cni_delay: 4m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

@@ -1,0 +1,40 @@
+# Reviewer probe (p16-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+# DG5, cards/degraded.md:745-748 A3.2. The keep extends the last loss through recovery.
+name: rv-p16-pr-three-cndfor5m
+description: probe, degraded-three-lossy with ClusterNetworkDegraded for 5m
+model: '3.0'
+row: [E-engines]
+cluster:
+  nodes: 7
+  duration: 25m
+values:
+  prometheusRule.clusterNetworkDegraded.for: 5m
+timeline:
+- at: 0
+  event: loss
+  node: n4
+  pct: 40
+  seed: 3
+  for: 15m
+- at: 0
+  event: loss
+  node: n5
+  pct: 40
+  seed: 4
+  for: 15m
+- at: 0
+  event: loss
+  node: n6
+  pct: 40
+  seed: 5
+  for: 15m
+# A2 at 15s with CNDeg's for 5m: a node in a wide loss waits that for in the record (A2.3), so the three nodes page only at the loss's tail
+expect:
+  - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, from: 16m30s, to: [20m30s, 21m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 16m, to: [20m30s, 21m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {node: n6, scope: node, severity: warning}, from: 15m30s, to: [20m30s, 21m], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, from: 15m, to: [20m30s, 21m], engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 15m30s, to: [20m30s, 21m], engine: vmalert}
+  - {alert: NodeNetworkDegraded, labels: {node: n6, scope: node, severity: warning}, from: 15m30s, to: [20m30s, 21m], engine: vmalert}
+source: harvested from persist/probes/p16-review/c1/scen/pr-three-cndfor5m.yaml

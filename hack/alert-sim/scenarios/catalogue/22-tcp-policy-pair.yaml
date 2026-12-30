@@ -1,0 +1,24 @@
+# A policy drops TCP from n3 to n6's agent for 15 minutes; pings and UDP pass.
+name: 22-tcp-policy-pair
+description: >-
+  Spec 4.1 #22, the pair part: one TCPChecksFailing for the direction the policy cuts, nothing for
+  the reverse one, no agent alert (one checker of six is not KconmonAgentUnresponsive's half).
+source: alerting design 3.0, section 4.1, entry 22
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: tcp_block, src: n3, dst: n6, for: 15m}
+expect:
+  - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, scope: pair, severity: warning}, from: [4m, 8m], to: [16m, 21m]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: tcp_block, src: n3, dst: n6, for: 15m}
+  "for-floor":
+    values: {prometheusRule.tcpChecksFailing.for: 3m}
+    expect:
+      - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, scope: pair, severity: warning}, from: [2m30s, 4m30s], to: [15m, 17m]}

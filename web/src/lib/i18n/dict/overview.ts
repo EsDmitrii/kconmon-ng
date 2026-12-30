@@ -179,7 +179,7 @@ const en = {
   "alerts.title": "Firing alerts",
   "alerts.open": "open Alerting",
   "alerts.engaged": "Alert state is a live-only signal — Prometheus keeps no firing history here.",
-  "alerts.denied": "Firing alerts need alerts:read — none was requested.",
+  "alerts.denied": "Firing alerts need alerts:read. Ask an administrator for access.",
   "alerts.error": "The firing set is unavailable right now.",
   "alerts.noPrometheus":
     "Prometheus is not configured for this console — set console.prometheus.address. There is no firing state to show.",
@@ -202,7 +202,7 @@ const en = {
 
   /* ── open incidents ─────────────────────────────────────────────────────── */
   "incidents.title": "Open incidents",
-  "incidents.denied": "Open incidents need incidents:read — none was requested.",
+  "incidents.denied": "Open incidents need incidents:read. Ask an administrator for access.",
   "incidents.error": "The incident list is unavailable right now.",
   "incidents.empty": "No open incidents. Saving an investigation on Incidents opens one.",
   /* The empty slate's next step — the page the sentence above names. */
@@ -215,7 +215,7 @@ const en = {
   /* ── recent events ──────────────────────────────────────────────────────── */
   "events.title": "Recent events",
   "events.open": "open Events",
-  "events.denied": "Fleet events need events:read — none was requested.",
+  "events.denied": "Fleet events need events:read. Ask an administrator for access.",
   "events.error": "The event feed is unavailable right now.",
   "events.empty":
     "Nothing has happened yet. Agent restarts, node readiness changes and MTR triggers land here.",
@@ -359,7 +359,7 @@ export const overviewDict: Dictionary<OverviewKey> = defineDict(en, {
   "alerts.open": "открыть Оповещения",
   "alerts.engaged":
     "Состояние оповещений говорит только про сейчас: истории срабатываний Prometheus здесь не держит.",
-  "alerts.denied": "Активным оповещениям нужно право alerts:read. Его нет, поэтому запрос не отправлялся.",
+  "alerts.denied": "Для просмотра активных оповещений нужно право alerts:read. Без него запрос не отправлялся.",
   "alerts.error": "Набор активных оповещений сейчас недоступен.",
   "alerts.noPrometheus":
     "Prometheus для этой консоли не настроен, задайте console.prometheus.address. Пока что состояние срабатываний брать неоткуда.",
@@ -373,7 +373,7 @@ export const overviewDict: Dictionary<OverviewKey> = defineDict(en, {
   "alerts.investigate": "расследовать",
 
   "incidents.title": "Открытые инциденты",
-  "incidents.denied": "Открытым инцидентам нужно право incidents:read, которого у роли нет, так что запрос не отправлялся.",
+  "incidents.denied": "Для просмотра открытых инцидентов нужно право incidents:read. Без него запрос не отправлялся.",
   "incidents.error": "Список инцидентов сейчас недоступен.",
   "incidents.empty": "Открытых инцидентов нет. Сохраните расследование на странице «Инциденты», и инцидент откроется.",
   "incidents.open": "открыть Инциденты",
@@ -382,7 +382,7 @@ export const overviewDict: Dictionary<OverviewKey> = defineDict(en, {
 
   "events.title": "Последние события",
   "events.open": "открыть События",
-  "events.denied": "Событиям флота нужно право events:read. Его нет, и запрос не отправлялся.",
+  "events.denied": "Для просмотра событий кластера нужно право events:read. Без него запрос не отправлялся.",
   "events.error": "Лента событий сейчас недоступна.",
   "events.empty":
     "Пока ничего не происходило. Рестарты агентов, смена готовности узлов и запуски MTR попадают сюда.",

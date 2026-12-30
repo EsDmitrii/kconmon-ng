@@ -1,0 +1,43 @@
+name: rv-t44a1-timing-tight
+description: >-
+  Check the first and last firing ticks for a confirmed restart loop, a
+  hung agent and an overloaded agent. Keep observing after repair to
+  catch late pages. A confirmed loop retains its six-minute evidence
+  window plus the delay for recording rules and the alert group.
+source: T4.4a1 review, catalogue/23-agent-crashloop, agent/agent-hang, catalogue/24-agent-overload
+model: "3.0"
+row: R-t44a1
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: agent_crashloop, node: n3, for: 30m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n3, scope: agent, severity: warning}, from: 10m30s, to: 39m30s}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, engine: prometheus, labels: {node: n3, scope: agent, severity: warning}, from: 10m30s, to: 39m}
+      - {alert: KconmonAgentsMissing, engine: vmalert, labels: {node: n3, scope: agent, severity: warning}, from: 10m30s, to: 40m}
+  hang:
+    timeline:
+      - {at: 0, event: agent_hang, node: n5, for: 25m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: 10m30s, to: 26m}
+  hang-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_hang, node: n5, for: 25m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: 10m30s, to: 27m}
+  overload-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_overload, node: n4, for: 20m}
+    expect:
+      - {alert: KconmonAgentUnresponsive, engine: prometheus, labels: {node: n4, scope: agent, severity: warning}, from: 5m30s, to: 22m}
+      - {alert: KconmonAgentUnresponsive, engine: vmalert, labels: {node: n4, scope: agent, severity: warning}, from: 6m, to: 22m30s}
+  overload:
+    timeline:
+      - {at: 0, event: agent_overload, node: n4, for: 20m}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: 4m, to: 20m30s}

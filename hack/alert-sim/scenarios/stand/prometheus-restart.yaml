@@ -1,0 +1,66 @@
+# Prometheus restarts between two evaluations of a firing alert.
+name: stand-prometheus-restart
+description: >-
+  SF2 tracks interrupted record delivery and alerts-first coverage. The reset controls
+  separately document the SF5 timer loss when state is not restored.
+  The container was replaced in three seconds at +12m. No alert evaluation was skipped.
+  A scrape interruption must preserve the page. The reset profiles separately check what
+  happens if the engine loses its pending timer for one evaluation. The stall profiles
+  preserve that timer across the same missed evaluation and must fire continuously.
+source: kconmon-stand prometheus-restart, catalogue/13-ingress-cut and catalogue/07-prometheus-restart
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 55m
+  duration: 30m
+  eval_phase: {kconmon-alerts: 27s, kconmon-verdicts: 13s}
+  scrape_phase: {n2: 5s, n3: 5s, n4: 10s, n5: 10s}
+timeline:
+  - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+  - {at: 12m, event: prometheus_down, for: 3s}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 15s, n2: 10s, n3: 30s, n4: 10s, n5: 35s}}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}
+  stall:
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 12m, event: rule_hole, groups: all, mode: stall, for: 30s}
+  stall-60s:
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 15s, n2: 10s, n3: 30s, n4: 10s, n5: 35s}}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 12m, event: rule_hole, groups: all, mode: stall, for: 30s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}
+  reset:
+    row: P6
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 12m, event: rule_hole, groups: all, mode: restart, for: 30s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [5m, 7m], to: [11m30s, 11m30s]}
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [13m, 13m], to: [20m, 22m]}
+  reset-60s:
+    row: P6
+    cluster: {scrape: 60s, dedup: 60s, scrape_phase: {n1: 15s, n2: 10s, n3: 30s, n4: 10s, n5: 35s}}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 12m, event: rule_hole, groups: all, mode: restart, for: 30s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [6m, 10m], to: [11m30s, 11m30s]}
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [13m, 13m], to: [20m, 25m]}
+
+  # The stand starts its alert group before the verdict group. The
+  # simulator deduplicates records at write time, unlike a live TSDB.
+  alerts-first-60s:
+    cluster: {vmalert_phase: {kconmon-alerts: 3s, kconmon-verdicts: 19s}, scrape: 60s, dedup: 60s, scrape_phase: {n1: 15s, n2: 10s, n3: 30s, n4: 10s, n5: 35s}}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n4, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

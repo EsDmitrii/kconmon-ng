@@ -1,0 +1,63 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43c-rr2-hd
+description: 'Spec 4.1 #15, half the nodes: four of eight is past the ClusterNetworkDown floor, one cluster series;
+  the dead nodes'' NodeLost, the group''s NodesUnreachable and the survivors'' NodeNetworkDown (the half-cluster
+  guard drops the attribution) all stay quiet under it.'
+source: 'harvested from persist/probes/t43c-review/rr2/rr2-hd.yaml (was: alerting design 3.0, section 4.1, entry
+  15)'
+model: '3.0'
+cluster:
+  nodes: 8
+  duration: 30m
+timeline:
+- at: 0
+  event: node_hang
+  node: n5
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n6
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n7
+  for: 20m
+  restart_after: 60s
+- at: 0
+  event: node_hang
+  node: n8
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 2m
+  - 4m
+  to:
+  - 20m
+  - 22m
+  annotations:
+    nodes: n5, n6, n7, n8
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ClusterNetworkDown
+      labels:
+        scope: cluster
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 24m
+row: R-t43c

@@ -1,0 +1,31 @@
+# Every node's pod network gone 45s, three times.
+name: cluster-blip-thrice
+description: >-
+  A cluster-wide pod-network break of 45s, three times: under 60s it pages nothing (spec 2.4), and
+  the three episodes of every node are the cluster's, not a node flap.
+source: alerting design 3.0, sections 2.1 and 2.4; a cluster-wide datapath break repeated
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n1, for: 45s}
+  - {at: 0, event: pod_net_down, node: n2, for: 45s}
+  - {at: 0, event: pod_net_down, node: n3, for: 45s}
+  - {at: 0, event: pod_net_down, node: n4, for: 45s}
+  - {at: 0, event: pod_net_down, node: n5, for: 45s}
+  - {at: 0, event: pod_net_down, node: n6, for: 45s}
+  - {at: 0, event: pod_net_down, node: n7, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n1, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n2, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n3, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n4, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n5, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n6, for: 45s}
+  - {at: 15m, event: pod_net_down, node: n7, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n1, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n2, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n3, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n4, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n5, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n6, for: 45s}
+  - {at: 30m, event: pod_net_down, node: n7, for: 45s}
+expect_silent: true

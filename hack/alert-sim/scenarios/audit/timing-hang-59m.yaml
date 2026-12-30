@@ -1,0 +1,15 @@
+# Node hang / power-off 59m without cordon, the agent back by reboot.
+name: timing-hang-59m
+description: >-
+  Audit of 2.5.2 (audit-timing.md, "Node hang / power-off 59m"): missed: no node-scoped alert, AgentsMissing without a node name plus N-1 PairWentSilent. 3.0 target: NodeLost{n5} in 2-4m, held to the end (catalogue 9).
+source: "audit-timing.md, \"Node hang / power-off 59m\""
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 59m, restart_after: 60s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n1, n2, n3, n4, n6, n7], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: 1h}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 14m30s, to: 1h, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 15m30s, to: 1h30s, engine: vmalert}

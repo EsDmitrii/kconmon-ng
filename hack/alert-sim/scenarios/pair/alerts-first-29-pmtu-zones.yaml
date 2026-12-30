@@ -1,0 +1,52 @@
+# D2 (SWEEP D2): catalogue/29-pmtu-zones.yaml with kconmon-alerts evaluated before kconmon-verdicts, both engines.
+name: alerts-first-29-pmtu-zones
+description: 'D2: catalogue/29-pmtu-zones.yaml with kconmon-alerts evaluated before kconmon-verdicts in both engines (Prometheus eval_phase, vmalert
+  group order), at 15s, 30s and 60s. The page set is the base''s: the read window holds a verdict sample whatever the order (spec 3.4). 30s takes
+  the span of the base''s 15s and 60s windows.'
+source: SWEEP D2, hack/alert-sim/scenarios/catalogue/29-pmtu-zones.yaml
+model: '3.0'
+cluster:
+  nodes: [n000, n001, n002, n003, n004, n005, n006]
+  zones: 3
+  zone_layout: interleave
+  duration: 40m
+  eval_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+  vmalert_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}
+timeline:
+- at: 0
+  event: pmtu_hole
+  zones: [z1, z2]
+# vmalert starts z1 -> z2 at 9m30s at 15s with kconmon-alerts first, on f1c6a09 too (the 15s render is unchanged):
+# two evaluations past the base pin (not traced further).
+expect:
+- alert: ZonePathMTUBlackHole
+  labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}
+  from: [8m30s, 9m30s]
+  to: end
+- alert: ZonePathMTUBlackHole
+  labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}
+  from: 9m
+  to: end
+profiles:
+  30s:
+    cluster: {scrape: 30s, dedup: 30s}
+    expect:
+    - alert: ZonePathMTUBlackHole
+      labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}
+      from: [8m, 12m]
+      to: end
+    - alert: ZonePathMTUBlackHole
+      labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}
+      from: [8m, 12m]
+      to: end
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ZonePathMTUBlackHole
+      labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}
+      from: [8m, 12m]
+      to: end
+    - alert: ZonePathMTUBlackHole
+      labels: {source_zone: z2, destination_zone: z1, scope: zones, severity: warning}
+      from: [8m, 12m]
+      to: end

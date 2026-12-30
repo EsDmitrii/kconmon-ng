@@ -1,0 +1,18 @@
+# Two nodes lose 40% of their packets for 15 minutes.
+name: two-lossy-nodes
+description: >-
+  Two lossy nodes are not a degraded cluster: their own probes fail at about a fifth, every other
+  source's at a few percent. Two sources of seven count, under ClusterNetworkDegraded's half. Each of
+  the two holds all its pairs lossy past the floor for 15m: NodeNetworkDegraded on both, the other
+  nodes with two lossy pairs of six stay quiet.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDegraded)
+model: "3.0"
+row: [T88]
+cluster: {nodes: 7, duration: 25m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 40, seed: 3, for: 15m}
+  - {at: 0, event: loss, node: n6, pct: 40, seed: 3, for: 15m}
+expect:
+  # At the stand's Prometheus phase both engines page as vmalert did (Prometheus was 9m30s/10m..16m).
+  - {alert: NodeNetworkDegraded, labels: {node: n6, scope: node, severity: warning}, from: 11m, to: [21m, 22m30s]}
+  - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: 11m30s, to: [21m, 22m30s]}

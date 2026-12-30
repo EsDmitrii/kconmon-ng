@@ -1,0 +1,102 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H1 (guard).
+# A stray failed lookup after a cluster outage: the outage's page only. gap9m: a 5m scrape gap after
+# recovery (card O1, after recovery).
+name: rv-p24-q1-stray-after-cluster
+description: probe, one stray failed lookup after a cluster DNS outage
+source: harvested from persist/probes/p24-review/c1/sc/q1-stray-after-cluster.yaml
+model: '3.0'
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- at: 0
+  event: dns_fail
+  node: [n1, n2, n3, n4, n5, n6, n7]
+  for: 8m
+- {at: 14m, event: dns_fail, node: n7, for: 5s}
+expect:
+- alert: DNSFailingClusterWide
+  labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+  from: [3m, 3m30s]
+  to: [8m30s, 9m]
+profiles:
+  at10m:
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 8m
+    - {at: 10m, event: dns_fail, node: n7, for: 5s}
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+      from: [3m, 3m30s]
+      to: [8m30s, 9m]
+  two-nodes-at10m:
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 8m
+    - at: 10m
+      event: dns_fail
+      node: [n6, n7]
+      for: 5s
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+      from: [3m, 3m30s]
+      to: [8m30s, 9m]
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 15m
+    - {at: 22m, event: dns_fail, node: n7, for: 5s}
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+      from: [8m, 8m30s]
+      to: [17m30s, 19m]
+  60s-at18m:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 15m
+    - {at: 18m, event: dns_fail, node: n7, for: 5s}
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+      from: [8m, 8m30s]
+      to: [18m30s, 20m30s]
+  60s-two-at18m:
+    cluster: {scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 15m
+    - at: 18m
+      event: dns_fail
+      node: [n6, n7]
+      for: 5s
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+      from: [8m, 8m30s]
+      to: [18m30s, 20m30s]
+  gap9m:
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 8m
+    - {at: 9m, event: scrape_gap, targets: all, for: 5m}
+    - {at: 16m, event: dns_fail, node: n7, for: 5s}
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, namespace: default, resolver: system, scope: target, severity: warning}
+      from: [3m, 3m30s]
+      to: [8m30s, 9m]

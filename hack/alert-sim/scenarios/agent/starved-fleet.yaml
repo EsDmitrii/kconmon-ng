@@ -1,0 +1,170 @@
+# Four of seven agents starve on CPU for 20 minutes: a squeeze of the whole fleet.
+name: starved-fleet
+description: >-
+  Spec 2.1: one cause behind half the fleet is one trouble. Four of the seven agents starving at once
+  is one KconmonAgentStarved for the cluster with the four nodes listed, not four pages; three is
+  three series. Once the cluster series has held for its for, it holds while any agent still starves,
+  so a fleet that recovers node by node pages once.
+source: alerting design 3.0, sections 2.1 and 3.5 (KconmonAgentStarved); triage row 56
+row: [P22, E-engines]
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_starve, node: n3, for: 20m}
+  - {at: 0, event: agent_starve, node: n4, for: 20m}
+  - {at: 0, event: agent_starve, node: n5, for: 20m}
+  - {at: 0, event: agent_starve, node: n6, for: 20m}
+expect:
+  - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 11m], to: [20m30s, 21m30s], annotations: {summary: "4 agents starved on CPU, 10m: n3, n4, n5, n6", nodes: "n3, n4, n5, n6"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 12m], to: [22m30s, 25m30s], annotations: {summary: "4 agents starved on CPU, 10m: n3, n4, n5, n6", nodes: "n3, n4, n5, n6"}}
+  "shifted":
+    timeline:
+      - {at: 15s, event: agent_starve, node: n3, for: 20m}
+      - {at: 15s, event: agent_starve, node: n4, for: 20m}
+      - {at: 15s, event: agent_starve, node: n5, for: 20m}
+      - {at: 15s, event: agent_starve, node: n6, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m15s, 11m15s], to: [20m45s, 21m45s]}
+  # Three of seven is under half: three series.
+  "three":
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 20m}
+      - {at: 0, event: agent_starve, node: n4, for: 20m}
+      - {at: 0, event: agent_starve, node: n5, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 11m], to: [20m30s, 21m30s]}
+  "60s-three":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 20m}
+      - {at: 0, event: agent_starve, node: n4, for: 20m}
+      - {at: 0, event: agent_starve, node: n5, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 12m], to: [22m30s, 25m30s]}
+  # The squeeze lifts one node every 2 minutes from 14m: one series until the last node is fed.
+  "staggered":
+    timeline:
+      - {at: 0, event: agent_starve, node: n6, for: 14m}
+      - {at: 0, event: agent_starve, node: n5, for: 16m}
+      - {at: 0, event: agent_starve, node: n4, for: 18m}
+      - {at: 0, event: agent_starve, node: n3, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 11m], to: [20m30s, 21m30s]}
+  "60s-staggered":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n6, for: 14m}
+      - {at: 0, event: agent_starve, node: n5, for: 16m}
+      - {at: 0, event: agent_starve, node: n4, for: 18m}
+      - {at: 0, event: agent_starve, node: n3, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 12m], to: [22m30s, 25m30s]}
+  # n3..n5 starve 40m while n6 starves 3m of every 6m, so the count hovers at the bar (3.5): n6 never
+  # starves for, the three page on their own at for, and n6 crossing the bar does not restart them.
+  "hover":
+    cluster: {duration: 45m}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 40m}
+      - {at: 0, event: agent_starve, node: n4, for: 40m}
+      - {at: 0, event: agent_starve, node: n5, for: 40m}
+      - {at: 2m, event: agent_starve, node: n6, for: 3m}
+      - {at: 8m, event: agent_starve, node: n6, for: 3m}
+      - {at: 14m, event: agent_starve, node: n6, for: 3m}
+      - {at: 20m, event: agent_starve, node: n6, for: 3m}
+      - {at: 26m, event: agent_starve, node: n6, for: 3m}
+      - {at: 32m, event: agent_starve, node: n6, for: 3m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 10m30s], to: [40m30s, 41m30s]}
+  # The same at 60s: n6 starves 4m of every 12m, so its condition (4m window) is on about 8m and off 4m.
+  "60s-hover":
+    cluster: {scrape: 60s, dedup: 60s, duration: 55m}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 45m}
+      - {at: 0, event: agent_starve, node: n4, for: 45m}
+      - {at: 0, event: agent_starve, node: n5, for: 45m}
+      - {at: 2m, event: agent_starve, node: n6, for: 4m}
+      - {at: 14m, event: agent_starve, node: n6, for: 4m}
+      - {at: 26m, event: agent_starve, node: n6, for: 4m}
+      - {at: 38m, event: agent_starve, node: n6, for: 4m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 12m], to: [47m30s, 50m30s]}
+  # The squeeze reaches n6 at 9m: n3..n5 page at for, and the cluster series takes over once n6 has
+  # starved for too.
+  "spread":
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 30m}
+      - {at: 0, event: agent_starve, node: n4, for: 30m}
+      - {at: 0, event: agent_starve, node: n5, for: 30m}
+      - {at: 9m, event: agent_starve, node: n6, for: 21m}
+    # Pin both edges. A phased subquery alone misses the current held sample.
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, engine: prometheus, strict_bounds: true, from: 10m30s, to: 18m}
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, engine: vmalert, strict_bounds: true, from: 11m, to: 18m30s}
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, engine: prometheus, strict_bounds: true, from: 19m30s, to: 31m}
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, engine: vmalert, strict_bounds: true, from: 20m, to: 31m30s}
+  "60s-spread":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 30m}
+      - {at: 0, event: agent_starve, node: n4, for: 30m}
+      - {at: 0, event: agent_starve, node: n5, for: 30m}
+      - {at: 9m, event: agent_starve, node: n6, for: 21m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 12m], to: [17m30s, 19m30s]}
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [19m, 21m], to: [32m30s, 35m30s]}
+  # n6 is fed at 8m, before it has starved for: n3..n5 page at for on their own.
+  "drop":
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 30m}
+      - {at: 0, event: agent_starve, node: n4, for: 30m}
+      - {at: 0, event: agent_starve, node: n5, for: 30m}
+      - {at: 0, event: agent_starve, node: n6, for: 8m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 11m], to: [30m30s, 31m30s]}
+  # A measured recovery before admission keeps n6 out even at one-minute resolution.
+  "60s-drop":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 30m}
+      - {at: 0, event: agent_starve, node: n4, for: 30m}
+      - {at: 0, event: agent_starve, node: n5, for: 30m}
+      - {at: 0, event: agent_starve, node: n6, for: 8m}
+    # Pin both edges. A phased subquery alone misses the current held sample.
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, engine: prometheus, strict_bounds: true, from: 10m30s, to: 33m}
+      - {alert: KconmonAgentStarved, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, engine: vmalert, strict_bounds: true, from: 11m30s, to: 34m}
+  # A fourth sustained starvation must still produce a single fleet page.
+  "60s-sustained":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: agent_starve, node: n3, for: 30m}
+      - {at: 0, event: agent_starve, node: n4, for: 30m}
+      - {at: 0, event: agent_starve, node: n5, for: 30m}
+      - {at: 0, event: agent_starve, node: n6, for: 14m}
+    # Pin both edges. A phased subquery alone misses the current held sample.
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, engine: prometheus, strict_bounds: true, from: 10m30s, to: 33m}
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, engine: vmalert, strict_bounds: true, from: 11m30s, to: 34m}
+  # Two stragglers starve 13 minutes past the share: the cluster series holds until they are fed, as
+  # long as their own series would have waited.
+  "straggle":
+    timeline:
+      - {at: 0, event: agent_starve, node: n6, for: 14m}
+      - {at: 0, event: agent_starve, node: n5, for: 15m}
+      - {at: 0, event: agent_starve, node: n4, for: 28m}
+      - {at: 0, event: agent_starve, node: n3, for: 28m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {scope: agent, severity: warning}, from: [10m, 11m], to: [28m30s, 29m30s]}
+  # A node joins and its agent starves from its first scrape: no history to hold the count up, so it
+  # pages after for like any other agent, not a minute after its start.
+  "join":
+    cluster: {nodes: 8}
+    timeline:
+      - {at: 0, event: node_add, node: n8, pull: 60s}
+      - {at: 0, event: agent_starve, node: n8, for: 20m}
+    expect:
+      - {alert: KconmonAgentStarved, labels: {node: n8, scope: agent, severity: warning}, from: [11m, 12m], to: [20m30s, 21m30s]}

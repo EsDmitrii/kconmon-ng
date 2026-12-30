@@ -1,0 +1,128 @@
+model: '3.0'
+cluster: &id001
+  nodes: 7
+  duration: 66m
+source: node-terms T15/T18/T22
+timeline:
+- at: 0
+  event: iptables
+  node: n1
+  direction: ingress
+  for: 60m
+- at: 10m
+  event: node_hang
+  node: n5
+  for: 20m
+expect:
+- alert: NodeNetworkDown
+  labels: &id003
+    scope: node
+    node: n1
+  from: &id004
+  - 5m
+  - 7m
+  to:
+  - 60m
+  - 61m30s
+- &id002
+  alert: KconmonControllerNotScraped
+  labels:
+    scope: self
+  from:
+  - 6m
+  - 7m
+  to:
+  - 59m30s
+  - 61m
+- alert: NodeLost
+  labels:
+    scope: node
+    node: n5
+  from:
+  - 13m
+  - 15m
+  to:
+  - 30m
+  - 32m
+profiles:
+  60s:
+    cluster: &id005
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels: &id007
+        scope: node
+        node: n1
+      from: &id008
+      - 7m
+      - 10m30s
+      to:
+      - 60m
+      - 64m
+    - &id006
+      alert: KconmonControllerNotScraped
+      labels:
+        scope: self
+      from:
+      - 6m
+      - 7m
+      to:
+      - 59m30s
+      - 61m
+    - alert: NodeLost
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 13m
+      - 17m
+      to:
+      - 30m
+      - 32m
+  grouped:
+    cluster: *id001
+    values:
+      prometheusRule.nodesUnreachable.enabled: true
+    expect:
+    - *id002
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+      from:
+      - 13m
+      - 18m
+      to:
+      - 60m
+      - 64m
+    - alert: NodeNetworkDown
+      labels: *id003
+      from: *id004
+      to:
+      - 13m
+      - 18m
+  grouped-60s:
+    cluster: *id005
+    values:
+      prometheusRule.nodesUnreachable.enabled: true
+    expect:
+    - *id006
+    - alert: NodesUnreachable
+      labels:
+        scope: nodes
+      from:
+      - 13m
+      - 18m
+      to:
+      - 60m
+      - 64m
+    - alert: NodeNetworkDown
+      labels: *id007
+      from: *id008
+      to:
+      - 13m
+      - 18m
+name: hang-while-leader-unscraped
+values:
+  prometheusRule.nodesUnreachable.enabled: false
+description: T18 isolates both node conditions. With grouping enabled, two simultaneous faults belong to NodesUnreachable.

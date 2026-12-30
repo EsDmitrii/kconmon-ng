@@ -1,20 +1,46 @@
-{{- if .Values.prometheusRule.enabled }}
-{{- $rules := include "kconmon-ng.prometheusRule.builtinRules" . | fromYamlArray }}
-{{- $extra := .Values.prometheusRule.additionalRules | default list }}
-apiVersion: monitoring.coreos.com/v1
-kind: PrometheusRule
-metadata:
-  name: {{ include "kconmon-ng.fullname" . }}
-  labels:
-    {{- include "kconmon-ng.labels" . | nindent 4 }}
-spec:
-  groups:
-    - name: kconmon-ng
-      rules:{{ if and (not $rules) (not $extra) }} []{{ end }}
+{{- /* The groups once, for the PrometheusRule's spec and the rule file alike: both take this format. */}}
+{{- define "kconmon-ng.prometheusRule.groups" }}
+{{- $timing := include "kconmon-ng.rules.timing" . | fromJson }}
+{{- /* Checked here too, so a bad key fails the render even with every alert disabled. */}}
+{{- $_ := include "kconmon-ng.rules.labelMap" (list "prometheusRule.additionalLabels" .Values.prometheusRule.additionalLabels) }}
+{{- $_ = include "kconmon-ng.rules.sparseFloor" . }}
+{{- $_ = include "kconmon-ng.nodeUplinkDegraded.check" . }}
+{{- /* Four groups, each with an explicit interval: vmalert would otherwise evaluate at its own
+       -evaluationInterval, and the windows and readers are sized from these numbers. The built-in
+       records and alerts render together and are split here: a group runs its rules one after
+       another, and one group of both took their sum (over 1 s at 125 nodes in Prometheus). Records
+       keep their order, so each still reads the earlier ones in its own group; alerts read them
+       across groups, through the windows kconmon-ng.rec sizes for any group order. The engines start
+       each group at an offset of its own, so the file order means nothing to them. */}}
+{{- $records := list }}
+{{- $alerts := list }}
+{{- range include "kconmon-ng.prometheusRule.builtinRules" . | fromYamlArray }}
+{{- if .record }}
+{{- $records = append $records . }}
+{{- else }}
+{{- $alerts = append $alerts . }}
+{{- end }}
+{{- end }}
+{{- $groups := list
+      (dict "name" "kconmon-verdicts" "interval" $timing.evaluationInterval
+            "rules" (include "kconmon-ng.prometheusRule.verdictRules" . | fromYamlArray))
+      (dict "name" "kconmon-records" "interval" $timing.evaluationInterval "rules" $records)
+      (dict "name" "kconmon-alerts" "interval" $timing.evaluationInterval
+            "rules" $alerts "extra" (.Values.prometheusRule.additionalRules | default list))
+      (dict "name" "kconmon-slow" "interval" $timing.slowInterval
+            "rules" (include "kconmon-ng.prometheusRule.slowRules" . | fromYamlArray)) }}
+    {{- range $groups }}
+    - name: {{ .name }}
+      interval: {{ .interval }}
+      rules:{{ if and (not .rules) (not .extra) }} []{{ end }}
         {{- /* The BUILT-INS are re-rendered field by field, because the per-rule knobs
-               (prometheusRule.<alertName>.{enabled,threshold,for,severity}) rewrite them. */}}
-        {{- range $rules }}
+               (prometheusRule.<alertName>.{enabled,threshold,for,severity,labels}) rewrite them. */}}
+        {{- range .rules }}
+        {{- if .record }}
+        - record: {{ .record }}
+        {{- else }}
         - alert: {{ .alert }}
+        {{- end }}
           expr: {{ .expr | quote }}
           {{- if .for }}
           for: {{ .for }}
@@ -30,7 +56,48 @@ spec:
         {{- end }}
         {{- /* additionalRules is spliced verbatim: recording rules and keys such as keep_firing_for
                must survive. */}}
-        {{- with $extra }}
+        {{- with .extra }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
+    {{- end }}
+{{- end }}
+{{- if .Values.prometheusRule.enabled }}
+{{- $groups := include "kconmon-ng.prometheusRule.groups" . }}
+{{- /* A --reuse-values upgrade over 2.5.2 values carries no kinds and no configMap block. */}}
+{{- $kinds := .Values.prometheusRule.kinds | default (list "PrometheusRule") }}
+{{- if has "PrometheusRule" $kinds }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "kconmon-ng.fullname" . }}
+  labels:
+    {{- include "kconmon-ng.labels" . | nindent 4 }}
+spec:
+  groups:{{ $groups }}
+{{- end }}
+{{- if has "ConfigMap" $kinds }}
+{{- $cm := .Values.prometheusRule.configMap | default dict }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-rules" (include "kconmon-ng.fullname" . | trunc 57 | trimSuffix "-") }}
+  {{- with $cm.namespace }}
+  namespace: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "kconmon-ng.labels" . | nindent 4 }}
+    app.kubernetes.io/component: rules
+    {{- with $cm.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $cm.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  kconmon-ng-rules.yaml: |
+    groups:{{ $groups }}
+{{- end }}
 {{- end }}

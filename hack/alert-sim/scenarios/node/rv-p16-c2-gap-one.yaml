@@ -1,0 +1,14 @@
+# P16 review probe. The references below pin the current ownership and recovery rules.
+name: rv-p16-c2-gap-one
+description: probe
+source: 'harvested from persist/probes/p16-review/c2/scen/c2-gap-one.yaml (was: review P16 c2)'
+model: '3.0'
+cluster: {nodes: 7, duration: 40m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 30m}
+- {at: 18m, event: scrape_gap, targets: all, for: 2m}
+# Same input and contract as degraded/c2-gap-one.yaml (degraded card, DG5 recovery).
+expect:
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: [9m30s, 11m], to: [35m, 36m30s], engine: prometheus}
+  - {alert: NodeNetworkDegraded, labels: {namespace: default, node: n1, scope: node, severity: warning}, from: 11m30s, to: [35m, 36m30s], engine: vmalert}
+row: P16

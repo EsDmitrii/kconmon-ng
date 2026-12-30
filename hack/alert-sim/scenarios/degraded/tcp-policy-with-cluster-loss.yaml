@@ -1,0 +1,49 @@
+name: tcp-policy-with-cluster-loss
+description: >-
+  The TCP policy is lifted one destination at a time. At 14m30s every node
+  starts losing 8% of its packets. The sources can start a cluster alert
+  before the UDP medians qualify. Keep one continuous cluster page through
+  the transition. A collector gap or its absence must not split either page.
+source: cards/degraded.md M1 and G1, triage row 64, P16 and P25
+model: "3.0"
+row: T39
+cluster: {nodes: 7, duration: 40m, scrape: 60s, dedup: 60s}
+timeline:
+  - &tcp1 {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - &tcp2 {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - &tcp3 {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - &tcp4 {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - &tcp5 {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - &tcp6 {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - &tcp7 {at: 0, event: tcp_block, dst: n7, for: 33m}
+  - &gap {at: 10m, event: prometheus_down, for: 5m}
+  - &loss1 {at: 14m30s, event: loss, node: n1, pct: 8, seed: 1, protocols: [icmp, udp, tcp]}
+  - &loss2 {<<: *loss1, node: n2, seed: 2}
+  - &loss3 {<<: *loss1, node: n3, seed: 3}
+  - &loss4 {<<: *loss1, node: n4, seed: 4}
+  - &loss5 {<<: *loss1, node: n5, seed: 5}
+  - &loss6 {<<: *loss1, node: n6, seed: 6}
+  - &loss7 {<<: *loss1, node: n7, seed: 7}
+expect:
+  - &tcpP {alert: TCPProbesFailingClusterWide, engine: prometheus, labels: {scope: target, severity: warning}, from: 4m30s, to: 33m30s, strict_bounds: true}
+  - &tcpV {alert: TCPProbesFailingClusterWide, engine: vmalert, labels: {scope: target, severity: warning}, from: 5m30s, to: 36m, strict_bounds: true}
+  - &cdP {alert: ClusterNetworkDegraded, engine: prometheus, labels: {scope: cluster, severity: warning}, from: 23m, to: end, strict_bounds: true}
+  - &cdV {alert: ClusterNetworkDegraded, engine: vmalert, labels: {scope: cluster, severity: warning}, from: 18m, to: end, strict_bounds: true}
+profiles:
+  without-gap:
+    timeline: [*tcp1, *tcp2, *tcp3, *tcp4, *tcp5, *tcp6, *tcp7, *loss1, *loss2, *loss3, *loss4, *loss5, *loss6, *loss7]
+    expect:
+      - *tcpP
+      - *tcpV
+      - {<<: *cdP, from: 26m}
+      - {<<: *cdV, from: 20m}
+  without-tcp:
+    timeline: [*gap, *loss1, *loss2, *loss3, *loss4, *loss5, *loss6, *loss7]
+    expect:
+      - {<<: *cdP, from: 25m}
+      - &lateV {<<: *cdV, from: 27m30s}
+  loss-only:
+    timeline: [*loss1, *loss2, *loss3, *loss4, *loss5, *loss6, *loss7]
+    expect:
+      - {<<: *cdP, from: 26m}
+      - *lateV

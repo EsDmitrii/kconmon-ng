@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
+	appconfig "github.com/EsDmitrii/kconmon-ng/internal/config"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/cache"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/controllerclient"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/metrics"
@@ -64,6 +65,21 @@ func TestClampTimeoutForGivesMTRItsTraceBudget(t *testing.T) {
 	}
 	if got := clampTimeoutFor("tcp", 5*time.Second); got != 5*time.Second {
 		t.Errorf("tcp per-pair timeout = %s, want 5s unchanged", got)
+	}
+}
+
+// A tcp probe of a dead pair runs to the agent's probe timeout. A dispatch deadline at or below it
+// reports "dispatch timed out" for exactly the pair the run was started for, instead of the probe's
+// own timeout.
+func TestClampTimeoutForGivesTCPRoomForTheProbeTimeout(t *testing.T) {
+	for _, d := range []time.Duration{0, time.Second, appconfig.DefaultTCPTimeout} {
+		if got := clampTimeoutFor("tcp", d); got <= appconfig.DefaultTCPTimeout {
+			t.Errorf("tcp per-pair timeout for %s = %s, want above the agent's %s probe timeout",
+				d, got, appconfig.DefaultTCPTimeout)
+		}
+	}
+	if got := clampTimeoutFor("tcp", 30*time.Second); got != 30*time.Second {
+		t.Errorf("tcp per-pair timeout = %s, want the operator's own 30s", got)
 	}
 }
 

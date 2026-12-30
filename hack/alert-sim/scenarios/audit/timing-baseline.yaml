@@ -1,0 +1,9 @@
+# Steady 7-node cluster, nothing happens.
+name: timing-baseline
+description: >-
+  Audit of 2.5.2 (audit-timing.md): control. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline: []
+expect_silent: true

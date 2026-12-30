@@ -1,0 +1,20 @@
+# The pod network dies on every node but Prometheus's (n2) for 20 minutes.
+name: cni-dead-but-prometheus-node
+description: >-
+  T4.3b's ruling (n2's own NodeNetworkDown and one KconmonAgentsMissing) gave way to the owner's decision of
+  14.11 and answer 2 of 15.11: Prometheus scrapes n2's agent alone, which sees every peer down, and the
+  controller on n2 holds the other six lost on Ready nodes with Running pods, so ClusterNetworkDown pages
+  from that one view (P15's controller arm), naming the six; nothing else. group/cnd-arm-cni-dead is the
+  card's C8 on the same timeline with its profiles; this file keeps the T4.3b history.
+source: alerting design 3.0, sections 3.5 and 4.1 #15; T4.3b report, ruling 2; spec section 11 (14.11, 15.11); cards/group-cluster.md C8
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n1, for: 20m}
+  - {at: 0, event: pod_net_down, node: n3, for: 20m}
+  - {at: 0, event: pod_net_down, node: n4, for: 20m}
+  - {at: 0, event: pod_net_down, node: n5, for: 20m}
+  - {at: 0, event: pod_net_down, node: n6, for: 20m}
+  - {at: 0, event: pod_net_down, node: n7, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m30s, 4m30s], to: [20m, 22m], annotations: {summary: "Cluster network down, view from one node, start with n2: 100% of its pairs, 6 nodes", nodes: "n1, n3, n4, n5, n6, n7"}}

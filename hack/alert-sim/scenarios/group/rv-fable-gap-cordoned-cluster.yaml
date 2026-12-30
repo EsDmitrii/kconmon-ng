@@ -1,0 +1,28 @@
+# Reviewer probe (fable-evidence), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-fable-gap-cordoned-cluster
+description: 'Three of seven hang (two cordoned beforehand), every scrape fails 8m..11m: ClusterNetworkDown only.'
+source: 'harvested from persist/probes/fable-evidence/tree/hack/alert-sim/scenarios/zprobe/gap-cordoned-cluster.yaml (was:
+  triage probe, T4.3b review M1)'
+model: '3.0'
+cluster: {nodes: 7, duration: 30m}
+timeline:
+- {at: -10m, event: cordon, node: n6}
+- {at: -10m, event: cordon, node: n7}
+- {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+- {at: 8m, event: scrape_gap, targets: all, for: 3m}
+expect:
+- alert: ClusterNetworkDown
+  labels: {scope: cluster, severity: critical}
+  from: [2m, 4m]
+  to: [20m, 22m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {scope: cluster, severity: critical}
+      from: [3m, 7m]
+      to: [20m, 24m]

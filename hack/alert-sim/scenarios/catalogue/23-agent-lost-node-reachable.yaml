@@ -1,0 +1,29 @@
+# A policy cuts n5 off from both controller nodes for 25 minutes; the rest of its network works.
+name: 23-agent-lost-node-reachable
+description: >-
+  Spec 4.1 #23, the lost agent on a reachable node: n5's agent cannot register, so it is lost while
+  the node stays Ready and most of its peers reach it. KconmonAgentsMissing{n5} once it has been lost
+  for 10m; its two pairs with the controller nodes are a pair matter (TCPChecksFailing and
+  UDPLossHigh are kept 2.5.2 rules, T4.4b), and no node alert.
+source: alerting design 3.0, section 4.1, entry 23
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2], for: 25m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 13m], to: [25m, 26m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 15m], to: [25m, 28m]}
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [11m, 15m], to: [25m, 28m]}
+  "for0":
+    values: {prometheusRule.kconmonAgentsMissing.for: 0s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [10m, 12m], to: [25m, 26m]}

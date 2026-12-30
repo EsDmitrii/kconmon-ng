@@ -111,6 +111,20 @@ data:
       {{- end }}
       dialTimeout: {{ .Values.redis.dialTimeout | quote }}
     {{- if include "kconmon-ng.console.hasDatabase" . }}
+    {{- /* Keep one connection for queries alongside the console's advisory locks. */}}
+    {{- $minConns := 1 }}
+    {{- if .Values.console.scheduler.enabled }}
+    {{- $minConns = add $minConns 2 }}
+    {{- end }}
+    {{- if .Values.console.alerting.enabled }}
+    {{- $minConns = add $minConns 1 }}
+    {{- if and .Values.console.prometheus.url (include "kconmon-ng.console.webhooksKeySecretName" .) }}
+    {{- $minConns = add $minConns 1 }}
+    {{- end }}
+    {{- end }}
+    {{- if lt (int .Values.database.maxConns) $minConns }}
+    {{- fail (printf "database.maxConns must be at least %d for the enabled console features (one query connection plus advisory locks)" $minConns) }}
+    {{- end }}
     database:
       dsnFile: "/etc/kconmon-ng-console-secrets/database-dsn"
       maxConns: {{ .Values.database.maxConns | int }}
@@ -185,6 +199,10 @@ data:
       {{- if $.Values.console.alerting.enabled }}
       alertPollInterval: {{ $.Values.console.webhooks.alertPollInterval | quote }}
       {{- end }}
+      {{- /* Only the dispatcher reads it, and a console before 3.0.0 exits on the key. */}}
+      {{- if and $.Values.console.webhooks.externalURL (include "kconmon-ng.console.supports" (dict "ctx" $ "since" "3.0.0")) }}
+      externalURL: {{ $.Values.console.webhooks.externalURL | quote }}
+      {{- end }}
     {{- end }}
     {{- /* Emitted only when ON; without a database the binary skips the reconciler. */}}
     {{- if .Values.console.alerting.enabled }}
@@ -195,7 +213,7 @@ data:
     {{- if and .Values.rbac.create .Values.console.alerting.namespace (ne .Values.console.alerting.namespace .Release.Namespace) }}
     {{- fail (printf "console.alerting.namespace=%q but the chart renders the prometheusrules Role into %q — the reconciler would get a permanent 403. Leave it empty to use the release namespace, or install the chart into %q" .Values.console.alerting.namespace .Release.Namespace .Values.console.alerting.namespace) }}
     {{- end }}
-    {{- if and .Values.prometheusRule.enabled (eq .Values.console.alerting.bundleName (include "kconmon-ng.fullname" .)) (has .Values.console.alerting.namespace (list "" .Release.Namespace)) }}
+    {{- if and .Values.prometheusRule.enabled (has "PrometheusRule" (.Values.prometheusRule.kinds | default (list "PrometheusRule"))) (eq .Values.console.alerting.bundleName (include "kconmon-ng.fullname" .)) (has .Values.console.alerting.namespace (list "" .Release.Namespace)) }}
     {{- fail (printf "console.alerting.bundleName=%q is the name of this chart's own PrometheusRule (prometheusRule.enabled): the console would overwrite the built-in alerts with its rules, or delete them while it holds none. Pick another name" .Values.console.alerting.bundleName) }}
     {{- end }}
     alerting:

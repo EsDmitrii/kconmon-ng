@@ -1,0 +1,23 @@
+# The node Prometheus runs on is cut off whole for 20 minutes.
+name: prometheus-node-isolated
+description: >-
+  Count from what exists, but one source is no cluster: Prometheus scrapes only its own node's agent,
+  whose pairs all fail. Six nodes with all their (one) inbound pair down, and all the pairs left down,
+  read as a cluster outage from that one view; the cluster and zone alerts need two checkers per node
+  and two sources, so the one measurable fact pages: n2 cannot reach its peers (NodeNetworkDown).
+  Prometheus reaches no controller either, which is KconmonControllerNotScraped: no group alert
+  explains it, and without controller data kconmon is blind beyond that one fact.
+source: alerting design 3.0, section 3.4 (cluster by raw shares); spec 2.1
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_isolate, node: n2, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+  - {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [20m, 21m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 24m]}
+      - {alert: KconmonControllerNotScraped, labels: {scope: self, severity: warning}, from: [7m, 9m], to: [20m, 22m30s]}

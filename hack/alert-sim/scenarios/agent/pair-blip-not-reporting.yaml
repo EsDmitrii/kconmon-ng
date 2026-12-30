@@ -1,0 +1,22 @@
+name: pair-blip-not-reporting
+description: >-
+  Review agent-self B3 (P23, row 61): n5 unscraped 5m-50m for a reason of its own while one of its pairs
+  blips 2m every 8m, under PairNetworkDown's for. Nothing pages the blips, so they quiet nothing:
+  KconmonAgentNotReporting{n5} pages as for a plain scrape gap.
+source: review agent-self, blocker B3; card agent-self N3
+model: "3.0"
+cluster: {nodes: 7, prometheus: n2, duration: 60m}
+timeline:
+  - {at: 5m, event: scrape_gap, targets: [n5], for: 45m}
+  - {at: 6m, event: pair_block, a: n3, b: n5, for: 2m}
+  - {at: 14m, event: pair_block, a: n3, b: n5, for: 2m}
+  - {at: 22m, event: pair_block, a: n3, b: n5, for: 2m}
+  - {at: 30m, event: pair_block, a: n3, b: n5, for: 2m}
+  - {at: 38m, event: pair_block, a: n3, b: n5, for: 2m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [16m, 17m30s], to: [50m, 51m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {node: n5, scope: agent, severity: warning}, from: [15m, 17m30s], to: [50m, 52m]}

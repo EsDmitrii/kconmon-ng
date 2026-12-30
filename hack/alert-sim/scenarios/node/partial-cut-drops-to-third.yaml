@@ -1,0 +1,27 @@
+# n5 cut from four of six peers; one comes back at 7m (three of six), a second at 15m (two of six) and the last two stay cut to 30m.
+name: partial-cut-drops-to-third
+description: >-
+  Spec 2.1 and 2.4: NodeNetworkDown pages the majority cut and holds while more than holdThreshold of
+  n5's pairs stay down (three of six), however long; when the share drops to two of six it resolves,
+  and the two pairs still cut are a smaller trouble of their own: PairNetworkDown per direction, its
+  `for` after the drop on the fast verdict (spec 2.4's 3-5 minutes), not after an extra quiet.
+source: alerting design 3.0, sections 2.1, 2.4 and 3.5; T4.12 owner call O1; triage row 26
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2], for: 30m}
+  - {at: 0, event: pair_block, a: n5, b: n3, for: 15m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [15m30s, 17m]}
+  - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2], scope: pair, severity: warning}, from: [18m30s, 20m30s], to: [30m30s, 32m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [18m30s, 20m30s], to: [30m30s, 32m]}
+profiles:
+  "stand":
+    cluster: {eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [16m, 19m]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2], scope: pair, severity: warning}, from: [20m, 24m], to: [31m, 37m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [20m, 24m], to: [31m, 37m]}

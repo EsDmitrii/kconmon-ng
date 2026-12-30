@@ -265,7 +265,8 @@ The package installs:
 - `/usr/lib/systemd/system/kconmon-ng-agent.service`: a hardened unit, a
   dedicated `kconmon-ng` system user, `NoNewPrivileges`,
   `ProtectSystem=strict`, and `CAP_NET_RAW` granted back via ambient
-  capabilities so MTR hop tracing works unprivileged.
+  capabilities. MTR itself needs no capability. Bare hosts use route
+  discovery for the uplink gateway.
 - `/usr/lib/sysctl.d/50-kconmon-ng.conf`: opens
   `net.ipv4.ping_group_range`, which the kernel requires for the ICMP
   checker's unprivileged datagram socket (`CAP_NET_RAW` does not cover it).
@@ -341,7 +342,7 @@ agent:
 checkers:
   dns:
     # Off in the packaged config: the default probe host,
-    # kubernetes.default.svc.cluster.local, resolves only inside a cluster.
+    # kubernetes.default.svc.cluster.local. requires cluster DNS.
     # Turn it on with names this host must resolve.
     enabled: true
     hosts:
@@ -350,7 +351,7 @@ checkers:
 
 Note the `checkers.dns` block. The **packaged** config ships
 `checkers.dns.enabled: false`, because the built-in default host,
-`kubernetes.default.svc.cluster.local`, is a name no bare host resolves and
+`kubernetes.default.svc.cluster.local.`, is a name no bare host resolves and
 the checker would fail from the first start. To check DNS from the host, set
 `enabled: true` and a `hosts` list of names it must resolve, as above. An
 installation from before 2.5.0 keeps its own config file on upgrade (it is a
@@ -517,7 +518,7 @@ What must already be true, because each miss fails in its own quiet way:
 
 `hostNetwork` and `dnsPolicy` are pod-template fields, so flipping them rolls
 the DaemonSet; during the rollout a mixed fleet (node IPs next to pod IPs)
-keeps working, with some transient `PairWentSilent` noise. A host-network
+keeps working while the agents register again. A host-network
 agent from a 2.4.0 image also labels itself `kconmon-ng.io/host-network=true`,
 so `GET /api/v1/topology` tells the two address kinds apart.
 
@@ -604,16 +605,19 @@ alert matches on it) and `kconmon` (the dashboards filter on it):
 Adjust the Service name and namespace to your release
 (`<release>-controller.<namespace>.svc:<config.metricsPort>`). The targets
 arrive labelled `node`, `zone`, `external="true"` and `agent_id`, and nothing
-else: an agent's own labels never reach Prometheus.
+else: an agent's own labels never reach Prometheus. `node` is the same
+target label the chart's agent `ServiceMonitor` writes for the pods, so `up`
+of every agent, in the cluster or not, names its node
+([The node label on agent targets](metrics.md#the-node-label-on-agent-targets)).
 
 ### What to expect
 
 - **Leader only.** The endpoint answers `503 not the leader` from a standby,
   never an empty list, because Prometheus treats every `200` as the complete
   new target set and a standby's `[]` would wipe every external target. On a
-  non-200 Prometheus keeps the list it has. With `controller.replicaCount > 1`
-  the Service spreads refreshes over all replicas, so roughly half of them
-  land on a standby: `prometheus_sd_http_failures_total` climbs for the job
+  non-200 Prometheus keeps the list it has. With more than one controller
+  replica (two by default since 3.0.0) the Service spreads refreshes over all
+  of them, so at two replicas roughly half land on the standby: `prometheus_sd_http_failures_total` climbs for the job
   while the targets stay correct. Cosmetic, and written down here so nobody
   chases it.
 - **Reachability is yours.** The chart's NetworkPolicy admits the scraper to
@@ -633,6 +637,64 @@ else: an agent's own labels never reach Prometheus.
   one external agent used to mask one missing cluster node. Since 2.4.0 the
   controller exports `<prefix>_controller_external_agents` and the rule
   subtracts it.
+
+## Presence: registered, lost, departed
+
+Since 3.0.0 an external agent has the presence states of a cluster node's
+agent. The leader keeps every external agent in its state ConfigMap, keyed by
+agent id: node name, zone, address, ports, labels, and when it was last seen
+registered. While the agent stays registered that sighting is rewritten once
+it is an hour old, and every other host's that is half an hour old goes in
+the same write, so the whole fleet costs about two ConfigMap writes an hour
+and a host that reconnects all the time costs none. When a host's
+registration runs out, its last heartbeat is written instead. The leader
+exports one series set per host:
+`kconmon_ng_node_agent{node="<agent.nodeName>", zone, state, external="true"}`,
+one-hot with explicit zeros and no `node_agent_pod`
+([Presence](metrics.md#presence-leader-only)).
+
+- **`registered`**: the agent registered with the leader and heartbeats.
+- **`departed`**: the agent stopped by plan. On `systemctl stop` it sends
+  `Deregister`, and the leader answers only once the removal is written, so
+  the next leader reads the host as departed rather than lost. A
+  registration that arrives after the removal lifts it, also one the leader
+  takes before it can write (a new leader's first seconds, a degraded
+  spell): the removal is lifted as soon as it can.
+- **`lost`**: the leader knows the host from the state, the host has not
+  removed itself, and it stays unregistered for 30s past the later of two
+  moments: the leader's start, and the moment its last registration would
+  have run out (last sighting plus `controller.agentTtl`). After a failover
+  the agents re-register with the new leader within that grace, so a
+  takeover by itself turns nothing lost.
+- **Probes while lost.** The cluster keeps a lost host in its peer lists,
+  flagged lost, for **24 hours** after it turned lost, so the outage leaves
+  evidence. After that it leaves the plan; its state stays `lost`.
+- **Forgotten after 7 days.** A host lost or departed for a week is dropped
+  from the state and its series go. A lost one gets one `WARN` in the
+  controller log
+  (`forgetting an external agent lost for a week`). If it registers again
+  later, it starts over as a new host. The 24-hour and 7-day clocks run
+  from the stored sighting, not from the leader's start, so a failover does
+  not reset them. They are off by at most the hour between refreshes when
+  the leader changes while the host is going down, and by nothing more than
+  the registration sweep otherwise.
+- **Removing a host.** 3.0 has no explicit removal: stop the agent so it
+  departs, and it is forgotten a week later. Removing a host through the
+  console is planned for 3.1.
+- **Degraded leader.** Without its state (see
+  [Presence](metrics.md#presence-leader-only)) the leader treats external
+  agents as 2.5 did: lists from registrations, `Deregister` acknowledged at
+  once, nothing stored and no `node_agent` series.
+- **Identity.** The agent id is `<nodeName>-<hostname>`, which a package
+  install keeps across restarts. A host whose hostname changes registers
+  under a new id, and the old id turns lost. Hosts sharing one node name
+  report one state, the liveliest, so the node still reads `registered`,
+  but the old id is probed for a day and forgotten after a week. Run the
+  agent where the hostname is stable, not in a container with a generated
+  one.
+- **Named like a cluster node.** A host whose node name equals a cluster
+  node's is planned, listed and reported apart from that node
+  (`external="true"` beside the node's `external="false"`).
 
 ## What v1 does not do
 

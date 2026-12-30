@@ -75,6 +75,9 @@ const en = {
 
   "entry.run.title": "{type} run {status}",
   "entry.run.detail": "{ok}/{total} ok · started by {by}",
+  // An episode trace: the node traced {destination} on its own; {trigger} is the report's own line.
+  "entry.trace.title": "trace {source} → {destination}: {trigger}",
+  "entry.trace.detail": "{loss} loss at the last hop · {cycles} cycles · report {id}",
 
   "entry.maintenance.title": "Maintenance: {reason}",
   "entry.maintenance.detail": "{scope} · until {until} · {by}",
@@ -133,6 +136,8 @@ export const investigationSourcesDict: Dictionary<InvestigationSourcesKey> = def
 
   "entry.run.title": "запуск {type}: {status}",
   "entry.run.detail": "{ok}/{total} успешно · запустил {by}",
+  "entry.trace.title": "трассировка {source} → {destination}: {trigger}",
+  "entry.trace.detail": "потери на последнем хопе {loss} · циклов {cycles} · отчёт {id}",
 
   "entry.maintenance.title": "Работы: {reason}",
   "entry.maintenance.detail": "{scope} · до {until} · {by}",

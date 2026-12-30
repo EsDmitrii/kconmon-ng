@@ -1,0 +1,22 @@
+# n5 drops new inbound flows for 3m, later n2 drops new outbound flows for 3m (stateful filters).
+name: verdict-episode-one-direction
+description: >-
+  An episode needs a majority of the node's pairs in one direction, not of both together: an
+  ingress-only cut fails every pair into n5 and none out of it (stateful: answers pass), which is
+  half of n5's pairs counted both ways, a borderline the per-direction share does not have.
+  Likewise an egress-only cut on n2, whose own probes all fail while its peers still reach it. The
+  other nodes lose one pair of six. scope: probes, so Prometheus on n2 keeps scraping.
+source: alerting design 3.0, sections 3.4 and 4.1 #13
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 10m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 3m}
+  - {at: 5m, event: iptables, node: n2, direction: egress, scope: probes, for: 3m}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_episode:bool", labels: {node: n5}, value: 1, from: [0s, 1m], to: [3m, 3m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: n2}, value: 1, from: [5m, 6m], to: [8m, 8m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: [n1, n3, n4, n6, n7]}, value: 0}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5}, value: 1, from: [30s, 1m30s], to: [3m, 4m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n2, destination_node: [n1, n3, n4, n5, n6, n7]}, value: 1, from: [5m30s, 6m30s], to: [8m, 9m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n5, destination_node: [n1, n2, n3, n4, n6, n7]}, value: 0}

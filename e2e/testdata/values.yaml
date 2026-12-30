@@ -53,6 +53,9 @@ config:
       enabled: false
     mtr:
       maxHops: 5
+      # The pair counter is published with the completed report. Keep the
+      # trace inside the fault test's 120s deadline, as on the uplink stand.
+      cycles: 30
     # Continuous external checks, enabled so TestConsoleExternalCheckAssignment and TestConsoleExternalCheckDenied
     # have an agent-side pipeline to observe at all (with this off the whole kconmon_ng_external_* family stays empty
     # and both tests would time out on a config flag rather than a bug).

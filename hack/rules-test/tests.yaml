@@ -1,8 +1,9 @@
 ---
-# promtool test rules fixture. Purpose #1 is EVALUATION: every alert expression must evaluate
-# without an engine error against series carrying all metric families at once (the input that
-# makes a __name__ union collide). Purpose #2 is a positive proof per alert: crafted bad data must
-# actually fire it — an expression that silently matches nothing passes purpose #1.
+# Rule test fixture for promtool and vmalert-tool. Purpose #1 is EVALUATION: every alert expression
+# must evaluate without an engine error against series carrying all metric families at once (the
+# input that makes a __name__ union collide). Purpose #2 is a positive proof per alert: crafted bad
+# data must actually fire it — an expression that silently matches nothing passes purpose #1.
+# Cases whose expected annotations print $value go to tests-promtool.yaml.
 rule_files:
   - RULES_FILE
 
@@ -31,16 +32,6 @@ tests:
         values: '0+10x40'
       - series: kconmon_ng_probe_intended{source_node="n1",destination_node="n2"}
         values: '1x40'
-      # Three nodes, three in-cluster agents plus one external: registered exceeds expected and
-      # the external gauge explains the surplus, so nothing is missing.
-      - series: kconmon_ng_controller_expected_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '3x40'
-      - series: kconmon_ng_controller_registered_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '4x40'
-      - series: kconmon_ng_controller_external_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '1x40'
-      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '1x40'
       # yamllint disable-line rule:line-length
       - series: up{job="kconmon-ng-agent-external",instance="10.20.30.40:9091",node="edge-host-01",zone="external",external="true",agent_id="edge-host-01-edge-host-01"}
         values: '1x40'
@@ -56,437 +47,13 @@ tests:
         values: '0+1x40'
     alert_rule_test:
       - eval_time: 15m
-        alertname: ZoneChecksFailing
-        exp_alerts: []
-      - eval_time: 15m
         alertname: ZonePathMTUBlackHole
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: ZoneLossHigh
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: PairWentSilent
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: KconmonAgentsMissing
         exp_alerts: []
       - eval_time: 15m
         alertname: KconmonExternalAgentDown
         exp_alerts: []
       - eval_time: 15m
         alertname: PathMTUBlackHole
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: NodeUnreachable
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: NodeIsolated
-        exp_alerts: []
-
-  # ── zone failure: every probe on every protocol fails a->b; both zone alerts must fire ──
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="b",pod="p1"}
-        values: '0+50x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="b",pod="p1"}
-        values: '0x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="b",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="b",pod="p1"}
-        values: '0x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: ZoneChecksFailing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: >-
-                The Zone Heatmap dashboard shows which protocol and direction fail; the console Matrix
-                shows the node pairs.
-              investigateUrl: /investigate?kind=zone-pair&scope=a->b
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonechecksfailing
-              summary: Zone checks failing a -> b at 100% of probes
-      - eval_time: 15m
-        alertname: ZoneLossHigh
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: UDP and ICMP loss across all pairs between the zones; UDPLossHigh names a single broken pair.
-              investigateUrl: /investigate?kind=zone-pair&scope=a->b
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonelosshigh
-              summary: Packet loss a -> b at 100%
-
-  # ── one pair of six UDP-blackholed: the zone ratios are not diluted enough to stay quiet ──
-  # The demo stand's first break, zone a (3 agents) -> zone c (2 nodes): 50/360 = 13.9% of the
-  # packets lost and 10/180 = 5.6% of the probes failed, above both defaults. The docs promise
-  # this for small zone pairs, so it is pinned rather than hidden.
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="fail",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+100x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+50x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p2"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p2"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p2"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+100x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+100x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p3"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p3"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p3"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+100x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+100x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+20x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+20x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: ZoneChecksFailing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_zone: a
-              destination_zone: c
-              namespace: default
-            exp_annotations:
-              description: >-
-                The Zone Heatmap dashboard shows which protocol and direction fail; the console Matrix
-                shows the node pairs.
-              investigateUrl: /investigate?kind=zone-pair&scope=a->c
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonechecksfailing
-              summary: Zone checks failing a -> c at 5.556% of probes
-      - eval_time: 15m
-        alertname: ZoneLossHigh
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_zone: a
-              destination_zone: c
-              namespace: default
-            exp_annotations:
-              description: UDP and ICMP loss across all pairs between the zones; UDPLossHigh names a single broken pair.
-              investigateUrl: /investigate?kind=zone-pair&scope=a->c
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonelosshigh
-              summary: Packet loss a -> c at 13.89%
-
-  # ── one pair of twenty UDP-blackholed: diluted below both defaults ──
-  # 5 x 4 nodes: 50/1200 = 4.2% lost and 10/600 = 1.7% failed, so one link stays with UDPLossHigh.
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0+30x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="fail",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+150x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p1"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p2"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p2"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p2"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p2"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p3"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p3"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p3"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p3"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p4"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p4"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p4"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p4"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p4"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p4"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p4"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="c",result="success",pod="p5"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_results_total{source_zone="a",destination_zone="c",result="success",pod="p5"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="c",result="success",pod="p5"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_udp_packets_sent_total{source_zone="a",destination_zone="c",pod="p5"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_udp_packets_received_total{source_zone="a",destination_zone="c",pod="p5"}
-        values: '0+200x40'
-      - series: kconmon_ng_zone_icmp_packets_sent_total{source_zone="a",destination_zone="c",pod="p5"}
-        values: '0+40x40'
-      - series: kconmon_ng_zone_icmp_packets_received_total{source_zone="a",destination_zone="c",pod="p5"}
-        values: '0+40x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: ZoneChecksFailing
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: ZoneLossHigh
-        exp_alerts: []
-
-  # ── one external agent must not mask one missing in-cluster agent ──
-  # Three schedulable nodes, three registered agents, one of them external: only two in-cluster
-  # agents are present, so exactly one is missing.
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_controller_expected_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '3x40'
-      - series: kconmon_ng_controller_registered_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '3x40'
-      - series: kconmon_ng_controller_external_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '1x40'
-      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '1x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: KconmonAgentsMissing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              instance: c1
-              job: kconmon-ng-controller
-              pod: ctrl-0
-              namespace: default
-            exp_annotations:
-              description: >-
-                Nodes without an agent are not probed at all. Check the agent DaemonSet: scheduling,
-                crash loops, gRPC to the controller.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonagentsmissing
-              summary: 1 kconmon-ng agent(s) missing
-
-  # ── a controller image without the external-agents gauge must still fire ──
-  # Same rule, no kconmon_ng_controller_external_agents series at all (a pre-2.4.0 controller):
-  # the fallback must read the missing gauge as zero, not drop the whole expression.
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_controller_expected_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '3x40'
-      - series: kconmon_ng_controller_registered_agents{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '2x40'
-      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
-        values: '1x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: KconmonAgentsMissing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              instance: c1
-              job: kconmon-ng-controller
-              pod: ctrl-0
-              namespace: default
-            exp_annotations:
-              description: >-
-                Nodes without an agent are not probed at all. Check the agent DaemonSet: scheduling,
-                crash loops, gRPC to the controller.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonagentsmissing
-              summary: 1 kconmon-ng agent(s) missing
-
-  # ── an external agent the SD endpoint lists but Prometheus cannot scrape ──
-  # The labels are exactly what the controller's SD body attaches plus Prometheus' own job and
-  # instance, so the annotations prove the rule reads the SD labels, not a ServiceMonitor's.
-  - interval: 30s
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: up{job="kconmon-ng-agent-external",instance="10.20.30.40:9091",node="edge-host-01",zone="external",external="true",agent_id="edge-host-01-edge-host-01"}
-        values: '0x40'
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: KconmonExternalAgentDown
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              job: kconmon-ng-agent-external
-              instance: 10.20.30.40:9091
-              node: edge-host-01
-              zone: external
-              external: "true"
-              agent_id: edge-host-01-edge-host-01
-              namespace: default
-            exp_annotations:
-              description: >-
-                It still registers with the gateway, so the host is up: usually its firewall blocks
-                the metrics port from the cluster's node CIDR.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonexternalagentdown
-              summary: External kconmon-ng agent edge-host-01 is not answering scrapes
-
-  # ── the same, under scrapeConfig.externalAgents.jobName=bare.hosts (render-and-test.sh) ──
-  # The custom job lacks "agent-external"; the dot is matched literally, so bareXhosts stays quiet.
-  - interval: 30s
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: up{job="bare.hosts",instance="10.20.30.41:9091",node="edge-host-02",zone="external",external="true",agent_id="edge-host-02-edge-host-02"}
-        values: '0x40'
-      # yamllint disable-line rule:line-length
-      - series: up{job="bareXhosts",instance="10.20.30.42:9091",node="edge-host-03",zone="external",external="true",agent_id="edge-host-03-edge-host-03"}
-        values: '0x40'
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: KconmonExternalAgentDown
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              job: bare.hosts
-              instance: 10.20.30.41:9091
-              node: edge-host-02
-              zone: external
-              external: "true"
-              agent_id: edge-host-02-edge-host-02
-              namespace: default
-            exp_annotations:
-              description: >-
-                It still registers with the gateway, so the host is up: usually its firewall blocks
-                the metrics port from the cluster's node CIDR.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmonexternalagentdown
-              summary: External kconmon-ng agent edge-host-02 is not answering scrapes
-
-  # ── MTU black hole n1 -> n2: full-size probes fail, 1400 bytes cross, TCP is fine ──
-  - interval: 30s
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0+1x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
-        values: '1400x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0+10x40'
-      # The zone family fails as well; with per-pair series present the pair rule names the nodes
-      # and the zone rule stays quiet.
-      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0+1x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: ZonePathMTUBlackHole
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: PathMTUBlackHole
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              destination_node: n2
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: >-
-                Larger packets are dropped without ICMP frag-needed, so big transfers stall while
-                pings pass. Compare the MTU of the interfaces on n1 with the CNI overhead.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
-              summary: 'Path MTU black hole n1 -> n2: only packets up to 1400 bytes get through'
-      - eval_time: 15m
-        alertname: TCPChecksFailing
-        exp_alerts: []
-
-  # ── zone-only scrape: no per-pair series, full-size probes a -> b fail, TCP and UDP stay green ──
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0+2x40'
-      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0x40'
-      - series: kconmon_ng_zone_pmtu_results_total{source_zone="b",destination_zone="a",result="success",pod="p2"}
-        values: '0+2x40'
-      - series: kconmon_ng_zone_tcp_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0+10x40'
-      - series: kconmon_ng_zone_udp_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0+10x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: ZonePathMTUBlackHole
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: >-
-                Large packets between the zones are dropped without ICMP frag-needed. The console
-                Matrix shows which node pairs.
-              investigateUrl: /investigate?kind=zone-pair&scope=a->b
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonepathmtublackhole
-              summary: Path MTU black hole zone a -> zone b in 100% of probes
-      - eval_time: 15m
-        alertname: PathMTUBlackHole
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: ZoneChecksFailing
         exp_alerts: []
 
   # ── peer down: pmtu counters flat (unreachable writes nothing), the stale gauge must not fire ──
@@ -505,119 +72,6 @@ tests:
       - eval_time: 15m
         alertname: PathMTUBlackHole
         exp_alerts: []
-
-  # ── reduced n1 -> n2 (1400, every probe succeeds) next to a black hole n1 -> n3: one alert, n3 ──
-  - interval: 30s
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: '0x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0+1x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
-        values: '1400x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n3",source_zone="a",destination_zone="c",result="fail",pod="p1"}
-        values: '0+1x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n3",source_zone="a",destination_zone="c",result="success",pod="p1"}
-        values: '0x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n3",source_zone="a",destination_zone="c",pod="p1"}
-        values: '1400x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: PathMTUBlackHole
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              destination_node: n3
-              source_zone: a
-              destination_zone: c
-              namespace: default
-            exp_annotations:
-              description: >-
-                Larger packets are dropped without ICMP frag-needed, so big transfers stall while
-                pings pass. Compare the MTU of the interfaces on n1 with the CNI overhead.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
-              summary: 'Path MTU black hole n1 -> n3: only packets up to 1400 bytes get through'
-
-  # ── ECMP split, 3 paths: one probe in three hashes onto the black-holed next hop (1 probe/min) ──
-  # ── the fail ratio sits at 1/3 and the gauge flips back to 1500 whenever the last probe crossed ──
-  - interval: 1m
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: >-
-          0x2 1x2 2x2 3x2 4x2 5x2 6x2 7x2 8x2 9x2 10x2 11x2 12x2 13x2 14x2 15x2 16x2 17x2 18x2 19x2 20
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: >-
-          0 1 2x1 3 4x1 5 6x1 7 8x1 9 10x1 11 12x1 13 14x1 15 16x1 17 18x1 19 20x1 21 22x1 23 24x1 25 26x1
-          27 28x1 29 30x1 31 32x1 33 34x1 35 36x1 37 38x1 39 40x1
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
-        values: >-
-          1500x2 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400
-          1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400
-          1500x1 1400 1500x1 1400 1500x1 1400 1500x1 1400
-    alert_rule_test:
-      # The last probe (minute 32) crossed at full size: the alert still names the size that crossed
-      # on the bad path, not the 1500 the gauge reads right now.
-      - eval_time: 32m
-        alertname: PathMTUBlackHole
-        exp_alerts:
-          - exp_labels: &ecmp_labels
-              severity: warning
-              source_node: n1
-              destination_node: n2
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations: &ecmp_annotations
-              description: >-
-                Larger packets are dropped without ICMP frag-needed, so big transfers stall while
-                pings pass. Compare the MTU of the interfaces on n1 with the CNI overhead.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pathmtublackhole
-              summary: 'Path MTU black hole n1 -> n2: only packets up to 1400 bytes get through'
-      - eval_time: 58m
-        alertname: PathMTUBlackHole
-        exp_alerts:
-          - exp_labels: *ecmp_labels
-            exp_annotations: *ecmp_annotations
-
-  # ── ECMP split, 2 paths: every other probe is lost, the ratio hovers at exactly 0.5 ──
-  - interval: 1m
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: >-
-          0x1 1x1 2x1 3x1 4x1 5x1 6x1 7x1 8x1 9x1 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 18x1 19x1 20x1
-          21x1 22x1 23x1 24x1 25x1 26x1 27x1 28x1 29x1 30
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: '0 1x1 2x1 3x1 4x1 5x1 6x1 7x1 8x1 9x1 10x1 11x1 12x1 13x1 14x1 15x1 16x1 17x1 18x1 19x1 20x1 21x1
-          22x1 23x1 24x1 25x1 26x1 27x1 28x1 29x1 30x1'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_pmtu_bytes{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",pod="p1"}
-        values: '1500x1 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500
-          1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400
-          1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500 1400 1500
-          1400 1500 1400'
-    alert_rule_test:
-      - eval_time: 25m
-        alertname: PathMTUBlackHole
-        exp_alerts:
-          - exp_labels: *ecmp_labels
-            exp_annotations: *ecmp_annotations
-      - eval_time: 45m
-        alertname: PathMTUBlackHole
-        exp_alerts:
-          - exp_labels: *ecmp_labels
-            exp_annotations: *ecmp_annotations
 
   # ── lossy path: a false black hole at minute 12 and two back to back at 40 and 41, each at a ──
   # ── random size, the other probes cross; nothing pages ──
@@ -719,309 +173,284 @@ tests:
         alertname: ZonePathMTUBlackHole
         exp_alerts: []
 
-  # ── zone-only scrape, ECMP split between the zones: one probe in three loses the full size ──
-  - interval: 1m
-    input_series:
-      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="fail",pod="p1"}
-        values: >-
-          0x2 1x2 2x2 3x2 4x2 5x2 6x2 7x2 8x2 9x2 10x2 11x2 12x2 13x2 14x2 15x2 16x2 17x2 18x2 19x2 20
-      - series: kconmon_ng_zone_pmtu_results_total{source_zone="a",destination_zone="b",result="success",pod="p1"}
-        values: >-
-          0 1 2x1 3 4x1 5 6x1 7 8x1 9 10x1 11 12x1 13 14x1 15 16x1 17 18x1 19 20x1 21 22x1 23 24x1 25 26x1
-          27 28x1 29 30x1 31 32x1 33 34x1 35 36x1 37 38x1 39 40x1
-    alert_rule_test:
-      - eval_time: 50m
-        alertname: ZonePathMTUBlackHole
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: >-
-                Large packets between the zones are dropped without ICMP frag-needed. The console
-                Matrix shows which node pairs.
-              investigateUrl: /investigate?kind=zone-pair&scope=a->b
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#zonepathmtublackhole
-              summary: Path MTU black hole zone a -> zone b in 31.03% of probes
-
-  # ── five nodes, n3 registered but unreachable: n1, n2, n4, n5 all fail TCP to it and its own ──
-  # ── series are not scraped either; exactly one NodeUnreachable, no NodeIsolated ──
-  - interval: 30s
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",destination_zone="z",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n3",destination_zone="z",result="fail"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n4",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n2",destination_node="n1",destination_zone="z",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n2",destination_node="n3",destination_zone="z",result="fail"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n2",destination_node="n4",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n4",destination_node="n1",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n4",destination_node="n2",destination_zone="z",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n4",destination_node="n3",destination_zone="z",result="fail"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n4",destination_node="n5",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n5",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n2",destination_node="n5",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n5",destination_node="n1",destination_zone="z",result="success"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n5",destination_node="n2",destination_zone="z",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n5",destination_node="n3",destination_zone="z",result="fail"}
-        values: '0+10x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n5",destination_node="n4",destination_zone="z",result="success"}
-        values: '0+10x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: NodeUnreachable
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              destination_node: n3
-              destination_zone: z
-              namespace: default
-            exp_annotations:
-              description: >-
-                Its agent still runs, but peers cannot reach it over TCP. Check the node itself first:
-                the CNI agent, the host firewall, kubelet.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodeunreachable
-              summary: Node n3 unreachable from 100% of its peers
-      - eval_time: 15m
-        alertname: NodeIsolated
-        exp_alerts: []
-
-  # ── n1 egress broken: n1 fails to all three peers, inbound to n1 fine; one NodeIsolated ──
-  - interval: 30s
-    input_series:
-      - series: kconmon_ng_tcp_results_total{source_node="n1",source_zone="z",destination_node="n2",result="fail"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n1",source_zone="z",destination_node="n3",result="fail"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n1",source_zone="z",destination_node="n4",result="fail"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n2",source_zone="z",destination_node="n1",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n3",source_zone="z",destination_node="n1",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n4",source_zone="z",destination_node="n1",result="success"}
-        values: '0+10x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: NodeIsolated
-        exp_alerts:
-          - exp_labels:
-              severity: critical
-              source_node: n1
-              source_zone: z
-              namespace: default
-            exp_annotations:
-              description: >-
-                The node's own egress is broken: check its CNI agent, routes and network policy, not
-                the peers.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#nodeisolated
-              summary: Node n1 cannot reach 100% of its peers
-      - eval_time: 15m
-        alertname: NodeUnreachable
-        exp_alerts: []
-
-  # ── one bad pair among four nodes, the strict 0.5 boundary, and a two-node cluster: no node-level alert ──
-  - interval: 30s
-    input_series:
-      # n1 -> n2 fails: n2 is failed by 1 of its 3 probing peers, n1 fails 1 of its 3 targets.
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",result="fail"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n3",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n4",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n3",destination_node="n2",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="n4",destination_node="n2",result="success"}
-        values: '0+10x40'
-      # b1 -> b2 fails: b2 is failed by exactly half of its probers and b1 fails exactly half of
-      # its targets; both rules need MORE than the 0.5 threshold.
-      - series: kconmon_ng_tcp_results_total{source_node="b1",destination_node="b2",result="fail"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="b1",destination_node="b3",result="success"}
-        values: '0+10x40'
-      - series: kconmon_ng_tcp_results_total{source_node="b3",destination_node="b2",result="success"}
-        values: '0+10x40'
-      # A two-node cluster: one prober per node is below minPeers.
-      - series: kconmon_ng_tcp_results_total{source_node="m1",destination_node="m2",result="fail"}
-        values: '0+10x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: NodeUnreachable
-        exp_alerts: []
-      - eval_time: 15m
-        alertname: NodeIsolated
-        exp_alerts: []
-
-  # ── probing stops at minute 40: an intended pair and a source without probe_intended fire, ──
-  # ── a pair the plan dropped at minute 40 stays quiet ──
-  - interval: 1m
-    input_series:
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",result="success"}
-        values: '0+10x40 _x40'
-      - series: kconmon_ng_probe_intended{source_node="n1",destination_node="n2"}
-        values: '1x80'
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n3",result="success"}
-        values: '0+10x40 _x40'
-      - series: kconmon_ng_probe_intended{source_node="n1",destination_node="n3"}
-        values: '1x40 0x40'
-      - series: kconmon_ng_tcp_results_total{source_node="old",destination_node="n2",result="success"}
-        values: '0+10x40 _x40'
-    alert_rule_test:
-      - eval_time: 50m
-        alertname: PairWentSilent
-        exp_alerts: []
-      - eval_time: 60m
-        alertname: PairWentSilent
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              destination_node: n2
-              namespace: default
-            exp_annotations:
-              description: >-
-                The other rules say nothing about this pair now. Check the agent pod on n1 and its
-                scrape target; a removed node clears within an hour.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pairwentsilent
-              summary: No probe results n1 -> n2 for about 15m
-          - exp_labels:
-              severity: warning
-              source_node: old
-              destination_node: n2
-              namespace: default
-            exp_annotations:
-              description: >-
-                The other rules say nothing about this pair now. Check the agent pod on old and its
-                scrape target; a removed node clears within an hour.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#pairwentsilent
-              summary: No probe results old -> n2 for about 15m
-
-  # ── n1 -> n2 loses 80% of UDP and fails 10% of TCP, a resolver and an external target fail ──
-  - interval: 30s
-    input_series:
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_udp_packet_loss_ratio{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b"}
-        values: '0.8x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="fail"}
-        values: '0+1x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_tcp_results_total{source_node="n1",destination_node="n2",source_zone="a",destination_zone="b",result="success"}
-        values: '0+9x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_dns_results_total{source_node="n1",source_zone="a",host="db.internal",resolver="10.96.0.10",result="fail"}
-        values: '0+1x40'
-      # yamllint disable-line rule:line-length
-      - series: kconmon_ng_external_results_total{source_node="n1",source_zone="a",target="203.0.113.10:443",target_kind="ip",check_type="tcp",result="fail"}
-        values: '0+1x40'
-    alert_rule_test:
-      - eval_time: 15m
-        alertname: UDPLossHigh
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              destination_node: n2
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: Check whether n1 loses packets to its other peers too or only to this one.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#udplosshigh
-              summary: UDP loss n1 -> n2 at 80%
-      - eval_time: 15m
-        alertname: TCPChecksFailing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              destination_node: n2
-              source_zone: a
-              destination_zone: b
-              namespace: default
-            exp_annotations:
-              description: >-
-                If UDP and ICMP fail on the same pair, suspect the path; if only TCP fails, a listener
-                or network policy.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#tcpchecksfailing
-              summary: TCP checks failing n1 -> n2 at 10% of probes
-      - eval_time: 15m
-        alertname: DNSChecksFailing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              source_zone: a
-              host: db.internal
-              resolver: 10.96.0.10
-              namespace: default
-            exp_annotations:
-              description: 'A resolver problem, not a peer link: check CoreDNS and the node''s resolv.conf first.'
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#dnschecksfailing
-              summary: DNS failing on n1 for db.internal via 10.96.0.10 at 100%
-      - eval_time: 15m
-        alertname: ExternalChecksFailing
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              source_node: n1
-              source_zone: a
-              target: 203.0.113.10:443
-              target_kind: ip
-              check_type: tcp
-              namespace: default
-            exp_annotations:
-              description: >-
-                Probes to the ip target fail. A probe the allowlist refused is counted in
-                external_denied_total instead.
-              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#externalchecksfailing
-              summary: External target 203.0.113.10:443 failing from n1 at 100%
-
-  # ── both controller replicas report leader=0: nobody distributes peer lists ──
+  # ── both controller replicas scraped, neither reports leader: nobody distributes peer lists ──
+  # The alert-sim model has no event for this (its controllers always elect); a target that answers
+  # makes it KconmonControllerDown, not KconmonControllerNotScraped.
   - interval: 30s
     input_series:
       - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
         values: '0x40'
       - series: kconmon_ng_controller_leader{instance="c2",job="kconmon-ng-controller",pod="ctrl-1"}
         values: '0x40'
+      - series: up{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '1x40'
+      - series: up{instance="c2",job="kconmon-ng-controller",pod="ctrl-1"}
+        values: '1x40'
     alert_rule_test:
+      - eval_time: 15m
+        alertname: KconmonControllerNotScraped
+        exp_alerts: []
       - eval_time: 15m
         alertname: KconmonControllerDown
         exp_alerts:
           - exp_labels:
-              severity: critical
+              severity: warning
+              scope: self
               namespace: default
             exp_annotations:
               description: >-
-                Agents keep probing a frozen topology. Check the controller Deployment, its lease and
-                its scrape target.
+                Agents probe a frozen peer list, node and agent alerts lack controller data. Check the
+                controller pods and lease.
               runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown
-              summary: No kconmon-ng controller has reported itself leader for 5m
+              summary: "kconmon-ng controller: no leader for 6m"
+
+  # ── both controller pods fail two scrapes at 5m and leave service discovery (deleted): no leader ──
+  # ── and nothing left to scrape is KconmonControllerDown at 6m, not KconmonControllerNotScraped ──
+  # ── while the failures age out of its window. ──
+  - interval: 15s
+    input_series:
+      - series: up{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '1x19 0 0 stale'
+      - series: up{instance="c2",job="kconmon-ng-controller",pod="ctrl-1"}
+        values: '1x19 0 0 stale'
+      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '1x19 stale'
+      - series: kconmon_ng_controller_leader{instance="c2",job="kconmon-ng-controller",pod="ctrl-1"}
+        values: '0x19 stale'
+    alert_rule_test:
+      - eval_time: 10m30s
+        alertname: KconmonControllerDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KconmonControllerNotScraped
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KconmonControllerDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                Agents probe a frozen peer list, node and agent alerts lack controller data. Check the
+                controller pods and lease.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown
+              summary: "kconmon-ng controller: no leader for 6m"
+      - eval_time: 16m
+        alertname: KconmonControllerDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                Agents probe a frozen peer list, node and agent alerts lack controller data. Check the
+                controller pods and lease.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown
+              summary: "kconmon-ng controller: no leader for 6m"
+
+  # ── this release's controllers leave at 5m while another release's in the same Prometheus leads: ──
+  # ── its leader is not this release's. ──
+  - interval: 15s
+    input_series:
+      - series: up{instance="c1",job="kconmon-ng-controller",namespace="default",pod="ctrl-0"}
+        values: '1x19 stale'
+      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",namespace="default",pod="ctrl-0"}
+        values: '1x19 stale'
+      - series: up{instance="x1",job="kconmon-ng-controller",namespace="other",pod="ctrl-0"}
+        values: '1x80'
+      - series: kconmon_ng_controller_leader{instance="x1",job="kconmon-ng-controller",namespace="other",pod="ctrl-0"}
+        values: '1x80'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: KconmonControllerDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                Agents probe a frozen peer list, node and agent alerts lack controller data. Check the
+                controller pods and lease.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdown
+              summary: "kconmon-ng controller: no leader for 6m"
+
+  # ── a crashlooping controller nobody can lead: its target fails for 4m30s, then answers for ──
+  # ── 30s with leader 0. One steady KconmonControllerNotScraped: an answering scrape must not ──
+  # ── restart the for of both alerts. ──
+  - interval: 15s
+    input_series:
+      - series: up{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1'
+      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0 0'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KconmonControllerNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                No controller data, so node and agent alerts are blind. Check the controller pods, then
+                NetworkPolicy.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollernotscraped
+              summary: "kconmon-ng controller: not scraped for 6m"
+      - eval_time: 10m
+        alertname: KconmonControllerDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: KconmonControllerNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                No controller data, so node and agent alerts are blind. Check the controller pods, then
+                NetworkPolicy.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollernotscraped
+              summary: "kconmon-ng controller: not scraped for 6m"
+      - eval_time: 20m
+        alertname: KconmonControllerDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: KconmonControllerNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                No controller data, so node and agent alerts are blind. Check the controller pods, then
+                NetworkPolicy.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollernotscraped
+              summary: "kconmon-ng controller: not scraped for 6m"
+      - eval_time: 30m
+        alertname: KconmonControllerDown
+        exp_alerts: []
+
+  # ── the same, mostly answering: fails for 1m30s, answers for 3m. Still one steady ──
+  # ── KconmonControllerNotScraped. ──
+  - interval: 15s
+    input_series:
+      - series: up{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1'
+      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '_ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0 _ _ _ _ _ _ 0 0 0 0 0 0 0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KconmonControllerNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                No controller data, so node and agent alerts are blind. Check the controller pods, then
+                NetworkPolicy.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollernotscraped
+              summary: "kconmon-ng controller: not scraped for 6m"
+      - eval_time: 10m
+        alertname: KconmonControllerDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: KconmonControllerNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                No controller data, so node and agent alerts are blind. Check the controller pods, then
+                NetworkPolicy.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollernotscraped
+              summary: "kconmon-ng controller: not scraped for 6m"
+      - eval_time: 20m
+        alertname: KconmonControllerDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: KconmonControllerNotScraped
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                No controller data, so node and agent alerts are blind. Check the controller pods, then
+                NetworkPolicy.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollernotscraped
+              summary: "kconmon-ng controller: not scraped for 6m"
+      - eval_time: 30m
+        alertname: KconmonControllerDown
+        exp_alerts: []
+
+  # ── state ConfigMap errors without the degraded flag: one error is silent, errors that keep ──
+  # ── coming (one a minute, as a failing re-Load) page KconmonControllerDegraded. The model ──
+  # ── only raises them with degraded{store}. ──
+  - interval: 30s
+    input_series:
+      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '1x40'
+      - series: kconmon_ng_controller_degraded{instance="c1",job="kconmon-ng-controller",pod="ctrl-0",reason="store"}
+        values: '0x40'
+      - series: kconmon_ng_controller_informer_synced{instance="c1",job="kconmon-ng-controller",pod="ctrl-0",informer="pods"}
+        values: '1x40'
+      - series: kconmon_ng_controller_state_store_errors_total{instance="c1",job="kconmon-ng-controller",pod="ctrl-0",op="write"}
+        values: '0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: KconmonControllerDegraded
+        exp_alerts: []
+      - eval_time: 19m
+        alertname: KconmonControllerDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                Without agent presence the leader plans from registrations and keeps a node whose
+                registration ran out listed as lost. Check its RBAC on pods and ConfigMaps.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdegraded
+              summary: "kconmon-ng controller: degraded, informer unsynced or store errors"
+
+  # ── the pod informer never syncs and the leader has not flagged it yet ──
+  - interval: 30s
+    input_series:
+      - series: kconmon_ng_controller_leader{instance="c1",job="kconmon-ng-controller",pod="ctrl-0"}
+        values: '1x40'
+      - series: kconmon_ng_controller_degraded{instance="c1",job="kconmon-ng-controller",pod="ctrl-0",reason="unsynced"}
+        values: '0x40'
+      - series: kconmon_ng_controller_informer_synced{instance="c1",job="kconmon-ng-controller",pod="ctrl-0",informer="nodes"}
+        values: '1x40'
+      - series: kconmon_ng_controller_informer_synced{instance="c1",job="kconmon-ng-controller",pod="ctrl-0",informer="pods"}
+        values: '1x4 0 1x4 0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: KconmonControllerDegraded
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: KconmonControllerDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              scope: self
+              namespace: default
+            exp_annotations:
+              description: >-
+                Without agent presence the leader plans from registrations and keeps a node whose
+                registration ran out listed as lost. Check its RBAC on pods and ConfigMaps.
+              runbook_url: https://esdmitrii.github.io/kconmon-ng/reference/alerts/#kconmoncontrollerdegraded
+              summary: "kconmon-ng controller: degraded, informer unsynced or store errors"

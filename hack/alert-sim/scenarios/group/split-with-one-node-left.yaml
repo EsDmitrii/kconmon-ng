@@ -1,0 +1,21 @@
+# Zone-b, two nodes, one of them cordoned, loses zone-a for 20 minutes.
+name: split-with-one-node-left
+description: >-
+  A split where one node only is in a node condition: n6 is cordoned (maintenance), so of zone-b only
+  n5 has the dead-pod-network NodeNetworkDown condition, and NodesUnreachable has nothing to count it
+  with. It stays quiet under ZonePartition, the one page. The hung profile hangs n5 as well: NodeLost
+  the same.
+source: alerting design 3.0, section 2.1
+model: "3.0"
+cluster: {nodes: 6, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6]}, duration: 30m}
+timeline:
+  - {at: -10m, event: cordon, node: n6}
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  hung:
+    timeline:
+      - {at: -10m, event: cordon, node: n6}
+      - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+      - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}

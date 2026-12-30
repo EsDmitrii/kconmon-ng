@@ -32,6 +32,12 @@ var (
 	errRouteMTUUnsupported = fmt.Errorf("route MTU lookup is not supported on %s", runtime.GOOS)
 )
 
+// PMTUSupported reports whether this OS has the socket code the pmtu probe needs. Where it has not,
+// every probe fails before it sends, so the agent must not advertise the plane.
+func PMTUSupported() bool {
+	return pmtuSupported
+}
+
 // routeMTUFor and interfaceMTUFor are seams: tests pin the MTU the probe believes the route to the
 // peer and the interface owning its address have.
 var (
@@ -61,6 +67,11 @@ func NewPMTUChecker(timeout, interval time.Duration, size, port int) *PMTUChecke
 
 func (c *PMTUChecker) Name() model.CheckType {
 	return model.CheckPMTU
+}
+
+// MaxProbeDuration is PMTUMaxProbeDuration for this checker's figures.
+func (c *PMTUChecker) MaxProbeDuration() time.Duration {
+	return PMTUMaxProbeDuration(c.timeout, c.interval)
 }
 
 func (c *PMTUChecker) Check(ctx context.Context, target Target) model.CheckResult { //nolint:gocritic // hugeParam: Target is a VALUE by design -- a checker must not be able to mutate the caller's copy, and one 80-byte copy per probe is nothing next to the probe itself
@@ -109,8 +120,7 @@ func (c *PMTUChecker) Check(ctx context.Context, target Target) model.CheckResul
 		return result
 	}
 
-	// Half the interval: a black-holed fleet must not push the next round late.
-	deadline := start.Add(c.interval / 2)
+	deadline := start.Add(pmtuSearchBudget(c.interval))
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}

@@ -1,0 +1,38 @@
+# P16 review probe. Degraded card rules below, DG5 recovery in section A3.2.
+name: rv-p16-c2-gap-latched
+description: probe
+source: 'harvested from persist/probes/p16-review/c2/scen/c2-gap-latched.yaml (was: review P16 c2)'
+model: '3.0'
+cluster: {nodes: 7, duration: 55m}
+timeline:
+- {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+- {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 45m}
+- {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 45m}
+- {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 45m}
+- {at: 28m, event: scrape_gap, targets: all, for: 2m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    # G1, M3. The cluster keeps the last three members through recovery.
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [12m, 13m30s], to: [53m, 55m]}
+    expect_records:
+      - {record: 'kconmon:cluster_degraded_hold:bool', value: 2, max_over: [10m, 20m]}
+      - {record: 'kconmon:node_degraded_owner:state', labels: {node: [n2, n3, n4]}, value: 2, max_over: [33m, 44m]}
+  60s-gap4m:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+    - {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+    - {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 45m}
+    - {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 45m}
+    - {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 45m}
+    - {at: 28m, event: scrape_gap, targets: all, for: 4m}
+    # Same input and contract as node/degraded-cluster-staggered.yaml@gap-latched-60s (degraded card, DG5 recovery).
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [10m30s, 12m], to: [52m30s, 55m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 13m30s, to: [54m, 56m30s], engine: vmalert}
+# Same input and contract as node/degraded-cluster-staggered.yaml@gap-latched (degraded card, DG5 recovery).
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: [9m30s, 11m], to: [51m, 52m30s], engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 11m, to: [51m, 52m30s], engine: vmalert}
+row: P16

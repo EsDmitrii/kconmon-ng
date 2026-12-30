@@ -1,0 +1,47 @@
+name: startup-inbound-guard
+description: >-
+  Inbound loss starts three minutes after installation. A missed destination
+  scrape can indicate a stall. At 15s resolution the ten-minute loss leaves
+  only three positive record ticks in vmalert, short of the alert timer.
+  Two more minutes of loss must produce one page in both engines.
+source: STT startup inbound loss and scrape gap
+model: "3.0"
+row: P16
+cluster: {nodes: 5, warmup: 3m, duration: 30m}
+timeline:
+  - &one {at: 0, event: loss, src: n1, dst: n3, pct: 10, protocols: [udp], seed: 1, for: 10m}
+  - &two {<<: *one, src: n2, seed: 2}
+  - &four {<<: *one, src: n4, seed: 4}
+  - &five {<<: *one, src: n5, seed: 5}
+  - &miss {at: 5m, event: scrape_gap, targets: [n3], for: 1m}
+expect:
+  - &loss {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, engine: prometheus, from: 12m30s, to: 15m30s}
+expect_records:
+  - {record: kconmon:node_degraded:ratio, labels: {node: n3}, value: [0.02, 0.2], max_over: [11m, 11m]}
+  - {record: kconmon:node_degraded:ratio, labels: {node: n3}, value: 0, max_over: [13m, 13m], engine: vmalert}
+profiles:
+  "12m":
+    timeline: &long
+      - {<<: *one, for: 12m}
+      - {<<: *two, for: 12m}
+      - {<<: *four, for: 12m}
+      - {<<: *five, for: 12m}
+      - *miss
+    expect:
+      - {<<: *loss, from: 12m30s, to: 17m}
+      - {<<: *loss, engine: vmalert, from: 13m, to: 17m30s}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {<<: *loss, from: 13m30s, to: 18m}
+      - {<<: *loss, engine: vmalert, from: 14m30s, to: 18m}
+  "12m-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline: *long
+    expect:
+      - {<<: *loss, from: 13m30s, to: 20m}
+      - {<<: *loss, engine: vmalert, from: 14m30s, to: 20m}
+  "no-gap":
+    timeline: [*one, *two, *four, *five]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n3, scope: node, severity: warning}, from: 8m30s, to: 15m30s}

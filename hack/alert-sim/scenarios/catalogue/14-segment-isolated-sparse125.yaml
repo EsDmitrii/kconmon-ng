@@ -1,0 +1,17 @@
+# Three nodes adjacent by name cut off in a 125-node sparse mesh without zones, 60s scrape profile.
+name: 14-segment-isolated-sparse125
+description: >-
+  Spec 4.1 #14, the sparse 125 and the three-neighbours-by-name variants in one: n008-n010 are
+  neighbours by name, which on the 2.5.2 name-ordered ring made them check each other and gave a
+  false critical on their healthy neighbour. With the hash-ordered plan (spec 3.3) the healthy
+  nodes stay quiet, and three of 125 nodes are one NodesUnreachable. Scrape and VictoriaMetrics
+  dedup 60s, so the windows of spec 3.4 for 60s apply and the onset range is wider than at 15s.
+source: alerting design 3.0, section 4.1, entry 14; audit-topology.md defect 9
+model: "3.0"
+row: [H-promtool-cap]
+tags: [slow]
+cluster: {nodes: 125, topology: sparse, scrape: 60s, dedup: 60s, duration: 45m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n008, n009, n010], for: 31m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 7m], to: [31m, 35m], annotations: {summary: "3 nodes unreachable: n008, n009, n010"}}

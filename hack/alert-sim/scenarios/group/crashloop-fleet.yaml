@@ -1,0 +1,24 @@
+# Every agent crashloops on a healthy network for 20 minutes.
+name: crashloop-fleet
+description: >-
+  Card group-cluster C13 (P15 guard): the agents never register and read lost on Ready nodes with Running
+  pods, but their peers answer with refusals and live pings, so the pairs are healthy. The arm must leave it
+  alone: one KconmonAgentsMissing, no ClusterNetworkDown (the pairs term).
+source: cards/group-cluster.md section 2 line C13, section 8 (arm without the pairs term)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n1, n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: agent_crashloop, node: n1, registers: false, for: 20m}
+  - {at: 0, event: agent_crashloop, node: n2, registers: false, for: 20m}
+  - {at: 0, event: agent_crashloop, node: n3, registers: false, for: 20m}
+  - {at: 0, event: agent_crashloop, node: n4, registers: false, for: 20m}
+  - {at: 0, event: agent_crashloop, node: n5, registers: false, for: 20m}
+  - {at: 0, event: agent_crashloop, node: n6, registers: false, for: 20m}
+  - {at: 0, event: agent_crashloop, node: n7, registers: false, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [9m, 11m], to: [26m, 28m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [10m, 15m], to: [26m, 31m]}

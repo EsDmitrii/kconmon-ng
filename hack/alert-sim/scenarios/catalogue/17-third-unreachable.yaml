@@ -1,0 +1,111 @@
+# Three of ten nodes hang for 20 minutes.
+name: 17-third-unreachable
+description: >-
+  Spec 4.1 #17: 30% of the nodes unreachable is ClusterNetworkDown, one series for the cluster with
+  the nodes in its summary; neither NodesUnreachable nor NodeLost pages.
+source: alerting design 3.0, section 4.1, entry 17
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+row: [T14]
+cluster: {nodes: 10, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n04, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n07, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n04, n07, n10"}}
+profiles:
+  # P13 O11. The second hang reaches quorum only 90s before the third
+  # reaches the cluster threshold. The oldest node cannot lend its age
+  # to the group. Both engines must page only for the cluster.
+  "stagger-90s":
+    timeline:
+      - {at: 0s, event: node_hang, node: n04, for: 20m, restart_after: 60s}
+      - {at: 1m30s, event: node_hang, node: n07, for: 20m, restart_after: 60s}
+      - {at: 3m, event: node_hang, node: n10, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, engine: prometheus, strict_bounds: true, from: 6m, to: 23m30s, annotations: {nodes: "n04, n07, n10"}, nodes_steps: [[20m30s, "n07, n10"], [22m, "n10"], [23m30s, ""]]}
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, engine: vmalert, strict_bounds: true, from: 7m, to: 24m30s, annotations: {nodes: "n04, n07, n10"}, nodes_steps: [[21m, "n07, n10"], [22m30s, "n10"], [24m, ""]]}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The controller's lost state 15 s sooner (config.controllerAgentTtl moves it the same way): its
+  # NodesUnreachable count leads the pair picture by a resolution more.
+  "lost15":
+    cluster: {lost_grace: 15s}
+  "60s-lost15":
+    cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The e2e stand's timing (see 15-two-dead-n7@stand). Spec 2.4: the cluster pages within 4 minutes
+  # and resolves within 2; the stand ran up to 45 s (page) and 35 s (resolve) behind the model, so
+  # here ClusterNetworkDown pages by 3m and resolves within 1m of the end in Prometheus (the stand's
+  # 15s engine; its vmalert runs at 60s).
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 2m30s], to: [20m, 20m30s], annotations: {nodes: "n04, n07, n10"}, engine: prometheus}
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n04, n07, n10"}, engine: vmalert}
+  "60s-spread":
+    cluster: {scrape: 60s, dedup: 60s, evict_grace: 0s, node_grace: {default: 62s, n04: 50s}}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # The stand's Calico install, whose kconmon-verdicts group evaluates after kconmon-alerts in the
+  # interval: the cluster record reads the verdicts an evaluation late there, 30 s more each way.
+  "stand-calico":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 22s, kconmon-verdicts: 24s}}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 3m], to: 20m, annotations: {nodes: "n04, n07, n10"}, engine: prometheus}
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {nodes: "n04, n07, n10"}, engine: vmalert}
+  # The e2e stand's three hung nodes of seven under vmalert at 60s (T5.2b, hang-3), onset on the minute and 50s
+  # into it. The simulator runs 45 to 70s ahead of the stand here (triage row 20, F11): the pins are the simulator's.
+  "stand-60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 32m, node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 19s, kconmon-verdicts: 3s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: 5m, to: 22m30s, annotations: {nodes: "n5, n6, n7"}, engine: prometheus, row: T14}
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: 6m30s, to: 23m, annotations: {nodes: "n5, n6, n7"}, engine: vmalert, row: T14}
+  "stand-60s-late":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 32m, node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 19s, kconmon-verdicts: 3s}}
+    timeline:
+      - {at: 50s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+      - {at: 50s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 50s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: 5m30s, to: 23m30s, annotations: {nodes: "n5, n6, n7"}, engine: prometheus, row: T14}
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: 6m30s, to: 24m, annotations: {nodes: "n5, n6, n7"}, engine: vmalert, row: T14}
+
+  nufor:
+    cluster: {}
+    values:
+      prometheusRule.nodesUnreachable.for: 1m30s
+      prometheusRule.clusterNetworkDown.for: 1m30s
+      prometheusRule.zonePartition.for: 1m30s
+  nufor-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ClusterNetworkDown
+      labels:
+        scope: cluster
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 24m
+    values:
+      prometheusRule.nodesUnreachable.for: 2m
+      prometheusRule.clusterNetworkDown.for: 2m
+      prometheusRule.zonePartition.for: 2m

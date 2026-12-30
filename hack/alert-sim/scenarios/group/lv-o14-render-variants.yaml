@@ -1,0 +1,46 @@
+name: lv-o14-render-variants
+description: 'Levels card line O14 (L1): D1 with NodesUnreachable off: each node pages its own NodeLost to its own End,
+  nothing holds. @nl-for-15s: a lone dead node with NodeLost''s `for` (15s) under the evaluation interval: the rule `for`
+  is E, one episode.'
+source: cards/levels.md section 2, line O14
+model: '3.0'
+row: L1
+cluster: {nodes: 7, duration: 35m}
+values: {prometheusRule.nodesUnreachable.enabled: false}
+timeline:
+- {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+- {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+expect:
+- alert: NodeLost
+  labels: {node: n5, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [25m, 26m30s]
+- alert: NodeLost
+  labels: {node: n6, scope: node, severity: warning}
+  from: [3m, 4m]
+  to: [10m, 11m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeLost
+      labels: {node: n5, scope: node, severity: warning}
+      from: [3m30s, 5m30s]
+      to: [25m, 29m]
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [3m30s, 5m30s]
+      to: [10m, 14m]
+  nl-for-15s:
+    values:
+      prometheusRule.nodeLost.for: 15s
+      prometheusRule.nodesUnreachable.enabled: false
+      prometheusRule.clusterNetworkDown.enabled: false
+      prometheusRule.zonePartition.enabled: false
+    timeline:
+    - {at: 0, event: node_hang, node: n6, for: 20m}
+    expect:
+    - alert: NodeLost
+      labels: {node: n6, scope: node, severity: warning}
+      from: [30s, 3m]
+      to: [20m, 21m30s]

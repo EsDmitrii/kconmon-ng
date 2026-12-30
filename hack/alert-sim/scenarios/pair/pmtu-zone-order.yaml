@@ -1,0 +1,30 @@
+name: pmtu-zone-order
+description: >-
+  The sole z2 source loses full-size probes to z1. Its order gauge vanishes
+  during a stall longer than gapBridge. Preserve the canonical identity
+  and show the actual direction while the zone counters still prove loss.
+source: design section 11, PMTU R3 and pair identity B1
+model: "3.0"
+cluster: {nodes: 4, zones: {z1: [n1, n2, n3], z2: [n4]}, detail: zone-only, duration: 32m}
+values: {serviceMonitor.enabled: true}
+timeline:
+  - {at: 0, event: pmtu_hole, pair: [n4, n1]}
+  - {at: 0, event: pmtu_hole, pair: [n4, n2]}
+  - {at: 0, event: pmtu_hole, pair: [n4, n3]}
+  - {at: 14m, event: node_hang, node: n4, for: 7m, recover: resume}
+expect:
+  - {alert: NodeLost, labels: {node: n4, scope: node, severity: warning}, from: 18m, to: 21m}
+  - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], direction: "z2 → z1"}
+profiles:
+  reverse:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n4, n1]}
+      - {at: 0, event: pmtu_hole, pair: [n4, n2]}
+      - {at: 0, event: pmtu_hole, pair: [n4, n3]}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], direction: "z2 → z1"}
+  both:
+    timeline:
+      - {at: 0, event: pmtu_hole, zones: [z1, z2]}
+    expect:
+      - {alert: ZonePathMTUBlackHole, labels: {source_zone: z1, destination_zone: z2, scope: zones, severity: warning}, from: [8m, 10m], direction: "z1 ↔ z2"}

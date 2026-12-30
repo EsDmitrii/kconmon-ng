@@ -1,0 +1,53 @@
+# A cut of four of n5's six pairs pages NodeNetworkDown; three of them stay cut for 30 minutes.
+name: partial-cut-after-nnd
+description: >-
+  Spec 2.1 and 2.4: one trouble, one page, held by hysteresis while it lasts. NodeNetworkDown pages the
+  majority cut and holds while more than holdThreshold of n5's pairs in one direction stay down, with
+  no time cap: three of six stay cut to 30m, so it fires to the end of the cut and no PairNetworkDown
+  follows. The below-band profile is the edge: at two of six the share is under holdThreshold,
+  NodeNetworkDown resolves at once and the two pairs left page their own `for` after it on the fast
+  verdict, with no after-quiet.
+source: alerting design 3.0, sections 2.1, 2.4 and 3.5; T4.11 review circle 2; triage row 26
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+  - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [30m30s, 32m]}
+profiles:
+  "stand":
+    cluster: {eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 9m], to: [31m, 34m]}
+  # The band's edge: at two of six the cut is below holdThreshold, NodeNetworkDown releases at once and
+  # the two pairs left page their own `for` after it.
+  "below-band":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: [n3, n4], for: 7m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [7m, 8m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2], scope: pair, severity: warning}, from: [10m30s, 12m30s], to: [30m30s, 32m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [10m30s, 12m30s], to: [30m30s, 32m]}
+  "below-band-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: [n3, n4], for: 7m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 8m30s], to: [9m, 11m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2], scope: pair, severity: warning}, from: [12m, 16m], to: [31m, 37m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2], destination_node: n5, scope: pair, severity: warning}, from: [12m, 16m], to: [31m, 37m]}
+  # A 10 s agent crash while the band holds the alert is no recovery: the band is the condition the
+  # crash term reads back, as node_down is for the strict verdict.
+  "crash-in-band":
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 30m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 20m, event: agent_crash, node: n5, restart_after: 10s}
+  # With every pair alert off the band still renders: it is NodeNetworkDown's own hold.
+  "pairs-off":
+    values: {prometheusRule.pairNetworkDown.enabled: false, prometheusRule.tcpChecksFailing.enabled: false, prometheusRule.udpLossHigh.enabled: false}

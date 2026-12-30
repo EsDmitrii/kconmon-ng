@@ -1,0 +1,58 @@
+model: '3.0'
+cluster:
+  nodes: 7
+timeline:
+- at: 0
+  event: pod_net_down
+  node: n5
+  for: 30m
+- at: 12m
+  event: controller_down
+  for: 10m
+description: A cut already under way keeps its diagnosis through controller silence.
+expect:
+- alert: NodeNetworkDown
+  labels:
+    scope: node
+    node: n5
+  from:
+  - 5m
+  - 7m
+  to:
+  - 30m
+  - 31m30s
+- alert: KconmonControllerDown
+  labels:
+    scope: self
+  from:
+  - 17m30s
+  - 18m30s
+  to:
+  - 22m
+  - 22m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        scope: node
+        node: n5
+      from:
+      - 7m
+      - 10m30s
+      to:
+      - 30m
+      - 34m30s
+    - alert: KconmonControllerDown
+      labels:
+        scope: self
+      from:
+      - 17m30s
+      - 19m30s
+      to:
+      - 22m
+      - 24m30s
+name: pod-net-down-controller-dies

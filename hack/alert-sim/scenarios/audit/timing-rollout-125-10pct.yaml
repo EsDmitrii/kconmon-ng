@@ -1,0 +1,11 @@
+# 125 nodes sparse, no zones, agent rollout 10% at a time with a 60s image pull.
+name: timing-rollout-125-10pct
+description: >-
+  Audit of 2.5.2 (audit-timing.md): noise: KconmonAgentsMissing during the rollout. 3.0 target: nothing (catalogue 1).
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {nodes: 125, zones: 0, topology: sparse, duration: 40m}
+timeline:
+  - {at: 0, event: rollout, maxUnavailable: 10%, pull: 60s}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 10m, to: 13m}

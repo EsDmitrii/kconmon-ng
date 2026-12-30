@@ -1,0 +1,43 @@
+# Card target.md part III (P32b, Fable review of the target block, B1): the external side of dns-bursty-loss.
+# A full outage of a target from a node whose loss comes in bursts pages once, not once per burst lapse.
+name: external-bursty-loss
+description: >-
+  T5: n5 loses 8% for 3m30s every 9m (0, 9m, 18m, 27m), NodeNetworkDegraded never pages; n5 cannot reach
+  api-gw at all from 0 to 36m: ExternalChecksFailing{n5}, one episode.
+source: Fable review of the target block (task-review-target.md, B1)
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw], duration: 45m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+  - {at: 9m, event: loss, node: n5, pct: 8, seed: 6, for: 3m30s}
+  - {at: 18m, event: loss, node: n5, pct: 8, seed: 7, for: 3m30s}
+  - {at: 27m, event: loss, node: n5, pct: 8, seed: 8, for: 3m30s}
+  - {at: 0, event: external_down, target: api-gw, nodes: [n5], for: 36m}
+expect:
+  - {alert: ExternalChecksFailing, labels: {node: n5, target: api-gw, scope: target, severity: warning}, from: [3m, 25m], to: [36m, 43m]}
+profiles:
+  # At 60s the fast window is 4m and a burst every 9m holds the 15m median up (NodeNetworkDegraded pages):
+  # bursts every 15m keep it down and still pass the fast form.
+  "60s":
+    cluster: {nodes: 7, external_targets: [api-gw], scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+      - {at: 15m, event: loss, node: n5, pct: 8, seed: 6, for: 3m30s}
+      - {at: 30m, event: loss, node: n5, pct: 8, seed: 7, for: 3m30s}
+      - {at: 0, event: external_down, target: api-gw, nodes: [n5], for: 36m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n5, target: api-gw, scope: target, severity: warning}, from: [3m, 35m], to: [36m, 45m]}
+  # The P32b shape at 60s (DG5, the degraded review's B1): bursts every 9m raise the record, and with the
+  # member keep NodeNetworkDegraded{n5} pages once and explains the target's outage to the end.
+  "9m-60s":
+    cluster: {nodes: 7, external_targets: [api-gw], scrape: 60s, dedup: 60s, duration: 55m}
+    expect:
+      - {alert: NodeNetworkDegraded, labels: {node: n5, scope: node, severity: warning}, from: [14m30s, 17m30s], to: [38m, 41m]}
+  # The opposite chronology to external-later-burst. As for DNS @price,
+  # an earlier burst can still defer a later failure inside the bound.
+  price:
+    timeline:
+      - {at: 0, event: loss, node: n5, pct: 8, seed: 5, for: 3m30s}
+      - {at: 6m, event: external_down, target: api-gw, nodes: [n5], for: 30m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n5, target: api-gw, scope: target, severity: warning}, from: [15m, 30m], to: [36m, 43m]}

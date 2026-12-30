@@ -1,0 +1,12 @@
+---
+extends: .yamllint.yaml
+rules:
+  # PromQL, input series and expected labels can span thousands of characters.
+  # Both generated and hand-written cases use YAML's optional dash indent.
+  line-length:
+    level: warning
+  indentation:
+    indent-sequences: whatever
+  empty-lines:
+    ignore: |
+      hack/alert-sim/baseline/rules-2.5.2.yaml

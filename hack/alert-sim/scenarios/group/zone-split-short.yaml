@@ -1,0 +1,25 @@
+# Two zones of four nodes cannot reach each other for 3 minutes.
+name: zone-split-short
+description: >-
+  A split about as long as ZonePartition's for. After the heal one direction of the cross-zone pairs
+  recovers first, so the zone record drops while every node still has more than half its inbound pairs
+  down and the cluster condition outlasts it by a minute or more (at 60s). That tail is still the split's:
+  ClusterNetworkDown never pages, nor anything else. The cut heals inside the onset window. At the pinned phases
+  only Prometheus at 15s pages, exactly once.
+source: e2e stand, near misses after a heal
+model: "3.0"
+row: L5
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 15m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 3m}
+expect:
+  - {alert: ZonePartition, engine: prometheus, labels: {scope: zones, severity: critical}, from: 3m, to: 4m30s}
+profiles:
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "60s":
+    expect_silent: true
+    cluster: {scrape: 60s, dedup: 60s}
+  "60s-phase":
+    expect_silent: true
+    cluster: {scrape: 60s, dedup: 60s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}

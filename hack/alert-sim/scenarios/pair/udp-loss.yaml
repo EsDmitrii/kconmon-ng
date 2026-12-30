@@ -1,0 +1,63 @@
+# UDP between n3 and n6 loses 70% of its packets for 15 minutes; TCP and pings pass.
+name: udp-loss
+description: >-
+  UDPLossHigh per direction: the loss over the fast window above threshold for `for`. TCP and pings
+  work, so it is no PairNetworkDown and no agent's.
+source: alerting design 3.0, section 3.5 (UDPLossHigh)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, pct: 70, pair: [n3, n6], protocols: [udp], for: 15m}
+expect:
+  - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [4m, 8m], to: [16m, 21m]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: loss, pct: 70, pair: [n3, n6], protocols: [udp], for: 15m}
+  "for-floor":
+    values: {prometheusRule.udpLossHigh.for: 2m30s}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [2m30s, 4m30s], to: [15m, 17m]}
+  # Below the threshold: nothing.
+  "35pct":
+    timeline:
+      - {at: 0, event: loss, pct: 35, pair: [n3, n6], protocols: [udp], for: 15m}
+    expect_silent: true
+  # Hovering just above the threshold: the window's loss dips under 50% now and then; once it has
+  # held for `for` the 40% bar keeps it, one page per direction.
+  "hover-60pct":
+    timeline:
+      - {at: 0, event: loss, pct: 60, pair: [n3, n6], protocols: [udp], for: 15m, seed: 3}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 9m], to: [15m, 17m]}
+  # Steady 55%, above the threshold all along: the strict loss seldom holds a full `for` again, and
+  # the hold must not run out between such windows.
+  "hover-55pct":
+    timeline:
+      - {at: 0, event: loss, pct: 55, pair: [n3, n6], protocols: [udp], for: 15m, seed: 3}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 9m], to: [15m, 17m]}
+  # Two nodes: each end's one pair is lossy, but one peer's view is no node's loss.
+  "two-nodes":
+    cluster: {nodes: 2, duration: 30m}
+    timeline:
+      - {at: 0, event: loss, pct: 70, pair: [n1, n2], protocols: [udp], for: 15m}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n1, n2], destination_node: [n1, n2], scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m]}
+  # Card pair-identity I7: 70% one way, 55% the other: one series per pair, both directions in its summary.
+  "uneven":
+    timeline:
+      - {at: 0, event: loss, pct: 70, src: n3, dst: n6, protocols: [udp], for: 15m, seed: 3}
+      - {at: 0, event: loss, pct: 55, src: n6, dst: n3, protocols: [udp], for: 15m, seed: 3}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m], direction: "n3 ↔ n6"}
+  # All of it lost both ways: the value is the larger direction's loss, not their sum.
+  "full-both":
+    timeline:
+      - {at: 0, event: loss, pct: 100, pair: [n3, n6], protocols: [udp], for: 15m}
+    expect:
+      - {alert: UDPLossHigh, labels: {source_node: [n3, n6], destination_node: [n3, n6], scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m], annotations: {summary: "n3 ↔ n6: UDP loss 100%"}}

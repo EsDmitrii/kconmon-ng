@@ -382,9 +382,10 @@ var auditDetailAllowlist = map[string][]string{
 	"PATCH /api/v1/incidents/{id}": {"status"},
 	// Maintenance: the SCOPE alone, on the annotations precedent.
 	"POST /api/v1/maintenance": {"scope"},
-	// Webhooks: never "secret" or "url"; the url may carry a token of its own.
-	"POST /api/v1/webhooks":     {"name", "events"},
-	"PUT /api/v1/webhooks/{id}": {"name", "events"},
+	// Webhooks: never "secret" or "url"; the url may carry a token of its own. "format" is a closed
+	// enum; "chatId" names a chat and stays out with the url.
+	"POST /api/v1/webhooks":     {"name", "events", "format"},
+	"PUT /api/v1/webhooks/{id}": {"name", "events", "format"},
 	// Alert rules: the name only.
 	"POST /api/v1/alert-rules":     {"name"},
 	"PUT /api/v1/alert-rules/{id}": {"name"},

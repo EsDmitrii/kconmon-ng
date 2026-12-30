@@ -1,0 +1,29 @@
+# Four node stalls (kernel and processes frozen, then resume): 30s on the scrape grid, 30s off it, 90s
+# and 60s, on four nodes, none of them the Prometheus or a controller node.
+name: verdict-episode-stupors
+description: >-
+  The fast node episode: a stalled node answers nothing, so every source's pair into it fails
+  with network-class timeouts and lost ICMP, and its inbound share is 100% over the episode
+  window (max(30s, 2 x resolution)). Each stall is an episode of its node at least once (spec
+  2.4: a break up to 60s pages nothing but counts for flapping), whether or not it starts on a
+  scrape, and the 90s one for about a minute;
+  the stalled node's own outbound pairs vanish with its scrapes. Every other node has one bad
+  pair of six and no episode, and every node has the record, at 0 when quiet.
+source: alerting design 3.0, sections 2.4, 3.4 and 4.1 #18
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 12m}
+timeline:
+  - {at: 0, event: node_hang, node: n4, for: 30s, recover: resume}
+  - {at: 2m22s, event: node_hang, node: n5, for: 30s, recover: resume}
+  - {at: 4m, event: node_hang, node: n6, for: 90s, recover: resume}
+  - {at: 8m, event: node_hang, node: n7, for: 60s, recover: resume}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_episode:bool", labels: {node: n4}, max_over: [0s, 2m], value: 1}
+  - {record: "kconmon:node_episode:bool", labels: {node: n4}, value: 1, from: [0s, 1m30s], to: [0s, 2m]}
+  - {record: "kconmon:node_episode:bool", labels: {node: n5}, max_over: [2m22s, 3m50s], value: 1}
+  - {record: "kconmon:node_episode:bool", labels: {node: n5}, value: 1, from: [2m22s, 3m30s], to: [2m22s, 3m50s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: n6}, value: 1, from: [4m15s, 5m], to: [5m30s, 6m]}
+  - {record: "kconmon:node_episode:bool", labels: {node: n7}, max_over: [8m, 10m], value: 1}
+  - {record: "kconmon:node_episode:bool", labels: {node: n7}, value: 1, from: [8m, 9m30s], to: [8m30s, 10m]}
+  - {record: "kconmon:node_episode:bool", labels: {node: [n1, n2, n3]}, value: 0}

@@ -1,0 +1,75 @@
+# Reviewer probe (p25-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: KconmonAgentUnresponsive unexpected [node=n6]
+# 30m..30m30s; KconmonAgentUnresponsive unexpected [node=n7] 30m..33m30s; TCPProbesFailingClusterWide 2
+# episodes, want 1 [-] 2m30s..8m30s 15m30s..26m30s; base vmalert: KconmonAgentUnresponsive unexpected
+# [node=n6] 30m30s..31m; KconmonAgentUnresponsive unexpected [node=n7] 30m30s..34m;
+# TCPProbesFailingClusterWide 2 episodes, want 1 [-] 4m..10m 16m..27m; 60s prometheus:
+# KconmonAgentUnresponsive unexpected [node=n7] 32m30s..35m; TCPProbesFailingClusterWide 2 episodes, want 1
+# [-] 4m..10m 16m..29m; 60s vmalert: KconmonAgentUnresponsive unexpected [node=n7] 33m30s..35m30s;
+# TCPProbesFailingClusterWid
+name: rv-p25-strict-prom-gap5m-2
+description: 'Control: Prometheus down 5m at 8m, in the strict phase. Since P25 the page ends with n7''s lift (card target L1, X1).'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 60m
+timeline:
+- at: 0
+  event: tcp_block
+  dst: n1
+  for: 15m
+- at: 0
+  event: tcp_block
+  dst: n2
+  for: 18m
+- at: 0
+  event: tcp_block
+  dst: n3
+  for: 21m
+- at: 0
+  event: tcp_block
+  dst: n4
+  for: 24m
+- at: 0
+  event: tcp_block
+  dst: n5
+  for: 27m
+- at: 0
+  event: tcp_block
+  dst: n6
+  for: 30m
+- at: 0
+  event: tcp_block
+  dst: n7
+  for: 33m
+- at: 8m
+  event: prometheus_down
+  for: 5m
+expect:
+- alert: TCPProbesFailingClusterWide
+  labels:
+    scope: target
+    severity: warning
+  from:
+  - 2m
+  - 6m
+  to:
+  - 33m
+  - 35m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 3m
+      - 8m
+      to:
+      - 26m
+      - 36m
+source: harvested from persist/probes/p25-review/c1/p24/hack/alert-sim/scenarios/zp25b/strict-prom-gap5m.yaml

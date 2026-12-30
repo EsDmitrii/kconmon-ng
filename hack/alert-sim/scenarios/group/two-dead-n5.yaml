@@ -1,0 +1,14 @@
+# Two of five nodes hang for 20 minutes.
+name: two-dead-n5
+description: >-
+  Two dead of five is 40% of the nodes but below the ClusterNetworkDown floor of three, and their
+  pairs are exactly half of the pairs left with a verdict, not more: NodesUnreachable. The survivors
+  keep the attribution (two explained of five is under half) and stay quiet.
+source: alerting design 3.0, section 3.5 (ClusterNetworkDown, NodesUnreachable)
+model: "3.0"
+cluster: {nodes: 5, prometheus: n1, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n4, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m], annotations: {summary: "2 nodes unreachable: n4, n5"}}

@@ -1,0 +1,30 @@
+# Three stalls of 30s, 60s and 90s on one node inside a week (compressed to one hour apart).
+name: 18-stupor-thrice
+description: >-
+  Spec 4.1 #18. None of the stalls pages; the third makes three fast episodes in the 7d window and
+  raises NodeNetworkFlapping{node} once it ends, which then holds while the episodes stay in the
+  window. The slow group runs every 5m, hence the 10 minute onset range. The stalled node is neither
+  a controller's nor Prometheus's: a stall of the node that scrapes stalls the data too (spec 4.1 #47).
+  At 60s the 30s and 60s stalls are shorter than the 2m episode and only the 90s one counts.
+source: alerting design 3.0, section 4.1, entry 18; three real stalls of one node within a week
+model: "3.0"
+cluster: {nodes: 7, duration: 2h30m}
+timeline:
+  - {at: 0, event: node_hang, node: n4, for: 30s, recover: resume}
+  - {at: 1h, event: node_hang, node: n4, for: 60s, recover: resume}
+  - {at: 2h, event: node_hang, node: n4, for: 90s, recover: resume}
+expect:
+  - {alert: NodeNetworkFlapping, labels: {node: n4, scope: node, severity: warning}, from: [2h, 2h10m], to: end}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 2h30m}
+    expect_silent: true
+  # The same stalls one scrape later: the episodes land in other buckets of the edge marker.
+  "shift15s":
+    timeline:
+      - {at: 15s, event: node_hang, node: n4, for: 30s, recover: resume}
+      - {at: 1h15s, event: node_hang, node: n4, for: 60s, recover: resume}
+      - {at: 2h15s, event: node_hang, node: n4, for: 90s, recover: resume}
+  # The slow group's 5m cadence and vmalert's delay, at their worst.
+  "lag":
+    slow_lag: 5m30s

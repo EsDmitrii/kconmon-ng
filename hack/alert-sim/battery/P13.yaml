@@ -1,0 +1,89 @@
+# Battery of P13 (card group-cluster, part I: triage rows 14, 15, 25). Cells are the card's behaviour table, C1-C7;
+# the mutants are the card's section 8 for part I. C8-C15 belong to P15.
+#
+# Left out of `cells:` because they are red on the base for a reason outside this task's family:
+#   group/cluster-down-with-loss (C5, both profiles): ClusterNetworkDegraded unexpected at 24m, the degraded family's.
+# A group scenario or a 19 profile that runs with the target alerts off (`values:`) does so because ExternalChecksFailing
+# and the DNS alerts exceed promtool's sample cap on the base (TGR2's fix, not this task's).
+family: group_cluster
+card: cards/group-cluster.md
+readers: [levels, group_nu, node, pair, agent, target, self]
+cells:
+  # C1: a complete two-zone split and a three-zone one, every profile; @stand-60s and @stand-60s-late are new
+  - catalogue/28-two-zones.yaml
+  - catalogue/28-three-zones.yaml
+  - catalogue/28-cross-site.yaml
+  - catalogue/28-control-plane-far-zone.yaml
+  - catalogue/28-controller-prometheus-split.yaml
+  # C2: three of seven hang, and a third of the nodes; @stand-60s and @stand-60s-late are new. @stand-calico also
+  # carries row 15 (C4): Prometheus resolves within one evaluation of the recovery
+  - catalogue/17-third-unreachable.yaml
+  # C3: staged and asymmetric onsets, one ZonePartition and no ClusterNetworkDown at any evaluation; @stand-60s new
+  - group/zone-split-staged.yaml
+  - group/zone-split-asym-onset-60s.yaml
+  - group/partial-zone-split.yaml
+  - group/rv-t43d-t43dr-zone-asym-onset.yaml
+  - group/rv-t43d-t43dr-28-phase60.yaml
+  # C4: resolve with the verdicts group after the alerts group
+  - group/zoned-cluster-outage.yaml
+  - group/five-zones-split.yaml
+  # C5: a verdict that dips for one evaluation ends or restarts nothing
+  - group/cluster-threshold-hover.yaml
+  - group/zone-threshold-hover.yaml
+  - group/cluster-hover-partial-node.yaml
+  - group/partial-cut-44pct.yaml
+  - group/spread-pairs-33pct.yaml
+  - group/half-cut-mesh.yaml
+  - group/zone-split-short.yaml
+  - group/zone-split-60s-heal.yaml
+  - group/cluster-blip-thrice.yaml
+  - group/zone-split-cluster-blip.yaml
+  - group/cluster-down-zone-blip.yaml
+  - group/ingress-brief-fourth.yaml
+  - group/zone-45pct-spike.yaml
+  # C6: three nodes isolated 2, 5, 3 and 5 minutes at 60s, engine pins with row T25 and no ignore
+  - catalogue/19-triple-flaps.yaml@60s
+  - catalogue/19-triple-flaps-flapping.yaml@60s
+  - catalogue/19-triple-flaps-flapping.yaml@lag
+  # C7: the same at 15s
+  - catalogue/19-triple-flaps.yaml@
+  - catalogue/19-triple-flaps-flapping.yaml@
+# The perturbation battery of the family (the card's section 3): the bases are the card's, group/cni-dead-but-prometheus-node
+# joins them with P15. O13 (the raw arms' hover) is C5; O14 (render variants) names no base here.
+base:
+  - spec: catalogue/28-two-zones.yaml
+  - spec: catalogue/17-third-unreachable.yaml
+  - spec: group/cluster-down-zone-blip.yaml
+    # At 1m two nodes are down. The fourth reaches the cluster floor at
+    # 3m. The earlier group pages before the cluster takes it (levels U8).
+    nu_handover:
+      base:
+        onset3m:
+          - {engine: prometheus, from: 5m, to: 6m}
+          - {engine: vmalert, from: 5m, to: 7m30s}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12]
+mutants:
+  # row 15 back to the largest verdict over the window at 15s
+  - id: M1-max-at-15s
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: '{{- $r = printf "last_over_time(%s[%s])" $sel $t.recWindow -}}'
+    new: '{{- $r = printf "max_over_time(%s[%s])" $sel $t.recWindow -}}'
+    cell: catalogue/17-third-unreachable.yaml@stand-calico
+  # the newest verdict read at 60s too (the resolution gate)
+  - id: M2-last-at-60s
+    file: charts/kconmon-ng/templates/_rules_group_cluster.tpl
+    old: '{{- if le (int64 $t.resolutionMs) (int64 $t.evaluationIntervalMs) -}}'
+    new: '{{- if ge (int64 $t.resolutionMs) 0 -}}'
+    cell: catalogue/28-two-zones.yaml@stand-60s
+  - id: M3-aged-member-advances-lost-quorum
+    file: charts/kconmon-ng/templates/_rules_levels.tpl
+    old: '{{- $stop := printf "(%s or %s)" $p $lostPending -}}'
+    new: '{{- $stop := $p -}}'
+    cell: catalogue/17-third-unreachable.yaml@stagger-90s
+  # Requiring two members outside the network band keeps the owners of
+  # both recovered ingress cuts for one extra evaluation in vmalert.
+  - id: M4-require-two-hangs-for-cluster-recovery
+    file: charts/kconmon-ng/templates/_rules_levels.tpl
+    old: 'and on () %s)" $tail $t.groupRead $t.groupRead $prior $other'
+    new: 'and on () count(%s) >= 2)" $tail $t.groupRead $t.groupRead $prior $other'
+    cell: group/cluster-mixed-ingress-recovery.yaml@multiple

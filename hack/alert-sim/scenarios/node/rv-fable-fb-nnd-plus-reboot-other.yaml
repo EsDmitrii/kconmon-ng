@@ -1,0 +1,52 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-fb-nnd-plus-reboot-other
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 35m
+timeline:
+- at: 0
+  event: iptables
+  node: n5
+  direction: ingress
+  for: 30m
+- at: 10m
+  event: reboot
+  node: n6
+  for: 3m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 7m30s
+      - 9m
+      to:
+      - 32m
+      - 32m30s
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-nnd-plus-reboot-other.yaml
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 6m
+  - 6m30s
+  to:
+  - 30m30s
+  - 31m

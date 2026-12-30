@@ -37,7 +37,7 @@ const en = {
     "On-demand diagnostics: a run form on top, run history underneath. " +
     "A run picks a check type — tcp, udp, icmp, dns, http or mtr — a duration from an instant probe to 24h, and its sources and destinations: nodes, a saved target, or an ad-hoc address. " +
     "For interval runs the caption spells out the plan before you start, and a run stays cancellable throughout. " +
-    "Starting a run needs the runs:create permission; the history stays readable without it.",
+    "Starting a run requires runs:create. Viewing run history requires runs:read.",
 
   /* ── the node pickers (shared with /mtr's Runner) ──────────────────────── */
   "nodes.all": "All nodes ({count})",
@@ -72,6 +72,9 @@ const en = {
      picked, because the server refuses a cadence longer than the run. */
   "form.sampleInterval": "Sample interval",
   "form.sampleInterval.aria": "Sample interval",
+  "form.cycles": "Cycles",
+  "cycles.hint": "1-{max}, 10 if blank. One cycle a second, so 100 cycles trace for about 100s per pair.",
+  "cycles.invalid": "Cycles must be a whole number from 1 to {max}.",
   "sampleInterval.auto": "Auto",
   /* The two sentences a picked cadence may earn. Neither replaces the caption
      above — they LEAD it, because an operator who has just clicked 1s needs to
@@ -171,6 +174,7 @@ const en = {
 
   /* ── run history ───────────────────────────────────────────────────────── */
   "history.title": "Run history",
+  "history.denied": "Ask an administrator for the runs:read permission to view run history.",
   "history.notPersisted": "History is not persisted — set database.dsnFile (Helm: database.existingSecret)",
   /* A failed GET /api/v1/config, told apart from a console with no database (useDatabaseAvailable's
      `error`): the gate line above would send the operator to set a key that may well be set. */
@@ -221,7 +225,7 @@ const en = {
 
   /* ── no runs:create ────────────────────────────────────────────────────── */
   "gate.title": "Starting a run requires the runs:create permission",
-  "gate.body": "You can still see run history below. Ask an operator to start a new run.",
+  "gate.body": "Ask an operator to start a new run.",
 } as const;
 
 export type DiagnosticsKey = keyof typeof en;
@@ -236,7 +240,7 @@ export const diagnosticsDict: Dictionary<DiagnosticsKey> = defineDict(en, {
     "Диагностика по требованию: сверху форма запуска, ниже история. " +
     "Запуск выбирает тип проверки — tcp, udp, icmp, dns, http или mtr, — длительность от мгновенной пробы до 24 ч и свои источники и назначения: узлы, сохранённую цель или произвольный адрес. " +
     "Для интервальных запусков подпись заранее проговаривает план, а сам запуск можно отменить в любой момент. " +
-    "Чтобы запускать, нужно право runs:create; история читается и без него.",
+    "Для запуска нужно право runs:create. Для просмотра истории нужно право runs:read.",
 
   "nodes.all": "Все узлы ({count})",
   "nodes.empty": "Контроллер пока не сообщил ни одного узла.",
@@ -264,6 +268,9 @@ export const diagnosticsDict: Dictionary<DiagnosticsKey> = defineDict(en, {
 
   "form.sampleInterval": "Период опроса",
   "form.sampleInterval.aria": "Период опроса",
+  "form.cycles": "Циклы",
+  "cycles.hint": "1-{max}, пусто значит 10. Цикл идёт секунду, 100 циклов трассируют пару около 100 с.",
+  "cycles.invalid": "Циклов должно быть целое число от 1 до {max}.",
   "sampleInterval.auto": "Авто",
   "duration.caption.adjusted.cap":
     "Раз в {requested} — это больше 500 проб на пару, а это потолок, так что чаще чем раз в {interval} этот запуск не пойдёт.",
@@ -335,6 +342,7 @@ export const diagnosticsDict: Dictionary<DiagnosticsKey> = defineDict(en, {
   "definition.saved": "Определение «{name}» сохранено",
 
   "history.title": "История запусков",
+  "history.denied": "Чтобы просматривать историю запусков, запросите у администратора право runs:read.",
   "history.notPersisted": "История не сохраняется, задайте database.dsnFile (Helm: database.existingSecret)",
   "config.failed": "Не удалось прочитать конфигурацию консоли, поэтому неизвестно, сохраняется ли история: {error}",
   "config.failed.generic": "запрос не выполнен",
@@ -369,7 +377,7 @@ export const diagnosticsDict: Dictionary<DiagnosticsKey> = defineDict(en, {
   "history.exhausted": "Более старых запусков нет.",
 
   "gate.title": "Для запуска нужно право runs:create",
-  "gate.body": "История запусков ниже вам всё равно доступна. Попросите оператора запустить проверку.",
+  "gate.body": "Попросите оператора запустить проверку.",
 });
 
 /**

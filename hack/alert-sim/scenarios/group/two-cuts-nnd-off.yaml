@@ -1,0 +1,287 @@
+# NodeNetworkDown off: n4's and n5's inbound probes are cut for 20 minutes, their agents registered and scraped.
+name: two-cuts-nnd-off
+row: P7
+description: >-
+  Triage row 37 (P7). Spec 2.1: NodesUnreachable counts the NodeNetworkDown condition with that alert off and explains the
+  nodes it counts, so the two cuts page once, NodesUnreachable for as long as they last, and the
+  cut pairs stay quiet under it from its pending on. An agent restart during the cut is no recovery.
+  A third node cut is ClusterNetworkDown's, as with NodeNetworkDown on: the group alerts count the
+  condition the same either way, NodesUnreachable's wait for a plausible upper alert included.
+source: alerting design 3.0, sections 2.1 and 2.4; triage row 37
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 30m}
+values: {prometheusRule.nodeNetworkDown.enabled: false}
+timeline:
+  - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # A rollout during the cut cannot return the pairs to service or break
+  # the group's ownership. Keep the unperturbed group windows.
+  rollout-firing:
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 5m, event: rollout}
+  rollout-firing-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 8m, event: rollout}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  # With alerts ahead of records and verdicts, a delayed count cannot
+  # turn simultaneous cuts into an earlier independent pair incident.
+  alerts-ahead-60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      vmalert_phase: {kconmon-alerts: 8s, kconmon-records: 9s, kconmon-verdicts: 21s}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 5m30s, to: 23m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 7m30s, to: 25m}
+  pending-gap5m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 2m, event: scrape_gap, targets: all, for: 5m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [9m, 11m], to: [20m, 24m]}
+  pending-promdown5m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 2m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [9m, 11m], to: [20m, 24m]}
+  after-hole2m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 25m, event: rule_hole, for: 2m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  after-hole5m-60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 30m30s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 25m, event: rule_hole, for: 5m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  stray30s-60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 26m, event: iptables, node: n4, direction: ingress, scope: probes, for: 30s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  "agent-crash":
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 10m, event: agent_crash, node: n5, restart_after: 10s}
+  "agent-crash-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+      - {at: 10m, event: agent_crash, node: n5, restart_after: 10s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [20m, 24m]}
+  "third-node":
+    timeline:
+      - {at: 0, event: iptables, node: n3, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster}, from: [2m, 4m], to: [20m, 22m]}
+  "third-node-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n3, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster}, from: [3m, 7m], to: [20m, 24m]}
+  # Review B1 of the first attempt: a second node's short event beside a running cut must not resolve the
+  # running pair pages (they page again after it, or never). A 2m cut never reaches NodesUnreachable's for; a 3m
+  # one (4m at 60s) does, and then the pair pages hand over to it, as NodeNetworkDown's does with that alert on
+  # (the controls with NodeNetworkDown on: NodesUnreachable 12m at 15s, 13m30s (Prometheus) at 60s).
+  "short2m":
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 30m}
+      - {at: 8m, event: iptables, node: n4, direction: ingress, scope: probes, for: 2m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [30m, 32m]}
+  "short3m":
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 30m}
+      - {at: 8m, event: iptables, node: n4, direction: ingress, scope: probes, for: 3m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [11m, 13m]}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [11m, 13m], to: [30m, 32m]}
+    handover:
+      - {from: PairNetworkDown, to: NodesUnreachable}
+  "short4m-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 30m}
+      - {at: 8m, event: iptables, node: n4, direction: ingress, scope: probes, for: 4m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [4m30s, 8m], to: [13m, 15m30s]}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [13m, 15m30s], to: [30m, 34m]}
+    handover:
+      - {from: PairNetworkDown, to: NodesUnreachable}
+  # A second cut that stays: the pair pages toward n5 hand over to NodesUnreachable at its first firing
+  # evaluation, with nothing empty between and at most one evaluation of both.
+  "stag":
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 30m}
+      - {at: 8m, event: iptables, node: n4, direction: ingress, scope: probes, for: 22m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [10m, 12m]}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [10m, 12m], to: [30m, 32m]}
+    handover:
+      - {from: PairNetworkDown, to: NodesUnreachable}
+  "stag-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 30m}
+      - {at: 8m, event: iptables, node: n4, direction: ingress, scope: probes, for: 22m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [4m30s, 8m], to: [11m, 15m]}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [11m, 15m], to: [30m, 34m]}
+    handover:
+      - {from: PairNetworkDown, to: NodesUnreachable}
+  # One of the two recovers while the other stays cut: NodesUnreachable keeps the node it took (its tail), and the
+  # node's pairs stay quiet under it although its condition record has dropped below minNodes.
+  "recover":
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 15m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 28m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [28m, 31m]}
+  "recover-60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 40m}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 15m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 28m}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 7m], to: [28m, 33m]}
+  # Both node-level alerts off: the pairs of both nodes page on their own clocks.
+  "nu-off":
+    values: {prometheusRule.nodeNetworkDown.enabled: false, prometheusRule.nodesUnreachable.enabled: false}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n5, n6, n7], destination_node: n4, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [3m, 5m], to: [20m, 22m]}
+  "nu-off-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.nodeNetworkDown.enabled: false, prometheusRule.nodesUnreachable.enabled: false}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n5, n6, n7], destination_node: n4, scope: pair, severity: warning}, from: [4m30s, 8m], to: [20m, 24m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3, n4, n6, n7], destination_node: n5, scope: pair, severity: warning}, from: [4m30s, 8m], to: [20m, 24m]}
+  # The first ingress cut is n4, opposite to stag. Pin the canonical pair
+  # keys separately so each running source must reach the group handover.
+  # At 60s with 90s between cuts only three VM pairs beat group entry.
+  early-onset45s:
+    timeline:
+      - {at: 0s, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 45s, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 4m30s, to: 22m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 4m30s, to: 23m}
+  early-onset1m30s:
+    timeline:
+      - {at: 0s, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 1m30s, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 5m30s, to: 23m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 5m30s, to: 23m30s}
+  early-onset3m:
+    timeline:
+      - {at: 0s, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 3m, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 7m, to: 24m30s}
+      - {alert: PairNetworkDown, engine: prometheus, labels: {source_node: [n1, n3, n7], destination_node: n4, scope: pair, severity: warning}, from: 4m, to: 7m}
+      - {alert: PairNetworkDown, engine: prometheus, labels: {source_node: [n2, n5, n6], destination_node: n4, scope: pair, severity: warning}, from: 4m30s, to: 7m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 7m, to: 25m}
+      - {alert: PairNetworkDown, engine: vmalert, labels: {source_node: [n1, n3, n7], destination_node: n4, scope: pair, severity: warning}, from: 4m, to: 7m}
+      - {alert: PairNetworkDown, engine: vmalert, labels: {source_node: [n2, n5, n6], destination_node: n4, scope: pair, severity: warning}, from: 4m30s, to: 7m}
+    handover:
+      - {from: PairNetworkDown, from_labels: {source_node: n1, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n2, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n3, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n5}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n6}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n7}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+  early-recover-one-by-one:
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 21m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 4m, to: 22m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 4m, to: 23m}
+  early-onset45s-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0s, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 45s, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 6m, to: 24m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 25m}
+  early-onset1m30s-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0s, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 1m30s, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 7m, to: 24m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 7m30s, to: 26m}
+      - {alert: PairNetworkDown, engine: vmalert, labels: {source_node: [n1, n3, n7], destination_node: n4, scope: pair, severity: warning}, from: 6m, to: 7m30s}
+    handover:
+      - {from: PairNetworkDown, from_labels: {source_node: n1, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n3, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n7}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+  early-onset3m-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0s, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 3m, event: iptables, node: n5, direction: ingress, scope: probes, for: 20m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 8m30s, to: 26m}
+      - {alert: PairNetworkDown, engine: prometheus, labels: {source_node: [n1, n3, n7], destination_node: n4, scope: pair, severity: warning}, from: 5m30s, to: 8m30s}
+      - {alert: PairNetworkDown, engine: prometheus, labels: {source_node: [n2, n5, n6], destination_node: n4, scope: pair, severity: warning}, from: 6m, to: 8m30s}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 9m30s, to: 27m}
+      - {alert: PairNetworkDown, engine: vmalert, labels: {source_node: [n1, n3, n7], destination_node: n4, scope: pair, severity: warning}, from: 6m, to: 9m30s}
+      - {alert: PairNetworkDown, engine: vmalert, labels: {source_node: [n2, n5, n6], destination_node: n4, scope: pair, severity: warning}, from: 7m, to: 9m30s}
+    handover:
+      - {from: PairNetworkDown, from_labels: {source_node: n1, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n2, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n3, destination_node: n4}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n5}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n6}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+      - {from: PairNetworkDown, from_labels: {source_node: n4, destination_node: n7}, to: NodesUnreachable, max_gap: 1e, max_overlap: 1e}
+  early-recover-one-by-one-60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: iptables, node: n4, direction: ingress, scope: probes, for: 20m}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: probes, for: 21m}
+    expect:
+      - {alert: NodesUnreachable, engine: prometheus, labels: {scope: nodes, severity: critical}, from: 5m30s, to: 24m}
+      - {alert: NodesUnreachable, engine: vmalert, labels: {scope: nodes, severity: critical}, from: 6m30s, to: 25m}

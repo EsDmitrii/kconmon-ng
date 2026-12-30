@@ -1,0 +1,23 @@
+# A 40s break of one pair and a 3m break of another, both at 0 (neither touches the Prometheus node:
+# a cut to it also cuts the scrape, and the source's records vanish instead).
+name: verdict-pair-blip-and-outage
+description: >-
+  The fast record reacts within a window and the slow one a window later. A 40s blip fills more
+  than half of some fast window, so pair_down reads 1 for an evaluation or two; it never fills
+  half of a slow window, so pair_down_slow stays 0. The 3m outage holds both: fast from half a
+  fast window in, slow from half a slow window in, each until its window rolls past the end.
+source: alerting design 3.0, sections 2.4, 3.4 and 4.1 #20
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 10m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 40s}
+  - {at: 0, event: pair_block, a: n4, b: n5, for: 3m}
+expect:
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n4, destination_node: n5}, from: 4m30s, to: 4m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, max_over: [0s, 2m30s], value: 1}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [0s, 1m30s], to: [0s, 2m]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 0}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n4, n5], destination_node: [n4, n5]}, value: 1, from: [30s, 1m30s], to: [3m, 4m]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n4, n5], destination_node: [n4, n5]}, value: 1, from: [1m, 2m30s], to: [3m30s, 4m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

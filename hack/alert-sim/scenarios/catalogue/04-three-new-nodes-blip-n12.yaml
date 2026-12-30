@@ -1,0 +1,15 @@
+# Three nodes join at N=12 with a 4-minute datapath lag; an old node is cut both ways (probes) for 45 seconds at 2m30s.
+name: 04-three-new-nodes-blip-n12
+description: >-
+  Spec 4.1 #4 plus a sub-minute break of an established node: nothing pages.
+source: alerting design 3.0, section 4.1, entry 4; spec 2.2; re-review N2
+model: "3.0"
+cluster: {nodes: 12}
+timeline:
+  - {at: 0, event: node_add, node: n10, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_add, node: n11, pull: 60s, cni_delay: 4m}
+  - {at: 0, event: node_add, node: n12, pull: 60s, cni_delay: 4m}
+  - {at: 2m30s, event: iptables, node: n05, direction: both, scope: probes, for: 45s}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

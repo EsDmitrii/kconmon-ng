@@ -1,5 +1,5 @@
 // types.ts — the browser's view of the Console API.
-import type { components } from "./api-types";
+import type { components, operations } from "./api-types";
 
 export type Target = components["schemas"]["Target"];
 export type TargetKind = components["schemas"]["TargetKind"];
@@ -49,7 +49,8 @@ export type MTRHop = components["schemas"]["MTRHop"];
 export type Enrichment = components["schemas"]["Enrichment"];
 export type PathSnapshot = components["schemas"]["PathSnapshot"];
 export type PathSnapshotPage = components["schemas"]["PathSnapshotPage"];
-/** One recorded trace of a route — its own clock, its own hops. */
+export type TraceTrigger = components["schemas"]["TraceTrigger"];
+export type EpisodeTrace = components["schemas"]["EpisodeTrace"];
 export type PathTrace = components["schemas"]["PathTrace"];
 export type PathTracePage = components["schemas"]["PathTraceList"];
 
@@ -145,6 +146,7 @@ export interface AuditQuery {
 /* Two things about these shapes are contracts rather than incidental typing, and the Settings page leans on both. */
 export type Webhook = components["schemas"]["Webhook"];
 export type WebhookEvent = components["schemas"]["WebhookEvent"];
+export type WebhookFormat = components["schemas"]["WebhookFormat"];
 export type WebhookRequest = components["schemas"]["WebhookRequest"];
 export type WebhookList = components["schemas"]["WebhookList"];
 
@@ -330,25 +332,7 @@ export type RunStatus = "pending" | "running" | "succeeded" | "failed" | "partia
 export const RUN_TERMINAL_STATUSES: RunStatus[] = ["succeeded", "failed", "partial", "cancelled"];
 
 // RunCreateRequest is POST /api/v1/runs's body (internal/console/httpapi runCreateRequest).
-export interface RunCreateRequest {
-  type: CheckType;
-  plane?: string;
-  sources?: string[];
-  destinations?: string[];
-  timeoutNs?: number;
-  destinationKind?: DestinationKind;
-  destinationTargetId?: string;
-  destinationAddress?: string;
-  /** Absent or 0 probes each pair ONCE (an instant run, the default). */
-  durationNs?: number;
-  /**
-   * The cadence between one pair's probes. Absent or 0 lets the console derive
-   * it (duration/500, floored at 5s, stretched to one round for a slow check
-   * type) — which is what "Auto" posts and what every run did before the field
-   * existed. Bounded to [1s, durationNs]; outside that the server answers 422.
-   */
-  sampleIntervalNs?: number;
-}
+export type RunCreateRequest = components["schemas"]["RunCreateRequest"];
 
 // RunCreateResponse mirrors POST /api/v1/runs's 202 body (httpapi runCreateResponse).
 export interface RunCreateResponse {
@@ -414,21 +398,10 @@ export interface RunSummary {
   pairFailed: number;
 }
 
-// RunResult mirrors httpapi's runResultResponse: one row of GET
-// /api/v1/runs/{id}'s "results" array.
-export interface RunResult {
-  sourceNode: string;
-  destinationNode: string;
-  success: boolean;
-  durationNs: number;
-  error?: string;
+// Keep the check-specific payload opaque until the browser decodes it.
+export type RunResult = Omit<components["schemas"]["RunResult"], "result"> & {
   result?: unknown;
-  recordedAt: string;
-  /** 0-based probe number within this pair. Always 0 for an instant run;
-   *  0..n-1 for an interval run. (sourceNode, destinationNode, sampleSeq)
-   *  identifies one sample. */
-  sampleSeq: number;
-}
+};
 
 // RunDetail mirrors httpapi's runDetailResponse -- the run plus its per-pair results.
 export interface RunDetail extends RunSummary {
@@ -445,13 +418,12 @@ export interface RunPage {
   nextCursor: string;
 }
 
-// RunQuery is the browser-side request shape for GET /api/v1/runs.
-export interface RunQuery {
+// Diagnostics stores both filters as strings.
+type ListRunsQuery = NonNullable<operations["listRuns"]["parameters"]["query"]>;
+export type RunQuery = Omit<ListRunsQuery, "type" | "status"> & {
   type?: string;
   status?: string;
-  cursor?: string;
-  limit?: number;
-}
+};
 
 // RunProgressFrame mirrors checks.progressFrame -- one per-pair frame on
 // run:{id}, states dispatched -> succeeded|failed|timeout.

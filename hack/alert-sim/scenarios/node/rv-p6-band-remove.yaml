@@ -1,0 +1,52 @@
+# Reviewer probe (p6-review), harvested on 15.11 for the battery.
+# Red on integ 939374d (episode oracle): base prometheus: NodeNetworkDown ends at 12m, want 40m30s..42m
+# [node=n5]; PairNetworkDown unexpected [source_node=n5,destination_node=n2] 23m..41m; PairNetworkDown
+# unexpected [source_node=n5,destination_node=n3] 23m..41m; PairNetworkDown unexpected
+# [source_node=n2,destination_node=n5] 23m..41m; PairNetworkDown unexpected
+# [source_node=n3,destination_node=n5] 23m..41m; base vmalert: NodeNetworkDown ends at 13m, want
+# 40m30s..42m [node=n5]; PairNetworkDown unexpected [source_node=n5,destination_node=n2] 23m30s..41m30s;
+# PairNetworkDown unexpected [source_node=n5,destination_node=n3] 23m30s..41m30s; PairNetworkDown
+# unexpected [source_node=n2,destination_node=
+name: rv-p6-band-remove
+description: 'Spec 2.2: removing a node is planned and pages nothing. n5''s NodeNetworkDown holds through its band; the removal
+  of a cut peer must not end it and page the remaining cut pairs.'
+source: 'harvested from persist/probes/p6-review/c3/tree/hack/alert-sim/scenarios/zp6c3/band-remove.yaml (was: P6 review circle
+  3 probe)'
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  duration: 50m
+timeline:
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 40m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+- {at: 15m, event: node_remove, node: n1}
+expect:
+- alert: NodeNetworkDown
+  labels: {node: n5, scope: node, severity: critical}
+  from: [5m, 6m30s]
+  to: [40m30s, 42m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodeNetworkDown
+      labels: {node: n5, scope: node, severity: critical}
+      from: [6m, 9m]
+      to: [41m, 44m]
+  strict:
+    timeline:
+    - at: 0
+      event: pair_block
+      a: n5
+      b: [n1, n2, n3, n4]
+      for: 40m
+    - {at: 15m, event: node_remove, node: n1}
+row: P6

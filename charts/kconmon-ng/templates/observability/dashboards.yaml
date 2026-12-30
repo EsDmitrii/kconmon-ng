@@ -1,13 +1,19 @@
 {{- if .Values.dashboards.enabled }}
 {{- $top := . }}
+{{- /* A --reuse-values upgrade over 2.5.2 values carries no kinds and no grafanaDashboard block. */}}
+{{- $kinds := .Values.dashboards.kinds | default (list "ConfigMap") }}
+{{- $op := .Values.dashboards.grafanaDashboard | default dict }}
 {{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
 {{- $name := base $path | trimSuffix ".json" }}
+{{- /* The base is truncated, not the whole name: the dashboard name is what keeps the three apart. */}}
+{{- $objName := printf "%s-dashboard-%s" (include "kconmon-ng.fullname" $top | trunc (int (sub 52 (len $name))) | trimSuffix "-") $name }}
+{{- $json := $top.Files.Get $path | replace "kconmon_ng_" (printf "%s_" $top.Values.config.metricsPrefix) }}
+{{- if has "ConfigMap" $kinds }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  {{- /* The base is truncated, not the whole name: the dashboard name is what keeps the three apart. */}}
-  name: {{ printf "%s-dashboard-%s" (include "kconmon-ng.fullname" $top | trunc (int (sub 52 (len $name))) | trimSuffix "-") $name }}
+  name: {{ $objName }}
   {{- with $.Values.dashboards.namespace }}
   namespace: {{ . }}
   {{- end }}
@@ -29,6 +35,47 @@ metadata:
     {{- end }}
 data:
   {{ base $path }}: |
-{{ $top.Files.Get $path | replace "kconmon_ng_" (printf "%s_" $top.Values.config.metricsPrefix) | indent 4 }}
+{{ $json | indent 4 }}
+{{- end }}
+{{- if has "GrafanaDashboard" $kinds }}
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: {{ $objName }}
+  {{- with $.Values.dashboards.namespace }}
+  namespace: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "kconmon-ng.labels" $top | nindent 4 }}
+    app.kubernetes.io/component: dashboard
+    {{- with $.Values.dashboards.extraLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $.Values.dashboards.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  instanceSelector:
+    {{- with $op.instanceSelector }}
+    {{- toYaml . | nindent 4 }}
+    {{- else }} {}
+    {{- end }}
+  {{- if $op.allowCrossNamespaceImport }}
+  allowCrossNamespaceImport: true
+  {{- end }}
+  {{- /* The operator refuses folder next to folderUID. */}}
+  {{- if $op.folderUID }}
+  folderUID: {{ $op.folderUID | quote }}
+  {{- else if $.Values.dashboards.folder }}
+  folder: {{ $.Values.dashboards.folder | quote }}
+  {{- end }}
+  {{- with $op.resyncPeriod }}
+  resyncPeriod: {{ . | quote }}
+  {{- end }}
+  json: |
+{{ $json | indent 4 }}
+{{- end }}
 {{- end }}
 {{- end }}

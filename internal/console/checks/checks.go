@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	appconfig "github.com/EsDmitrii/kconmon-ng/internal/config"
 	"github.com/EsDmitrii/kconmon-ng/internal/model"
 )
 
@@ -29,16 +30,22 @@ const (
 	// is still running.
 	mtrMinPerPairTimeout = 90 * time.Second
 
-	/* udpMinPerPairTimeout is the floor a UDP pair gets, for the same reason MTR has one: the probe
-	   waits out a full read deadline PER LOST PACKET, so its worst case is packets x timeout — with
-	   the chart's own defaults (packets: 5, timeout: 250ms) that is 1.25s, already past the 1s floor
-	   an unspecified diagnostic timeout is clamped to. A pair losing everything is exactly the pair
-	   an operator started the run to look at, and it came back as "dispatch timed out" instead of
-	   "100% loss": the measurement replaced by a report that the machinery failed.
+	/* udpMinPerPairTimeout is the floor a UDP pair gets, for the same reason MTR has one: a probe of
+	   a pair that loses every packet runs to its burst deadline, at most packets x packetGap +
+	   probeTimeout. With the chart's own defaults (5 x 20ms + 1s) that is 1.1s, already past the 1s
+	   floor an unspecified diagnostic timeout is clamped to. A pair losing everything is exactly the
+	   pair an operator started the run to look at, and it came back as "dispatch timed out" instead
+	   of "100% loss": the measurement replaced by a report that the machinery failed.
 
 	   5s covers the shipped defaults with room for a slow agent and its task semaphore; an operator
 	   who configures a wider probe can still ask for more. */
 	udpMinPerPairTimeout = 5 * time.Second
+
+	/* tcpMinPerPairTimeout is the same floor for TCP: a probe of a dead or silent peer runs to the
+	   agent's tcp timeout, one deadline for the connect and /readyz. The console cannot read an
+	   agent's config, so the floor is the agent default plus room for a slow agent and its task
+	   semaphore; an operator who configured a longer tcp timeout asks for more. */
+	tcpMinPerPairTimeout = appconfig.DefaultTCPTimeout + 2*time.Second
 
 	/* pmtuMinPerPairTimeout is the same floor for the path MTU probe. On a black hole the search
 	   waits out a read deadline per lost datagram: both full-size attempts, up to 16 bisection steps
@@ -125,6 +132,9 @@ var (
 	// ErrInvalidPlane is returned when Spec.Plane names a plane other than PodPlane; its text is the
 	// whole rule, so callers pass it through as the detail.
 	ErrInvalidPlane = errors.New(`plane must be "pod": agents probe the pod network only`)
+	// ErrCyclesOutOfRange is returned when Spec.Cycles is set on a type other than mtr, is outside
+	// 1..MaxMTRCycles, or would not finish inside the per-pair timeout.
+	ErrCyclesOutOfRange = errors.New("mtr cycles out of range")
 	// ErrDurationOutOfRange is returned when Spec.Duration is non-zero but
 	// outside [MinRunDuration, MaxRunDuration]. Refused rather than clamped --
 	// see Spec.Duration's own comment for why a duration is not a timeout.
@@ -283,6 +293,8 @@ type Spec struct {
 	// address.
 	TypedDestinations []Destination `json:",omitempty"`
 	Timeout           time.Duration // per pair; clamped to [1s, 120s]
+	// Cycles is how many cycles an mtr traces (uplink card 4.3); 0 is the agent's default of 10.
+	Cycles int `json:",omitempty"`
 	// `omitempty` is load-bearing.
 	Duration time.Duration `json:",omitempty"`
 
@@ -584,6 +596,9 @@ func clampTimeoutFor(checkType string, d time.Duration) time.Duration {
 	if checkType == string(model.CheckUDP) && out < udpMinPerPairTimeout {
 		return udpMinPerPairTimeout
 	}
+	if checkType == string(model.CheckTCP) && out < tcpMinPerPairTimeout {
+		return tcpMinPerPairTimeout
+	}
 	if checkType == string(model.CheckPMTU) && out < pmtuMinPerPairTimeout {
 		return pmtuMinPerPairTimeout
 	}
@@ -600,4 +615,33 @@ func clampTimeout(d time.Duration) time.Duration {
 	default:
 		return d
 	}
+}
+
+// MaxMTRCycles is the most cycles an on-demand mtr may ask for, the controller's cap: 100 cycles
+// take about 103s and fit the 120s per-pair timeout.
+const MaxMTRCycles = 100
+
+// mtrCycleBudget is what one cycle and the trace's tail cost against the per-pair timeout, the
+// controller's own arithmetic (one 1s interval per cycle, about 3s for the last probe's wait).
+const (
+	mtrCycleTime  = time.Second
+	mtrCycleSlack = 3 * time.Second
+)
+
+// ValidateCycles refuses a cycle count the controller would refuse, before any pair is dispatched:
+// an mtr of n cycles needs about n+3 seconds of its per-pair timeout.
+func ValidateCycles(checkType string, cycles int, perPairTimeout time.Duration) error {
+	switch {
+	case cycles == 0:
+		return nil
+	case checkType != string(model.CheckMTR):
+		return fmt.Errorf("%w: cycles applies to mtr only", ErrCyclesOutOfRange)
+	case cycles < 0 || cycles > MaxMTRCycles:
+		return fmt.Errorf("%w: cycles must be 1..%d", ErrCyclesOutOfRange, MaxMTRCycles)
+	}
+	if need := time.Duration(cycles)*mtrCycleTime + mtrCycleSlack; need > perPairTimeout {
+		return fmt.Errorf("%w: %d cycles take about %ds, more than the %ds timeout per pair",
+			ErrCyclesOutOfRange, cycles, int(need/time.Second), int(perPairTimeout/time.Second))
+	}
+	return nil
 }

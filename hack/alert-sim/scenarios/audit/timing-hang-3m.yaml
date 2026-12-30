@@ -1,0 +1,10 @@
+# Node hang 3m, the node comes back with its agent.
+name: timing-hang-3m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 3m, restart_after: 0s}
+expect_silent: true

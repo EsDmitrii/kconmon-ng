@@ -1,0 +1,32 @@
+# Reviewer probe (fable-behaviour), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+name: rv-fable-fb-kubelet-dead-then-podnet
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: 0
+  event: kubelet_down
+  node: n5
+- at: 10m
+  event: pod_net_down
+  node: n5
+  for: 25m
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-kubelet-dead-then-podnet.yaml
+expect:
+- alert: NodeLost
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: warning
+  from:
+  - 13m30s
+  - 14m
+  to:
+  - 34m30s
+  - 35m

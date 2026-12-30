@@ -1,0 +1,925 @@
+# Unit tests of the kconmon-verdicts records in the render render-and-test.sh tests: resolution 15s, so
+# a 1m fast window, a 2m slow one and a 30s episode window; evaluationInterval 30s; every checker on.
+# hack/alert-sim/scenarios/verdicts/ runs the same records against modelled incidents, in more renders
+# (60s resolution, ICMP off); this file pins the exact values and label sets on hand-made counters.
+# Every series has 41 samples, 0 to 10m; the incidents start after the 5m sample.
+rule_files:
+  - RULES_FILE
+
+evaluation_interval: 30s
+
+tests:
+  # ── pair records: a probes b (healthy), c (blackholed), d (agent down: refused, ICMP fine), e (every
+  #    UDP write fails), f (half of TCP and ICMP probes fail from the start: 0.5 is not above 0.5), j (a
+  #    TCP DROP: timeouts, ICMP fine), k (TCP refused and pings lost: an iptables REJECT cut);
+  #    l m q n o v w fail steady shares of ten probes a scrape on each side of a threshold, x stopped
+  #    moving (a peer that left the plan keeps its counters), y is throttled from the start, r gets
+  #    readiness timeouts with pings lost (connected, so the path works), u starves once at 5m15s ──
+  #    g and i starve (sched latency, PSI) and h sits exactly on the throttling threshold (not above) ──
+  - interval: 15s
+    input_series:
+      # yamllint disable rule:line-length
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x20 300x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="refused"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x20 300x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x20 300x20'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x20 300x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+2x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+2x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '0+2x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+2x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+2x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="refused"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="refused"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+4x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="refused"}'
+        values: '0+6x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="refused"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+9x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+1x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="refused"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+7.5x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+2.5x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="readiness_timeout"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0+10x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '60x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '60x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="success"}'
+        values: '60x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '3x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '300x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="a",destination_node="x",source_zone="z1",destination_zone="z2",node="a",pod="agent-a",instance="10.0.0.47:9091",job="kconmon-ng-agent"}'
+        values: '290x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="y",destination_node="b",source_zone="z2",destination_zone="z2",node="y",pod="agent-y",instance="10.0.0.21:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2",node="u",pod="agent-u",instance="10.0.0.17:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent"}'
+        values: '0+15x20 300x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2",node="g",pod="agent-g",instance="10.0.0.3:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_udp_results_total{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2",node="h",pod="agent-h",instance="10.0.0.4:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",reason="unreachable"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_udp_packets_sent_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent"}'
+        values: '0+15x40'
+      - series: 'kconmon_ng_udp_packets_received_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent"}'
+        values: '0+15x20 300x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_udp_results_total{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2",node="i",pod="agent-i",instance="10.0.0.5:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_agent_sched_latency_p99_seconds{source_node="a",node="a",pod="agent-a",job="kconmon-ng-agent"}'
+        values: '0.0004x40'
+      - series: 'kconmon_ng_agent_cpu_throttled_ratio{source_node="a",node="a",pod="agent-a",job="kconmon-ng-agent"}'
+        values: '0x40'
+      - series: 'kconmon_ng_agent_cpu_pressure_some_ratio{source_node="a",node="a",pod="agent-a",job="kconmon-ng-agent"}'
+        values: '0.02x40'
+      - series: 'kconmon_ng_agent_sched_latency_p99_seconds{source_node="g",node="g",pod="agent-g",job="kconmon-ng-agent"}'
+        values: '0.0004x20 0.2x20'
+      - series: 'kconmon_ng_agent_cpu_throttled_ratio{source_node="g",node="g",pod="agent-g",job="kconmon-ng-agent"}'
+        values: '0x40'
+      - series: 'kconmon_ng_agent_cpu_pressure_some_ratio{source_node="g",node="g",pod="agent-g",job="kconmon-ng-agent"}'
+        values: '0.02x40'
+      - series: 'kconmon_ng_agent_sched_latency_p99_seconds{source_node="h",node="h",pod="agent-h",job="kconmon-ng-agent"}'
+        values: '0.0004x40'
+      - series: 'kconmon_ng_agent_cpu_throttled_ratio{source_node="h",node="h",pod="agent-h",job="kconmon-ng-agent"}'
+        values: '0.5x40'
+      - series: 'kconmon_ng_agent_cpu_pressure_some_ratio{source_node="h",node="h",pod="agent-h",job="kconmon-ng-agent"}'
+        values: '0.02x40'
+      - series: 'kconmon_ng_agent_sched_latency_p99_seconds{source_node="i",node="i",pod="agent-i",job="kconmon-ng-agent"}'
+        values: '0.0004x40'
+      - series: 'kconmon_ng_agent_cpu_throttled_ratio{source_node="i",node="i",pod="agent-i",job="kconmon-ng-agent"}'
+        values: '0x40'
+      - series: 'kconmon_ng_agent_cpu_pressure_some_ratio{source_node="i",node="i",pod="agent-i",job="kconmon-ng-agent"}'
+        values: '0.02x20 0.6x20'
+      - series: 'kconmon_ng_agent_sched_latency_p99_seconds{source_node="y",node="y",pod="agent-y",job="kconmon-ng-agent"}'
+        values: '0.0004x40'
+      - series: 'kconmon_ng_agent_cpu_throttled_ratio{source_node="y",node="y",pod="agent-y",job="kconmon-ng-agent"}'
+        values: '0.6x40'
+      - series: 'kconmon_ng_agent_cpu_pressure_some_ratio{source_node="y",node="y",pod="agent-y",job="kconmon-ng-agent"}'
+        values: '0.02x40'
+      - series: 'kconmon_ng_agent_sched_latency_p99_seconds{source_node="u",node="u",pod="agent-u",job="kconmon-ng-agent"}'
+        values: '0.0004x20 0.0004 0.2 0.0004x18'
+      - series: 'kconmon_ng_agent_cpu_throttled_ratio{source_node="u",node="u",pod="agent-u",job="kconmon-ng-agent"}'
+        values: '0x40'
+      - series: 'kconmon_ng_agent_cpu_pressure_some_ratio{source_node="u",node="u",pod="agent-u",job="kconmon-ng-agent"}'
+        values: '0.02x40'
+      # yamllint enable rule:line-length
+    promql_expr_test:
+      # Before the incidents every pair reads 0 but the steady 0.6/0.6 one, and a starving source
+      # is not starving yet.
+      - expr: 'kconmon:pair_down:bool'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="g",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="i",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      # Network verdict: TCP timeouts (or unreachable) and ICMP loss over half the window. The
+      # agent-down pair and the TCP DROP have ICMP and are no network event, refused with pings lost
+      # is (a REJECT cut), and the half-failing pair is not above 0.5. Each share must be above its
+      # threshold: 0.4 of TCP or of ICMP is not, 0.6 of both is. x has no probes, y is throttled:
+      # neither has any record.
+      # g and i starve, so none of their pairs has any record at all.
+      - expr: 'kconmon:pair_down:bool'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down:bool{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      - expr: 'kconmon:pair_down_slow:bool'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_down_slow:bool{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      # The slow window still holds a minute of the healthy past at 5m30s; the fast one does not.
+      - expr: 'kconmon:pair_down_slow:bool{destination_node="c"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'kconmon:pair_down_slow:bool{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 0
+      - expr: 'kconmon:pair_down:bool{destination_node="c"}'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'kconmon:pair_down:bool{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 1
+      # Agent verdict: TCP fails whatever the reason on more than half the probes (0.4 does not, 0.6
+      # does) while fewer than a fifth of the pings are lost (0.1 is alive, 0.25 is not).
+      - expr: 'kconmon:pair_tcp_only_down:bool'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="l",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="m",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="q",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="n",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="o",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="v",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="w",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="r",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_tcp_only_down:bool{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      # Loss from the packet counters; a pair that sent nothing in the window has no ratio.
+      - expr: 'kconmon:pair_udp_loss:ratio_fast'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: 'kconmon:pair_udp_loss:ratio_fast{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      # The 15m window still holds the packets a -> e sent before its writes failed: no loss. a -> c
+      # lost the 300 packets of the last 5m of the 420 sent since 0 (rounded, the engines differ in
+      # the last digits; `* 1` because MetricsQL keeps the metric name on round() as well).
+      - expr: 'round(kconmon:pair_loss:ratio_15m, 0.001) * 1'
+        eval_time: 7m
+        exp_samples:
+          - labels: '{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 0.286
+          - labels: '{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 0.286
+          - labels: '{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      # Probe failures over all probes: a -> d fails TCP and UDP of three, a -> e only UDP (its
+      # probes fail although they never reach the packet counters), a -> f 2+2 of 4+4+3 probes.
+      - expr: 'round(kconmon:pair_fail:ratio_fast, 0.001) * 1'
+        eval_time: 7m
+        exp_samples:
+          - labels: '{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: '{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 0.667
+          - labels: '{source_node="a",destination_node="e",source_zone="z1",destination_zone="z2"}'
+            value: 0.333
+          - labels: '{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0.364
+          - labels: '{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0.333
+          - labels: '{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 0.667
+          - labels: '{source_node="h",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      # A pair whose counters stopped (no probes in the window) and a throttled source have no record
+      # at all, not a 0.
+      - expr: 'count by (__name__) ({__name__=~"kconmon:pair_.*", destination_node=~"x|b", source_node=~"a|y"})'
+        eval_time: 7m
+        exp_samples:
+          - labels: '{__name__="kconmon:pair_down:bool"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_down_slow:bool"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_fail:ratio_fast"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_loss:ratio_15m"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_tcp_only_down:bool"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_udp_loss:ratio_fast"}'
+            value: 1
+      - expr: 'kconmon:pair_down:bool{source_node="y"}'
+        eval_time: 4m
+        exp_samples: []
+      # u starved at 5m15s only: at 6m30s that is outside the fast window and inside the slow one (at
+      # 7m too, so u is in the fast lists there and not in the slow one or the 15m loss).
+      - expr: 'kconmon:pair_down:bool{source_node="u"}'
+        eval_time: 6m30s
+        exp_samples:
+          - labels: 'kconmon:pair_down:bool{source_node="u",destination_node="b",source_zone="z2",destination_zone="z2"}'
+            value: 0
+      - expr: 'kconmon:pair_down_slow:bool{source_node="u"}'
+        eval_time: 6m30s
+        exp_samples: []
+      # The records hold the four pair labels and nothing of the scrape target.
+      - expr: 'count by (__name__) ({__name__=~"kconmon:pair_.*", source_node="a", destination_node="c"})'
+        eval_time: 7m
+        exp_samples:
+          - labels: '{__name__="kconmon:pair_down:bool"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_down_slow:bool"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_fail:ratio_fast"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_loss:ratio_15m"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_tcp_only_down:bool"}'
+            value: 1
+          - labels: '{__name__="kconmon:pair_udp_loss:ratio_fast"}'
+            value: 1
+      # Alerts read records through kconmon-ng.rec; `* 1` because MetricsQL keeps the metric name on
+      # max_over_time and PromQL drops it, so one expectation serves both engines.
+      - expr: 'max_over_time(kconmon:pair_udp_loss:ratio_fast{source_node="a"}[1m:30s]) * 1'
+        eval_time: 7m
+        exp_samples:
+          - labels: '{source_node="a",destination_node="b",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="c",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: '{source_node="a",destination_node="d",source_zone="z1",destination_zone="z2"}'
+            value: 1
+          - labels: '{source_node="a",destination_node="f",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="j",source_zone="z1",destination_zone="z2"}'
+            value: 0
+          - labels: '{source_node="a",destination_node="k",source_zone="z1",destination_zone="z2"}'
+            value: 0
+  # ── node_episode over the 30s episode window: from 5m r answers nothing (its own series are gone),
+  #    p loses two of its four outbound pairs (half, not a majority), t one of its two, u is reached
+  #    by one pair only and that one fails (fewer than two pairs in the direction: no verdict), z
+  #    loses two of its three outbound pairs (a majority) ──
+  - interval: 15s
+    input_series:
+      # yamllint disable rule:line-length
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="q",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="q",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="q",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="q",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="s",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="s",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="s",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="s",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="q",destination_node="p",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="q",destination_node="p",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="q",destination_node="p",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="q",destination_node="p",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="q",destination_node="s",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="q",destination_node="s",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="q",destination_node="s",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="q",destination_node="s",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s",destination_node="p",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s",destination_node="p",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s",destination_node="p",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s",destination_node="p",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s",destination_node="q",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s",destination_node="q",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s",destination_node="q",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s",destination_node="q",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="t",destination_node="q",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="t",destination_node="q",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="t",destination_node="q",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="t",destination_node="q",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="z",destination_node="s",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="z",destination_node="s",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="z",destination_node="s",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x40'
+      - series: 'kconmon_ng_icmp_results_total{source_node="z",destination_node="s",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x40'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="r",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="r",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="p",destination_node="r",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="r",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="r",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="q",destination_node="r",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="q",destination_node="r",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="q",destination_node="r",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="q",destination_node="r",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="q",destination_node="r",source_zone="z1",destination_zone="z1",node="q",pod="agent-q",instance="10.0.0.13:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s",destination_node="r",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s",destination_node="r",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="s",destination_node="r",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s",destination_node="r",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s",destination_node="r",source_zone="z1",destination_zone="z1",node="s",pod="agent-s",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="t",destination_node="p",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="t",destination_node="p",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="t",destination_node="p",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="t",destination_node="p",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="t",destination_node="p",source_zone="z1",destination_zone="z1",node="t",pod="agent-t",instance="10.0.0.16:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="u",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="p",destination_node="u",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="p",destination_node="u",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="u",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="p",destination_node="u",source_zone="z1",destination_zone="z1",node="p",pod="agent-p",instance="10.0.0.12:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="z",destination_node="p",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="z",destination_node="p",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="z",destination_node="p",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="z",destination_node="p",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="z",destination_node="p",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_results_total{source_node="z",destination_node="q",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_tcp_results_total{source_node="z",destination_node="q",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="z",destination_node="q",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '_x21 3+3x19'
+      - series: 'kconmon_ng_icmp_results_total{source_node="z",destination_node="q",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0+3x20 60x20'
+      - series: 'kconmon_ng_icmp_results_total{source_node="z",destination_node="q",source_zone="z1",destination_zone="z1",node="z",pod="agent-z",instance="10.0.0.22:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '0x20 3+3x19'
+      # yamllint enable rule:line-length
+    promql_expr_test:
+      # Every node with pairs has the record, 0 while quiet.
+      - expr: 'kconmon:node_episode:bool'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'kconmon:node_episode:bool{node="p"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="q"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="r"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="t"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="u"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="z"}'
+            value: 0
+      - expr: 'kconmon:node_episode:bool'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'kconmon:node_episode:bool{node="p"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="q"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="r"}'
+            value: 1
+          - labels: 'kconmon:node_episode:bool{node="s"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="t"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="u"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="z"}'
+            value: 1
+      # The window is 30s: the episode starts within one evaluation and ends with the failures.
+      - expr: 'kconmon:node_episode:bool{node="r"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'kconmon:node_episode:bool{node="r"}'
+            value: 1
+  # ── node_episode is taken at every 15s step of the 30s evaluation over 45s of data: g and h each
+  #    lose a 30s break that straddles two evaluations (scrape intervals failing 1, 3, 1 of 3 probes for
+  #    g; 3, 3 for h, both from 5m15s), which neither evaluation instant alone sees as a majority in
+  #    one engine or the other. Each has two checkers, each checker one pair (below episodeMinPairs) ──
+  - interval: 15s
+    input_series:
+      # yamllint disable rule:line-length
+      - series: 'kconmon_ng_tcp_results_total{source_node="s1",destination_node="g",source_zone="z1",destination_zone="z1",node="s1",pod="agent-s1",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 65 65 67 70 73 76 79 82 85 88 91 94 97 100 103 106 109 112 115'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s1",destination_node="g",source_zone="z1",destination_zone="z1",node="s1",pod="agent-s1",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 8 11 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s1",destination_node="g",source_zone="z1",destination_zone="z1",node="s1",pod="agent-s1",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 65 65 67 70 73 76 79 82 85 88 91 94 97 100 103 106 109 112 115'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s1",destination_node="g",source_zone="z1",destination_zone="z1",node="s1",pod="agent-s1",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 8 11 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="s1",destination_node="g",source_zone="z1",destination_zone="z1",node="s1",pod="agent-s1",instance="10.0.0.15:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 8 11 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s2",destination_node="g",source_zone="z1",destination_zone="z1",node="s2",pod="agent-s2",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 65 65 67 70 73 76 79 82 85 88 91 94 97 100 103 106 109 112 115'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s2",destination_node="g",source_zone="z1",destination_zone="z1",node="s2",pod="agent-s2",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 8 11 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s2",destination_node="g",source_zone="z1",destination_zone="z1",node="s2",pod="agent-s2",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 65 65 67 70 73 76 79 82 85 88 91 94 97 100 103 106 109 112 115'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s2",destination_node="g",source_zone="z1",destination_zone="z1",node="s2",pod="agent-s2",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 8 11 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="s2",destination_node="g",source_zone="z1",destination_zone="z1",node="s2",pod="agent-s2",instance="10.0.0.15:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 8 11 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12 12'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s3",destination_node="h",source_zone="z1",destination_zone="z1",node="s3",pod="agent-s3",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 63 63 66 69 72 75 78 81 84 87 90 93 96 99 102 105 108 111 114'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s3",destination_node="h",source_zone="z1",destination_zone="z1",node="s3",pod="agent-s3",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s3",destination_node="h",source_zone="z1",destination_zone="z1",node="s3",pod="agent-s3",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 63 63 66 69 72 75 78 81 84 87 90 93 96 99 102 105 108 111 114'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s3",destination_node="h",source_zone="z1",destination_zone="z1",node="s3",pod="agent-s3",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="s3",destination_node="h",source_zone="z1",destination_zone="z1",node="s3",pod="agent-s3",instance="10.0.0.15:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s4",destination_node="h",source_zone="z1",destination_zone="z1",node="s4",pod="agent-s4",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 63 63 66 69 72 75 78 81 84 87 90 93 96 99 102 105 108 111 114'
+      - series: 'kconmon_ng_tcp_results_total{source_node="s4",destination_node="h",source_zone="z1",destination_zone="z1",node="s4",pod="agent-s4",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s4",destination_node="h",source_zone="z1",destination_zone="z1",node="s4",pod="agent-s4",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="success"}'
+        values: '0 3 6 9 12 15 18 21 24 27 30 33 36 39 42 45 48 51 54 57 60 63 63 63 66 69 72 75 78 81 84 87 90 93 96 99 102 105 108 111 114'
+      - series: 'kconmon_ng_icmp_results_total{source_node="s4",destination_node="h",source_zone="z1",destination_zone="z1",node="s4",pod="agent-s4",instance="10.0.0.15:9091",job="kconmon-ng-agent",result="fail"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+      - series: 'kconmon_ng_tcp_failures_total{source_node="s4",destination_node="h",source_zone="z1",destination_zone="z1",node="s4",pod="agent-s4",instance="10.0.0.15:9091",job="kconmon-ng-agent",reason="timeout"}'
+        values: '7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 7 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+      # yamllint enable rule:line-length
+    promql_expr_test:
+      - expr: 'kconmon:node_episode:bool'
+        eval_time: 6m
+        exp_samples:
+          - labels: 'kconmon:node_episode:bool{node="g"}'
+            value: 1
+          - labels: 'kconmon:node_episode:bool{node="h"}'
+            value: 1
+          - labels: 'kconmon:node_episode:bool{node="s1"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s2"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s3"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s4"}'
+            value: 0
+      - expr: 'kconmon:node_episode:bool'
+        eval_time: 4m
+        exp_samples:
+          - labels: 'kconmon:node_episode:bool{node="g"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="h"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s1"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s2"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s3"}'
+            value: 0
+          - labels: 'kconmon:node_episode:bool{node="s4"}'
+            value: 0

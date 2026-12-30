@@ -193,7 +193,7 @@ func TestControllerWiresSparsePlanIntoFanout(t *testing.T) {
 	cfg.Controller.LeaderElection = false
 	cfg.Topology = config.TopologyConfig{
 		Mode:   config.TopologyModeSparse,
-		Sparse: config.SparseTopologyConfig{RingDegree: 1, ZoneChords: 0},
+		Sparse: config.SparseTopologyConfig{ProbersPerNode: 2},
 	}
 
 	c := New(cfg)
@@ -201,39 +201,42 @@ func TestControllerWiresSparsePlanIntoFanout(t *testing.T) {
 
 	registerAgent(t, c.grpcServer, "agent-a", "node-1", "10.0.0.1")
 	registerAgent(t, c.grpcServer, "agent-b", "node-2", "10.0.0.2")
-	resp := registerAgent(t, c.grpcServer, "agent-c", "node-3", "10.0.0.3")
+	registerAgent(t, c.grpcServer, "agent-c", "node-3", "10.0.0.3")
+	resp := registerAgent(t, c.grpcServer, "agent-d", "node-4", "10.0.0.4")
 
-	// Ring by node name with degree 1: node-1->node-2->node-3->node-1.
-	if got := peerIDs(resp.GetPeers()); !equalIDs(got, []string{"agent-a"}) {
-		t.Fatalf("sparse Register peers = %v, want [agent-a]", got)
+	// probersPerNode 2 over four nodes: two targets each, a strict subset of the three peers.
+	want := meshplan.Build(c.registry.GetAll(), cfg.Topology)
+	if got := peerIDs(resp.GetPeers()); !equalIDs(got, want["agent-d"]) || len(got) != 2 {
+		t.Fatalf("sparse Register peers = %v, want the plan's %v", got, want["agent-d"])
 	}
 
 	plan := c.ProbePlan()
 	if plan == nil {
 		t.Fatal("ProbePlan is nil in sparse mode with agents registered")
 	}
-	if !equalIDs(plan["agent-a"], []string{"agent-b"}) ||
-		!equalIDs(plan["agent-b"], []string{"agent-c"}) ||
-		!equalIDs(plan["agent-c"], []string{"agent-a"}) {
-		t.Fatalf("ProbePlan = %v, want the degree-1 ring", plan)
+	for id, peers := range want {
+		if !equalIDs(plan[id], peers) {
+			t.Fatalf("ProbePlan = %v, want %v", plan, want)
+		}
 	}
 
 	// The coalesced broadcast delivers the PLANNED subset, not the full snapshot.
 	stream := subscribePeers(t, c.grpcServer, "agent-a")
-	registerAgent(t, c.grpcServer, "agent-d", "node-4", "10.0.0.4")
+	registerAgent(t, c.grpcServer, "agent-e", "node-5", "10.0.0.5")
 	got := drainPeerUpdates(stream, 10*c.grpcServer.peerBroadcastWindow)
 	if len(got) == 0 {
 		t.Fatal("registration never reached the watcher")
 	}
-	if final := peerIDs(got[len(got)-1].GetPeers()); !equalIDs(final, []string{"agent-b"}) {
-		t.Fatalf("broadcast peers for agent-a = %v, want [agent-b]", final)
+	want = meshplan.Build(c.registry.GetAll(), cfg.Topology)
+	if final := peerIDs(got[len(got)-1].GetPeers()); !equalIDs(final, want["agent-a"]) || len(final) != 2 {
+		t.Fatalf("broadcast peers for agent-a = %v, want the plan's %v", final, want["agent-a"])
 	}
 
 	// Deregistration rebuilds the plan without the leaver.
-	if _, err := c.grpcServer.Deregister(context.Background(), &pb.DeregisterRequest{AgentId: "agent-d"}); err != nil {
+	if _, err := c.grpcServer.Deregister(context.Background(), &pb.DeregisterRequest{AgentId: "agent-e"}); err != nil {
 		t.Fatalf("Deregister: %v", err)
 	}
-	if _, ok := c.ProbePlan()["agent-d"]; ok {
+	if _, ok := c.ProbePlan()["agent-e"]; ok {
 		t.Fatal("ProbePlan still lists a deregistered agent")
 	}
 }
@@ -247,7 +250,7 @@ func TestDemotionDropsTheProbePlan(t *testing.T) {
 	cfg.Controller.LeaderElection = false
 	cfg.Topology = config.TopologyConfig{
 		Mode:   config.TopologyModeSparse,
-		Sparse: config.SparseTopologyConfig{RingDegree: 1, ZoneChords: 0},
+		Sparse: config.SparseTopologyConfig{ProbersPerNode: 2},
 	}
 
 	c := New(cfg)

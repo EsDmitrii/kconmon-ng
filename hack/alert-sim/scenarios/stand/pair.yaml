@@ -1,0 +1,21 @@
+name: stand-pair
+description: >-
+  Injection at :10 and repair at 10:10. Prometheus evaluates the alert at
+  :20 but the simulator reports its tick at :00. The last firing tick is
+  12:00. The next evaluation at 12:50 on the wall clock is inactive.
+source: STT cilium 20261220T113305Z, measured group phases rounded to seconds
+model: "3.0"
+cluster:
+  nodes: 5
+  zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5]}
+  controller: {nodes: [n1, n5]}
+  prometheus: n1
+  coredns: [n1]
+  warmup: 3m
+  duration: 18m
+  eval_phase: {kconmon-verdicts: 3s, kconmon-alerts: 20s, kconmon-records: 28s}
+  scrape_phase: {n1: 10s, n2: 10s, n4: 5s, n5: 10s}
+timeline:
+  - {at: 10s, event: pair_block, a: n2, b: n3, for: 10m}
+expect:
+  - {alert: PairNetworkDown, labels: {source_node: n2, destination_node: n3, source_zone: auto, destination_zone: auto}, from: 4m30s, to: 12m}

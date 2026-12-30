@@ -1,0 +1,18 @@
+# n5's uplink loses 2.5% and its pairs 1.5% for 30 minutes: under both bars.
+name: uplink-band
+description: >-
+  uplink-trace card A15, backlog row uplink-band: the pairs lose more than half of the uplink's loss
+  (pairsCarry), so NodeUplinkDegraded leaves it to NodeNetworkDegraded, whose 2% floor 1.5% does not
+  pass. Neither alert fires. The gateway must still appear as locus code 1. Use 13h of
+  history so the 2% floor is the uplink's bar (youngFloor 6% would make it trivially silent). 60s only.
+source: uplink-trace card A.2 and A.3 (A15)
+model: "3.0"
+row: [uplink-band]
+tags: [slow]
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2], warmup: 13h, scrape: 60s, dedup: 60s}
+timeline:
+  - {at: 0, event: uplink_loss, node: n5, pct: 2.5, pairs: false, for: 30m, seed: 3}
+  - {at: 0, event: loss, node: n5, pct: 1.5, for: 30m, seed: 4}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:uplink_locus:code", labels: {node: n5}, max_over: [2m, 29m], value: 1}

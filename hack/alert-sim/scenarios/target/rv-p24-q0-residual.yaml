@@ -1,0 +1,39 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H2.
+# DFCW one; DCF{n7} at most one episode, never while DFCW fires.
+name: rv-p24-q0-residual
+description: 'The cluster outage''s failures are not n7''s: its residual 2.9% is below the 5% threshold, so after DNSFailingClusterWide
+  resolves nothing pages, neither DNSChecksFailing{n7} nor a second cluster series. Pending: the node''s long-window share
+  still counts the evaluations where the cluster share held, so n7 arms on the outage''s failures and pages DNSChecksFailing
+  at 15m-18m (vmalert also 21m and 24m), and vmalert re-fires DNSFailingClusterWide for one evaluation at 12m. Leaving those
+  evaluations out needs the node''s fast share recorded per evaluation with the cluster-share ones dropped (P24 report).'
+source: 'harvested from persist/probes/p24-review/c1/sc/q0-residual.yaml (was: alerting design 3.0, sections 2.1 and 2.4)'
+model: '3.0'
+cluster: {nodes: 7}
+timeline:
+- at: 0
+  event: dns_fail
+  node: [n1, n2, n3, n4, n5, n6, n7]
+  for: 8m
+- {at: 8m, event: dns_fail, node: n7, ratio: 0.02, for: 17m}
+expect:
+- alert: DNSFailingClusterWide
+  labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+  from: [2m, 4m]
+  to: [8m, 10m]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s, duration: 50m}
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      for: 15m
+    - {at: 15m, event: dns_fail, node: n7, ratio: 0.02, for: 25m}
+    expect:
+    - alert: DNSFailingClusterWide
+      labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}
+      from: [3m, 8m]
+      to: [15m, 20m]
+    # n7's 2.9% residual (0.6 of the threshold): at most one page, never while DFCW fires. The keep holds only
+    # above half the threshold, and the node alert's latch runs past DFCW's while n7's record still keeps it:
+    # nothing pages in either engine.

@@ -1,0 +1,56 @@
+# Reviewer probe of P24 (persist/probes/p24-review/c2/sc/e1-short-outage-resolve.yaml), cells of card
+# target.md part II: H13 (external pages end at recovery + [0, 1m30s], a guard; 60s as on the base,
+# engine-tagged) and H3 (dns-2m10s, dns-2m30s: a DNS break of about two minutes pages nothing).
+name: rv-p24-e1-short-outage-resolve
+description: One source loses an external target for 4-7 minutes; how soon after recovery the page ends.
+source: harvested from persist/probes/p24-review/c2/sc/e1-short-outage-resolve.yaml
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw], duration: 25m}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 5m}
+expect:
+  - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [5m, 6m30s]}
+profiles:
+  "4m":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 4m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [2m, 4m], to: [4m, 5m30s]}
+  "7m":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 7m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [7m, 8m30s]}
+  "all":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 5m}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [5m, 6m30s]}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, external_targets: [api-gw], duration: 35m}
+    row: E-engines
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: 9m, to: 9m, engine: vmalert}
+  "60s-all":
+    cluster: {scrape: 60s, dedup: 60s, external_targets: [api-gw], duration: 35m}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 5m}
+    row: E-engines
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: 7m30s, to: 8m, engine: prometheus}
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: 7m30s, to: 9m, engine: vmalert}
+  "dns-2m10s":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 2m10s}
+    expect_silent: true
+  "dns-2m30s":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 2m30s}
+    expect_silent: true
+  "dns-80s-tail":
+    # An 80s break (shorter than the node hold) and a 4% tail behind it: nothing. The record's dense term
+    # must hold as long as the node hold, or the break arms the keep and the tail pages (mutant dense-short).
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 80s}
+      - {at: 80s, event: dns_fail, node: n4, ratio: 0.04, for: 4m40s}
+    expect_silent: true

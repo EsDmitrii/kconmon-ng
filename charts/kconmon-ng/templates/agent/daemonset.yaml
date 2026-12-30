@@ -8,8 +8,7 @@ metadata:
 spec:
   selector:
     matchLabels:
-      {{- include "kconmon-ng.selectorLabels" . | nindent 6 }}
-      app.kubernetes.io/component: agent
+      {{- include "kconmon-ng.agent.selectorLabels" . | nindent 6 }}
   minReadySeconds: 5
   {{- with .Values.agent.updateStrategy }}
   updateStrategy:
@@ -34,12 +33,15 @@ spec:
         {{ $k }}: {{ $v | quote }}
         {{- end }}
       labels:
-        {{- include "kconmon-ng.selectorLabels" . | nindent 8 }}
-        app.kubernetes.io/component: agent
+        {{- include "kconmon-ng.agent.selectorLabels" . | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "kconmon-ng.serviceAccountName" . }}
+      serviceAccountName: {{ include "kconmon-ng.agent.serviceAccountName" . }}
       # The agent never calls the apiserver; the controller is the only API client.
       automountServiceAccountToken: false
+      {{- /* One number for the kubelet and the agent: the agent's deregister retries stop 2s before the
+             kubelet's deadline. int64, because a values file hands Helm a float64. */}}
+      {{- $grace := .Values.agent.terminationGracePeriodSeconds | default 30 | int64 }}
+      terminationGracePeriodSeconds: {{ $grace }}
       {{- with .Values.agent.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
@@ -119,12 +121,21 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: KCONMON_NG_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
             {{- /* The kubelet already reports the node IP as podIP for a host-network pod; naming hostIP
                    keeps that intent in the manifest instead of leaning on the aliasing. */}}
             - name: KCONMON_NG_POD_IP
               valueFrom:
                 fieldRef:
                   fieldPath: {{ if .Values.agent.hostNetwork }}status.hostIP{{ else }}status.podIP{{ end }}
+            {{- /* The node's addresses: never the uplink gateway, and where peers trace toward this node. */}}
+            - name: KCONMON_NG_HOST_IPS
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIPs
             {{- if .Values.agent.hostNetwork }}
             - name: KCONMON_NG_HOST_NETWORK
               value: "true"
@@ -135,6 +146,8 @@ spec:
                 fieldRef:
                   fieldPath: metadata.annotations['kconmon-ng.zone']
             {{- end }}
+            - name: KCONMON_NG_TERMINATION_GRACE_PERIOD_SECONDS
+              value: {{ $grace | quote }}
             - name: KCONMON_NG_CONTROLLER_ADDRESS
               value: {{ include "kconmon-ng.controllerService" . | quote }}
             - name: KCONMON_NG_CONFIG

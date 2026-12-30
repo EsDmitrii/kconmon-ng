@@ -1,0 +1,20 @@
+name: single-loss-20m
+description: >-
+  One continuous 70% loss on n5 must page exactly once. Healthy intervals
+  between distinct incidents are required for Flapping. Neither a second
+  node warning nor a pair alert may accompany the single incident.
+source: NodeNetworkDown and NodeNetworkFlapping in docs/reference/alerts.md
+model: "3.0"
+row: P1
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 70, seed: 7, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: &node {namespace: default, node: n5, scope: node, severity: critical}, engine: prometheus, from: 7m, to: 20m30s}
+  - {alert: NodeNetworkDown, labels: *node, engine: vmalert, from: 11m30s, to: 20m30s}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: *node, engine: prometheus, from: 14m30s, to: 20m30s}
+      - {alert: NodeNetworkDown, labels: *node, engine: vmalert, from: 16m, to: 22m30s}

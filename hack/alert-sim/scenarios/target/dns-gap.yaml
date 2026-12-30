@@ -1,0 +1,102 @@
+# Card target.md part II, row X2 (O1, O2, O3 at firing): a DNS failure through a scrape gap, a Prometheus
+# outage and a rule hole is one page, the page set without the gap. Harvested from the card's zta/dns-gap.
+name: dns-gap
+description: >-
+  n4 fails DNS 0-30m; Prometheus is down 10m-15m. gap90s: a 90s scrape gap of every target at 10m.
+  hole2m, hole5m: rule evaluation stops at 10m. cluster: CoreDNS down 0-30m with the same 5m stop.
+source: card target.md (P24 re-card), X2
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: dns_fail, node: n4, for: 30m}
+  - {at: 10m, event: prometheus_down, for: 5m}
+expect:
+  - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [3m, 5m], to: [30m, 32m]}
+profiles:
+  "gap90s":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 30m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 90s}
+  "hole2m":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 30m}
+      - {at: 10m, event: rule_hole, for: 2m}
+  "hole5m":
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 30m}
+      - {at: 10m, event: rule_hole, for: 5m}
+  "cluster":
+    timeline:
+      - {at: 0, event: coredns_down, for: 30m}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [2m, 5m], to: [30m, 32m]}
+  "cluster-gap90s":
+    timeline:
+      - {at: 0, event: coredns_down, for: 30m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 90s}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [2m, 5m], to: [30m, 32m]}
+  "60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 45m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 11m], to: [30m, 35m]}
+  "60s-gap90s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 30m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 90s}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 11m], to: [30m, 35m]}
+  "60s-hole5m":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+      - {at: 0, event: dns_fail, node: n4, for: 30m}
+      - {at: 10m, event: rule_hole, for: 5m}
+    expect:
+      - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 11m], to: [30m, 35m]}
+  "60s-cluster":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, duration: 45m}
+    timeline:
+      - {at: 0, event: coredns_down, for: 30m}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [5m, 10m], to: [30m, 35m]}
+  # docs/reference/alerts.md, DNSFailingClusterWide and DNSChecksFailing.
+  # The cluster holds a residual for 4m30s / 12m after the share last
+  # held. The node waits another fast window and one evaluation before
+  # starting its own timer. Skipping five minutes of records while the
+  # probes keep arriving must preserve both boundaries.
+  handover:
+    cluster: {duration: 32m, scrape: 15s, dedup: 15s}
+    timeline:
+      - &core15 {at: 0, event: coredns_down, for: 4m}
+      - &residual {at: 0, event: dns_fail, node: n1, for: 24m}
+      - {at: 4m, event: rule_hole, mode: records, groups: [kconmon-records], for: 5m}
+    expect: &handover15
+      - {alert: DNSFailingClusterWide, labels: &wide {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: 3m30s, to: 9m, strict_bounds: true}
+      - {alert: DNSChecksFailing, labels: &local {node: n1, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: 11m30s, to: 25m, strict_bounds: true}
+    handover: &transfer15
+      - {from: DNSFailingClusterWide, to: DNSChecksFailing, to_labels: {node: n1}, max_gap: 5e, max_overlap: 0e}
+  handover-control:
+    cluster: {duration: 32m, scrape: 15s, dedup: 15s}
+    timeline: [*core15, *residual]
+    expect: *handover15
+    handover: *transfer15
+  # A single firing evaluation on n1 remains after the longer 60s hold.
+  60s-handover:
+    cluster: {duration: 32m, scrape: 60s, dedup: 60s}
+    timeline:
+      - &core60 {at: 0, event: coredns_down, for: 7m}
+      - *residual
+      - {at: 7m, event: rule_hole, mode: records, groups: [kconmon-records], for: 5m}
+    expect: &handover60
+      - {alert: DNSFailingClusterWide, labels: *wide, from: 7m30s, to: 21m30s, strict_bounds: true}
+      - {alert: DNSChecksFailing, labels: *local, from: 27m, to: 27m, strict_bounds: true}
+    handover: &transfer60
+      - {from: DNSFailingClusterWide, to: DNSChecksFailing, to_labels: {node: n1}, max_gap: 11e, max_overlap: 0e}
+  60s-handover-control:
+    cluster: {duration: 32m, scrape: 60s, dedup: 60s}
+    timeline: [*core60, *residual]
+    expect: *handover60
+    handover: *transfer60

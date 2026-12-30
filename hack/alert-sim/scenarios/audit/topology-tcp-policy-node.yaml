@@ -1,0 +1,15 @@
+# TCP to n003's agent dropped by policy.
+name: topology-tcp-policy-node
+description: >-
+  Audit of 2.5.2 (audit-topology.md): duplicate. 3.0 target: KconmonAgentUnresponsive{n003} (catalogue 22).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave}
+timeline:
+  - {at: 0, event: tcp_block, dst: n003}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n003, destination_zone: auto, source_node: [n000, n001, n002, n004, n005, n006], source_zone: auto}, from: 5m30s, to: end}
+  - {alert: NodeUnreachable, labels: {destination_node: n003, destination_zone: auto}, from: 7m30s, to: end, engine: prometheus}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: [z1, z2, z3]}, from: 7m30s, to: end}
+  - {alert: NodeUnreachable, labels: {destination_node: n003, destination_zone: auto}, from: 8m30s, to: end, engine: vmalert}

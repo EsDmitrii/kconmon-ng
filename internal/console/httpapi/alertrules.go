@@ -102,13 +102,20 @@ type alertRuleResponse struct {
 	SyncStatus   string          `json:"syncStatus"`
 	SyncMessage  string          `json:"syncMessage"`
 	LastSyncedAt *time.Time      `json:"lastSyncedAt,omitempty"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	UpdatedAt    time.Time       `json:"updatedAt"`
+	// NameConflict is set when the chart reserves this rule's alert name; the rule still syncs.
+	NameConflict string    `json:"nameConflict,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 func alertRuleResponseFrom(r *store.AlertRule) alertRuleResponse {
+	var conflict string
+	if c := store.ChartNameConflicts([]store.AlertRule{*r}); len(c) == 1 {
+		conflict = c[0].Message
+	}
 	return alertRuleResponse{
-		ID: r.ID, Name: r.Name, Kind: r.Kind, Params: orEmptyJSONObject(r.Params),
+		NameConflict: conflict,
+		ID:           r.ID, Name: r.Name, Kind: r.Kind, Params: orEmptyJSONObject(r.Params),
 		Severity: r.Severity, ForNs: r.ForNs,
 		Labels: orEmptyJSONObject(r.Labels), Annotations: orEmptyJSONObject(r.Annotations),
 		Enabled: r.Enabled, RenderedExpr: r.RenderedExpr,

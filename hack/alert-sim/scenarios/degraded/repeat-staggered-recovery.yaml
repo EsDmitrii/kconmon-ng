@@ -1,0 +1,81 @@
+name: repeat-staggered-recovery
+description: >-
+  Four peers recover three minutes apart. On a short repeat only the last peer n4 can
+  enter early. The second cluster page takes it without an empty evaluation.
+source: P16 O12, degraded-cluster-staggered
+model: "3.0"
+row: P16
+cluster: {nodes: 7, duration: 49m}
+timeline: &stray30s
+  - &event1 {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+  - &event2 {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 23m}
+  - &event3 {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 26m}
+  - &event4 {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 29m}
+  - {at: 35m, event: loss, node: n1, pct: 10, seed: 1, for: 30s}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 11m30s, to: 34m30s}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 11m, to: 35m}
+profiles:
+  "repeat6m":
+    cluster: {nodes: 7, duration: 1h19m}
+    timeline: &repeat6m
+      - *event1
+      - *event2
+      - *event3
+      - *event4
+      - {at: 35m, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+      - {at: 35m, event: loss, node: n2, pct: 10, seed: 2, for: 23m}
+      - {at: 35m, event: loss, node: n3, pct: 10, seed: 3, for: 26m}
+      - {at: 35m, event: loss, node: n4, pct: 10, seed: 4, for: 29m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 11m30s, to: 34m30s}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 46m30s, to: 69m30s}
+      - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, engine: prometheus, from: 38m30s, to: 46m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 11m, to: 35m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 46m, to: 70m}
+      - {alert: NodeNetworkDegraded, labels: {node: n4, scope: node, severity: warning}, engine: vmalert, from: 38m30s, to: 46m}
+    handover:
+      # Episode ends are inclusive. Prometheus hands over on the next
+      # evaluation. vmalert sees both alerts at the handover tick.
+      - from: NodeNetworkDegraded
+        to: ClusterNetworkDegraded
+        max_gap: {prometheus: 1e, vmalert: 0e}
+        max_overlap: {prometheus: 0e, vmalert: 1e}
+  "repeat14m":
+    cluster: {nodes: 7, duration: 1h27m}
+    timeline: &repeat14m
+      - *event1
+      - *event2
+      - *event3
+      - *event4
+      - {at: 43m, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+      - {at: 43m, event: loss, node: n2, pct: 10, seed: 2, for: 23m}
+      - {at: 43m, event: loss, node: n3, pct: 10, seed: 3, for: 26m}
+      - {at: 43m, event: loss, node: n4, pct: 10, seed: 4, for: 29m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 11m30s, to: 34m30s}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 54m30s, to: 77m30s}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 11m, to: 35m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 54m, to: 78m}
+  "60s-stray30s":
+    cluster: {nodes: 7, duration: 49m, scrape: 60s, dedup: 60s}
+    timeline: *stray30s
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 12m, to: 37m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 13m30s, to: 38m}
+  "60s-repeat6m":
+    cluster: {nodes: 7, duration: 1h19m, scrape: 60s, dedup: 60s}
+    timeline: *repeat6m
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 12m, to: 40m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 47m30s, to: 72m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 13m30s, to: 40m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 47m30s, to: 74m}
+  "60s-repeat14m":
+    cluster: {nodes: 7, duration: 1h27m, scrape: 60s, dedup: 60s}
+    timeline: *repeat14m
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 12m, to: 37m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 55m, to: 80m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 13m30s, to: 38m}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: vmalert, from: 56m30s, to: 82m}

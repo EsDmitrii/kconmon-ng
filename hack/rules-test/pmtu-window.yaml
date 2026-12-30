@@ -1,0 +1,54 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: one aligned pair prevents an unaligned peer from creating a zone failure
+    interval: 30s
+    input_series:
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="c",source_zone="x",destination_zone="y"}', values: '_ _ 1 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="d",source_zone="x",destination_zone="y"}', values: '_ _ _ 1'}
+    promql_expr_test:
+      - {expr: 'kconmon:pmtu_zone_blackhole:ratio', eval_time: 90s, exp_samples: []}
+  - name: when every aligned pair is absent the first fresh failures are visible
+    interval: 30s
+    input_series:
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="c",source_zone="x",destination_zone="y"}', values: '_ _ _ 1 stale _ _ _'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="d",source_zone="x",destination_zone="y"}', values: '_ _ _ 1 stale _ _ _'}
+    promql_expr_test:
+      - expr: kconmon:pmtu_zone_blackhole:ratio
+        eval_time: 90s
+        exp_samples:
+          - {labels: 'kconmon:pmtu_zone_blackhole:ratio{source_zone="x",destination_zone="y"}', value: 1}
+      - {expr: 'kconmon:pmtu_zone_blackhole:ratio', eval_time: 210s, exp_samples: []}
+  - name: a fresh zero wins over a failure before a stale marker
+    interval: 15s
+    input_series:
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="c",source_zone="x",destination_zone="y"}', values: '_ 1 stale _ _ _ 0'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="d",source_zone="x",destination_zone="y"}', values: '_ 1 stale _ _ _ 0'}
+    promql_expr_test:
+      - {expr: 'kconmon:pmtu_zone_blackhole:ratio', eval_time: 90s, exp_samples: []}
+  - name: the share counts failed paths once and requires two sources and two destinations in the same zone pair
+    interval: 30s
+    input_series:
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="c",source_zone="x",destination_zone="y"}', values: '_ _ _ 0.6'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="d",source_zone="x",destination_zone="y"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="c",source_zone="x",destination_zone="y"}', values: '_ _ _ 0'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="d",source_zone="x",destination_zone="y"}', values: '_ _ _ 0'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="e",destination_node="c",source_zone="z",destination_zone="y"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="e",destination_node="d",source_zone="z",destination_zone="y"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="e",source_zone="x",destination_zone="z"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="e",source_zone="x",destination_zone="z"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="c",destination_node="a"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="d",destination_node="b"}', values: '_ _ _ 1'}
+    promql_expr_test:
+      - expr: kconmon:pmtu_zone_blackhole:ratio
+        eval_time: 90s
+        exp_samples:
+          - {labels: 'kconmon:pmtu_zone_blackhole:ratio{source_zone="x",destination_zone="y"}', value: 0.5}
+  - name: aligned unzoned evidence prevents a partial fallback to newer zoned samples
+    interval: 30s
+    input_series:
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="u",destination_node="v"}', values: '_ _ 0 _'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="a",destination_node="c",source_zone="x",destination_zone="y"}', values: '_ _ _ 1'}
+      - {series: 'kconmon:pair_pmtu_blackhole:ratio{source_node="b",destination_node="d",source_zone="x",destination_zone="y"}', values: '_ _ _ 1'}
+    promql_expr_test:
+      - {expr: 'kconmon:pmtu_zone_blackhole:ratio', eval_time: 90s, exp_samples: []}

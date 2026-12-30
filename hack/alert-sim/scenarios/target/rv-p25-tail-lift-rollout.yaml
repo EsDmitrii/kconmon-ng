@@ -1,0 +1,159 @@
+name: rv-p25-tail-lift-rollout
+description: As tcp-policy-lifted-slowly, n7 blocked to 38m; an agent rollout (maxUnavailable 1) starts at 38m.
+  The page must end within spec 2.4 of n7's lift.
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 60m
+timeline:
+- at: 0
+  event: tcp_block
+  dst: n1
+  for: 15m
+- at: 0
+  event: tcp_block
+  dst: n2
+  for: 18m
+- at: 0
+  event: tcp_block
+  dst: n3
+  for: 21m
+- at: 0
+  event: tcp_block
+  dst: n4
+  for: 24m
+- at: 0
+  event: tcp_block
+  dst: n5
+  for: 27m
+- at: 0
+  event: tcp_block
+  dst: n6
+  for: 30m
+- at: 0
+  event: tcp_block
+  dst: n7
+  for: 38m
+- at: 38m
+  event: rollout
+  maxUnavailable: 1
+expect:
+- alert: TCPProbesFailingClusterWide
+  labels:
+    scope: target
+    severity: warning
+  from:
+  - 2m
+  - 6m
+  to:
+  - 38m
+  - 40m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 3m
+      - 8m
+      to:
+      - 38m
+      - 44m
+  crash:
+    timeline:
+    - at: 0
+      event: tcp_block
+      dst: n1
+      for: 15m
+    - at: 0
+      event: tcp_block
+      dst: n2
+      for: 18m
+    - at: 0
+      event: tcp_block
+      dst: n3
+      for: 21m
+    - at: 0
+      event: tcp_block
+      dst: n4
+      for: 24m
+    - at: 0
+      event: tcp_block
+      dst: n5
+      for: 27m
+    - at: 0
+      event: tcp_block
+      dst: n6
+      for: 30m
+    - at: 0
+      event: tcp_block
+      dst: n7
+      for: 38m30s
+    - at: 38m
+      event: agent_crash
+      node: n7
+      restart_after: 20s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 2m
+      - 6m
+      to:
+      - 38m30s
+      - 40m30s
+  60s-crash:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: tcp_block
+      dst: n1
+      for: 15m
+    - at: 0
+      event: tcp_block
+      dst: n2
+      for: 18m
+    - at: 0
+      event: tcp_block
+      dst: n3
+      for: 21m
+    - at: 0
+      event: tcp_block
+      dst: n4
+      for: 24m
+    - at: 0
+      event: tcp_block
+      dst: n5
+      for: 27m
+    - at: 0
+      event: tcp_block
+      dst: n6
+      for: 30m
+    - at: 0
+      event: tcp_block
+      dst: n7
+      for: 38m30s
+    - at: 38m
+      event: agent_crash
+      node: n7
+      restart_after: 20s
+    expect:
+    - alert: TCPProbesFailingClusterWide
+      labels:
+        scope: target
+        severity: warning
+      from:
+      - 3m
+      - 8m
+      to:
+      - 38m30s
+      - 44m30s

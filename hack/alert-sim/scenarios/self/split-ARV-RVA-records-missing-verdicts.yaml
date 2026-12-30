@@ -1,0 +1,77 @@
+# SPLIT: self/records-missing-verdicts.yaml with kconmon-records in group order ARV-RVA (Prometheus, then vmalert where it differs).
+name: split-ARV-RVA-records-missing-verdicts
+description: 'SPLIT: self/records-missing-verdicts.yaml with in Prometheus kconmon-alerts first, then kconmon-records, then
+  kconmon-verdicts (the records read the verdicts an evaluation late and the alerts read the records one more), in vmalert
+  kconmon-records first, then kconmon-verdicts, then kconmon-alerts (the records an evaluation behind the verdicts the alerts
+  read at once; vmalert''s alerts-before-verdicts order is D2''s and the same as before the split), in both engines (Prometheus
+  eval_phase, vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead,
+  which holds a sample in any group order (spec 3.4).'
+source: SPLIT, hack/alert-sim/scenarios/self/records-missing-verdicts.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  eval_phase:
+    kconmon-alerts: 5s
+    kconmon-records: 13s
+    kconmon-verdicts: 24s
+  vmalert_phase:
+    kconmon-records: 1s
+    kconmon-verdicts: 2s
+    kconmon-alerts: 3s
+timeline:
+- at: -70m
+  event: rule_hole
+  groups:
+  - kconmon-verdicts
+  for: end
+- at: 0
+  event: iptables
+  node: n5
+  direction: ingress
+  scope: all
+  for: 20m
+expect:
+- alert: KconmonRecordsMissing
+  labels:
+    scope: self
+    severity: critical
+  from: -2m
+  annotations:
+    records: kconmon:pair_down:bool
+    summary: 'kconmon records: not written for 6m, network alerts cannot fire'
+- alert: KconmonAgentNotReporting
+  labels:
+    node: n5
+    scope: agent
+    severity: warning
+  from:
+  - 11m
+  - 12m
+  to:
+  - 19m30s
+  - 20m30s
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: KconmonRecordsMissing
+      labels:
+        scope: self
+        severity: critical
+      from: -2m
+      annotations:
+        records: kconmon:pair_down:bool
+        summary: 'kconmon records: not written for 7m30s, network alerts cannot fire'
+    - alert: KconmonAgentNotReporting
+      labels:
+        node: n5
+        scope: agent
+        severity: warning
+      from:
+      - 10m
+      - 14m
+      to:
+      - 19m
+      - 23m

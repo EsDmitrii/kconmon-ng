@@ -39,10 +39,61 @@ const (
 	suffixDNSResults     = "_dns_results_total"
 	suffixHTTPTTFB       = "_http_ttfb_seconds"
 	suffixExternalResult = "_external_results_total"
-	suffixRegisteredAgts = "_controller_registered_agents"
-	suffixExpectedAgts   = "_controller_expected_agents"
-	suffixExternalAgts   = "_controller_external_agents"
-	suffixLeader         = "_controller_leader"
+	suffixNodeAgent      = "_node_agent"
+	suffixNodeAgentPod   = "_node_agent_pod"
+	suffixNodeReady      = "_node_ready"
+	suffixNodeSched      = "_node_schedulable"
+
+	// NodeDownRecord is the chart's per-node NodeLost/NodeNetworkDown condition. Its name carries no
+	// metric prefix, like every recording rule the chart writes.
+	NodeDownRecord = "kconmon:node_down:bool"
+
+	// PairDownRecord is the chart's per-pair down verdict.
+	PairDownRecord = "kconmon:pair_down:bool"
+
+	// AgentMissingRecord is the chart's KconmonAgentsMissing condition per node, 1 or 0 for every node
+	// expected to run an agent, written while that rule is on.
+	AgentMissingRecord = "kconmon:agent_missing:bool"
+
+	// ClusterDownRecord and ZoneSplitRecord are ClusterNetworkDown's and ZonePartition's strict
+	// records, written while those rules are on.
+	ClusterDownRecord = "kconmon:cluster_down:bool"
+	ZoneSplitRecord   = "kconmon:zone_split:bool"
+
+	// chartRecordBridge is how long the agent-missing template keeps the chart record's last value and
+	// stays off its own computation once the record is gone: the chart's gapBridge at a 60s resolution,
+	// so a rule-evaluation gap of five minutes neither ends a page nor lets the template's own verdict,
+	// which knows nothing of the chart's group alerts, page a node the chart keeps quiet.
+	chartRecordBridge = "7m"
+
+	// nodeDownHold is how long a node or cluster verdict keeps the agent-missing template quiet after
+	// it ends: a node back from a network fault reports a lost agent until the agent registers again.
+	nodeDownHold = "10m"
+
+	// Without the chart's record the agent-missing template computes the chart's per-node condition
+	// at its default windows: a pod or absent state for most of agentMostOf, or lost for all of
+	// agentLostFor; it ends once agentRecent shows the agent back. agentLookback bridges two missed
+	// 60s scrapes; the subquery step suits any scrape interval up to 60s. A CrashLoopBackOff within
+	// agentCrashHold counts as out of service, since the kubelet's back-off caps at 5m and an agent
+	// that works minutes between crashes is out only about half of each cycle; only a back-off seen
+	// in at least agentLoopSamples scrapes and a minute in all counts so (agentLoopShare of
+	// agentMostOf), the chart's max(1m, 3 x resolution) without knowing the resolution, and once it
+	// has, for agentCrashHold after.
+	agentMostOf      = "15m"
+	agentLostFor     = "10m"
+	agentRecent      = "2m"
+	agentLookback    = "2m30s"
+	agentStep        = "1m"
+	agentCrashHold   = "6m"
+	agentLoopSamples = "3"
+	agentLoopShare   = "0.06"
+
+	// pairOnsetHold is how long a pair's loss must stay above the threshold, and its series exist,
+	// before the rule's own `for` starts. At a 60s scrape the chart's pair verdict needs more than half
+	// of its 4m window failing plus a scrape and an evaluation, about 3m30s after the loss gauge moves:
+	// a shorter hold pages the pair before the verdict that hides it exists.
+	pairOnsetHold = "4m"
+	pairOnsetStep = "30s"
 )
 
 // Renderer renders alert rules against ONE metric prefix; a renderer built from the wrong prefix
@@ -239,15 +290,55 @@ func (r Renderer) Render(rule Rule) (expr string, err error) {
 	}
 }
 
-// renderAgentMissing is the chart's KconmonAgentsMissing expression, kept identical to it
-// (TestAgentMissingRendersTheChartRuleExpression): a demoted standby reports zero registered agents
-// against a full expected count, and every external agent would otherwise hide one missing node.
+// renderAgentMissing yields one series per node whose cluster agent is missing: the chart's own
+// KconmonAgentsMissing condition per node, without its fleet collapse. Where the chart writes that
+// condition the template reads it, so the two agree whatever the chart's windows and resolution;
+// where it does not, the template computes it from the controller's gauges.
 func (r Renderer) renderAgentMissing() string {
-	registered := r.metric(suffixRegisteredAgts)
-	return "(" + r.metric(suffixExpectedAgts) +
-		" - (" + registered +
-		" - (" + r.metric(suffixExternalAgts) + " or " + registered + " * 0)) > 0)" +
-		" and (" + r.metric(suffixLeader) + " == 1)"
+	chart := "last_over_time(" + AgentMissingRecord + "[" + chartRecordBridge + "])"
+	return "group by (node) (" + chart + " == 1) or (" + r.agentMissingOwn() + " unless on () group(" + chart + "))"
+}
+
+// agentMissingOwn is the chart's per-node condition at its default windows, from the gauges: the pod
+// pending or crashlooping, not ready while the agent is not registered (a registered agent whose pod
+// is not ready is KconmonAgentStarved's), or the agent absent, for most of 15 minutes, a lasting
+// crashloop's runs included; or lost to the controller for 10 minutes. The node must have been Ready
+// over the whole window. Cordon and the chart's node, cluster and zone verdicts enter only through
+// unless; the chart's agent alert is quiet under all of them.
+func (r Renderer) agentMissingOwn() string {
+	last := func(suffix, sel string) string {
+		return "max by (node) (last_over_time(" + r.metric(suffix) + sel + "[" + agentLookback + "]))"
+	}
+	podTrouble := last(suffixNodeAgentPod, `{state=~"pending|crashloop"}`)
+	missing := "clamp_max(" + podTrouble +
+		" + (" + last(suffixNodeAgentPod, `{state="not_ready"}`) +
+		" unless on (node) " + last(suffixNodeAgent, `{external="false",state="registered"}`) + " == 1" +
+		" or 0 * " + podTrouble + ")" +
+		" + " + last(suffixNodeAgent, `{external="false",state="absent"}`) + ", 1)"
+	crashSel := r.metric(suffixNodeAgentPod) + `{state="crashloop"}`
+	crash := "max by (node) (max_over_time(" + crashSel + "[" + agentCrashHold + "])) == 1"
+	// Held like the chart's: the first early back-off leaving the window before the next is seen
+	// would otherwise break a lasting crashloop's page in two.
+	loop := "group by (node) (max_over_time((max by (node) (sum_over_time(" + crashSel + "[" + agentMostOf + "])) >= " +
+		agentLoopSamples + " and on (node) max by (node) (avg_over_time(" + crashSel + "[" + agentMostOf + "])) > " +
+		agentLoopShare + ")[" + agentCrashHold + ":" + agentStep + "]))"
+	readyOver := func(window string) string {
+		return " and on (node) min by (node) (min_over_time(" + r.metric(suffixNodeReady) + "[" + window + "])) == 1" +
+			" and on (node) group by (node) (last_over_time(" + r.metric(suffixNodeReady) +
+			"[" + agentLookback + "] offset " + window + "))"
+	}
+	most := func(e string) string {
+		return "avg_over_time((" + e + ")[" + agentMostOf + ":" + agentStep + "]) > 0.5"
+	}
+	return "group by (node) ((" + most(crash+" or "+missing) + " and on (node) " + loop + " or " + most(missing) + ")" +
+		" and on (node) (max_over_time((" + missing + ")[" + agentRecent + ":" + agentStep + "]) == 1 or " +
+		crash + " and on (node) " + loop + ")" + readyOver(agentMostOf) +
+		" or min_over_time((" + last(suffixNodeAgent, `{external="false",state="lost"}`) + ")[" +
+		agentLostFor + ":" + agentStep + "]) == 1" + readyOver(agentLostFor) + ")" +
+		" unless on (node) " + r.metric(suffixNodeSched) + " == 0" +
+		" unless on (node) max_over_time(" + NodeDownRecord + "[" + nodeDownHold + "]) == 1" +
+		" unless on () max_over_time(" + ClusterDownRecord + "[" + nodeDownHold + "]) == 1" +
+		" unless on () max_over_time(" + ZoneSplitRecord + "[" + nodeDownHold + "]) == 1"
 }
 
 func (r Renderer) renderPairLoss(params map[string]any) (expr string, err error) {
@@ -267,15 +358,38 @@ func (r Renderer) renderPairLoss(params map[string]any) (expr string, err error)
 	// TCP has no packet-loss gauge (it is a connect probe, not a packet
 	// stream): its loss is the failure share of the results counter. UDP and
 	// ICMP publish a ratio gauge and are read directly.
-	if protocol == "tcp" {
-		return failureRatioExpr(r.metric(suffixTCPResults), peerGroupBy, scope, threshold), nil
+	var series, loss string
+	switch protocol {
+	case "tcp":
+		series = r.metric(suffixTCPResults) + selector(scope)
+		loss = failureRatio(r.metric(suffixTCPResults), peerGroupBy, scope)
+	case "udp":
+		series = r.metric(suffixUDPLoss) + selector(scope)
+		loss = series + " * 100"
+	default:
+		series = r.metric(suffixICMPLoss) + selector(scope)
+		loss = series + " * 100"
 	}
-	suffix := suffixUDPLoss
-	if protocol == "icmp" {
-		suffix = suffixICMPLoss
-	}
-	return r.metric(suffix) + selector(scope) + " * 100 > " + formatNumber(threshold), nil
+	// The offset term makes a series that just appeared, or came back from an unscraped stretch,
+	// wait out the hold too: min_over_time alone would judge it on its few new samples.
+	return "min_over_time((" + loss + ")[" + pairOnsetHold + ":" + pairOnsetStep + "]) > " + formatNumber(threshold) +
+		" and on (source_node, destination_node) " + series + " offset " + pairOnsetHold +
+		pairDownUnless + r.agentGoneUnless(), nil
 }
+
+// agentGoneUnless keeps out a pair whose destination agent was not registered within the rate
+// window: a restarting or crashlooping agent refuses connects and drops probes, and that is the
+// agent-missing trouble (or a planned rollout), not the pair's.
+func (r Renderer) agentGoneUnless() string {
+	return " unless on (destination_node) label_replace(max by (node) (max_over_time(" + r.metric(suffixNodeAgent) +
+		`{state!="registered"}[` + RateWindow + `])) == 1, "destination_node", "$1", "node", "(.*)")`
+}
+
+// pairDownUnless keeps a pair the chart's verdict calls down out of the loss rule: the chart already
+// pages that pair (or the node or cluster above it), and one trouble gives one page. Held over the
+// rate window, so the failure share's tail after the pair recovers is not a second page. Without the
+// chart's rules the record is absent and the term changes nothing.
+const pairDownUnless = " unless on (source_node, destination_node) max_over_time(" + PairDownRecord + "[" + RateWindow + "]) == 1"
 
 func (r Renderer) renderZoneLatency(params map[string]any) (expr string, err error) {
 	protocol, err := enumParam(KindZoneLatency, params, "protocol", validProtocols)
@@ -373,11 +487,15 @@ func renderRaw(params map[string]any) (expr string, err error) {
 
 // failureRatioExpr builds "failed share of a results counter, in percent".
 func failureRatioExpr(metric string, groupBy []string, scope []matcher, thresholdPercent float64) string {
+	return failureRatio(metric, groupBy, scope) + " > " + formatNumber(thresholdPercent)
+}
+
+// failureRatio is the failing share of a results counter, in percent.
+func failureRatio(metric string, groupBy []string, scope []matcher) string {
 	by := "sum by (" + strings.Join(groupBy, ", ") + ") "
 	failing := append(slices.Clone(scope), matcher{"result", "fail"})
 	return "100 * " + by + "(rate(" + metric + selector(failing) + "[" + RateWindow + "])) / " +
-		by + "(rate(" + metric + selector(scope) + "[" + RateWindow + "])) > " +
-		formatNumber(thresholdPercent)
+		by + "(rate(" + metric + selector(scope) + "[" + RateWindow + "]))"
 }
 
 // quantileExpr builds a histogram_quantile over a *_bucket series, converted
@@ -719,12 +837,44 @@ func scanPromDurationComponent(s string, from int) (digits, unit string, rest in
 // SanitizeAlertName
 // ---------------------------------------------------------------------------
 
-// ChartAlertNames are the alerts the chart's own PrometheusRule ships. A console rule must not take
-// one of these names: two different alerts under one name read as one in every receiver.
+// ChartAlertNames are the alerts the chart ships: the 3.0 alert table and the console's own
+// self-monitoring rules. A console rule must not take one of these names: two different alerts under
+// one name read as one in every route, silence and inhibit rule.
 var ChartAlertNames = []string{
-	"UDPLossHigh", "TCPChecksFailing", "PathMTUBlackHole", "ZonePathMTUBlackHole", "NodeUnreachable",
-	"NodeIsolated", "PairWentSilent", "DNSChecksFailing", "ExternalChecksFailing", "ZoneChecksFailing",
-	"ZoneLossHigh", "KconmonAgentsMissing", "KconmonControllerDown", "KconmonExternalAgentDown",
+	"ClusterNetworkDown", "ClusterNetworkDegraded", "ZonePartition", "NodesUnreachable",
+	"NodeNetworkDown", "NodeLost", "NodeNetworkDegraded", "NodeNetworkLossChronic", "NodeNetworkFlapping",
+	"NodePathMTUBlackHole", "NodeUplinkDegraded",
+	"KconmonAgentUnresponsive", "KconmonAgentsMissing", "KconmonAgentStarved", "KconmonAgentNotReporting",
+	"PairNetworkDown", "TCPChecksFailing", "UDPLossHigh", "PathMTUBlackHole", "ZonePathMTUBlackHole",
+	"TCPProbesFailingClusterWide", "DNSFailingClusterWide", "DNSChecksFailing", "ExternalTargetDown",
+	"ExternalChecksFailing",
+	"KconmonControllerDown", "KconmonControllerNotScraped", "KconmonControllerDegraded", "KconmonExternalAgentDown",
+	"KconmonRecordsMissing",
+	"KconmonConsoleDown", "KconmonConsoleIngesterDisconnected", "KconmonConsoleStoreErrors", "KconmonConsoleWebhookDeliveryFailing",
+}
+
+// RemovedChartAlertNames are alerts the chart shipped before 3.0.0 and no longer does. They stay
+// reserved: routes, silences and inhibit rules written for the chart's alert would still match a
+// console rule of the same name.
+var RemovedChartAlertNames = []string{
+	"NodeUnreachable", "NodeIsolated", "PairWentSilent", "ZoneChecksFailing", "ZoneLossHigh",
+}
+
+// ChartNameConflict reports the Prometheus alert name a console rule name becomes and, when the chart
+// reserves that name, why; msg is empty for a free name or one with no alert name at all.
+func ChartNameConflict(name string) (alert, msg string) {
+	alert, err := SanitizeAlertName(name)
+	switch {
+	case err != nil:
+		return "", ""
+	case slices.Contains(ChartAlertNames, alert):
+		return alert, fmt.Sprintf("becomes the Prometheus alert name %q, which one of the chart's built-in "+
+			"alert rules already has", alert)
+	case slices.Contains(RemovedChartAlertNames, alert):
+		return alert, fmt.Sprintf("becomes the Prometheus alert name %q, which the chart reserves for a "+
+			"built-in alert it shipped before 3.0.0", alert)
+	}
+	return alert, ""
 }
 
 // SanitizeAlertName turns an operator-typed rule name into a Prometheus alert name; the rules,

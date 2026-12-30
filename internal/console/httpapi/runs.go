@@ -28,7 +28,7 @@ type RunService interface {
 	StartZonePair(ctx context.Context, spec checks.ZonePairSpec, initiator authz.Subject) ([]checks.ZonePairRun, error) //nolint:gocritic // Subject is a value type by design
 	Get(ctx context.Context, runID string) (checks.Run, error)
 	GetResults(ctx context.Context, runID string) (results []store.RunResult, truncated bool, err error)
-	List(ctx context.Context, f checks.ListFilter) (checks.RunPage, error)
+	List(ctx context.Context, f *checks.ListFilter) (checks.RunPage, error)
 	// Cancel stops a run in flight. See checks.Runner.Cancel for the two
 	// deliberate non-errors this endpoint inherits: cancelling an already
 	// terminal run, and cancelling one another replica started, both succeed.
@@ -73,6 +73,10 @@ type runCreateRequest struct {
 	// Bounded to [1s, durationNs] and refused with 422 outside it. A cadence the fan-out cannot keep
 	// is NOT out of range -- it is planned around and reported back in sampleIntervalAdjusted.
 	SampleIntervalNs int64 `json:"sampleIntervalNs,omitempty"`
+
+	// Cycles is how many cycles an mtr traces; absent or 0 is the agent's default of 10. Refused
+	// with 422 on another type, past 100, or when the trace would outlive timeoutNs.
+	Cycles int `json:"cycles,omitempty"`
 }
 
 // runCreateResponse is POST /api/v1/runs's 202 body; WSTopic is the server-chosen topic name --
@@ -156,6 +160,7 @@ func (s *Server) handleRunsCreate(w http.ResponseWriter, r *http.Request) {
 		Timeout:                 time.Duration(req.TimeoutNs),
 		Duration:                time.Duration(req.DurationNs),
 		RequestedSampleInterval: time.Duration(req.SampleIntervalNs),
+		Cycles:                  req.Cycles,
 	}
 	if !s.resolveRunDestination(w, r, &req, &spec) {
 		return
@@ -334,6 +339,8 @@ func (s *Server) writeRunStartError(w http.ResponseWriter, err error) {
 		// Same class, same code. Note what is NOT here: a cadence this fan-out cannot keep is not an
 		// error at all -- it is planned around and reported in sampleIntervalAdjusted.
 		writeProblem(w, http.StatusUnprocessableEntity, "sample interval out of range", err.Error())
+	case errors.Is(err, checks.ErrCyclesOutOfRange):
+		writeProblem(w, http.StatusUnprocessableEntity, "mtr cycles out of range", err.Error())
 	case errors.Is(err, checks.ErrUnknownType):
 		writeProblem(w, http.StatusBadRequest, "invalid type", err.Error())
 	case errors.Is(err, checks.ErrInvalidDestination):
@@ -450,10 +457,21 @@ func (s *Server) handleRunsList(w http.ResponseWriter, r *http.Request) {
 	/* type and status land in Postgres text columns, and the driver is fatal on a NUL there -- the
 	   error branch below would report the caller's malformed input as a 502. Same guard the scope
 	   params already use. */
-	for _, f := range []string{"type", "status"} {
+	for _, f := range []string{"type", "status", "initiatorKind"} {
 		if rejectControlChars(w, f, q.Get(f)) {
 			return
 		}
+	}
+	/* Episode traces are path history the agents recorded, so they are mtr:read's, not every
+	   runs:read holder's: asked for by name they need it, and an unfiltered list leaves them out for a
+	   caller without it. */
+	initiatorKind, exclude := q.Get("initiatorKind"), ""
+	if !s.callerCan(r, authz.PermMTRRead) {
+		if initiatorKind == store.InitiatorEpisode {
+			writeProblem(w, http.StatusForbidden, "forbidden", episodeForbiddenDetail)
+			return
+		}
+		exclude = store.InitiatorEpisode
 	}
 
 	cursor := q.Get("cursor")
@@ -464,11 +482,13 @@ func (s *Server) handleRunsList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	page, err := s.runner.List(r.Context(), checks.ListFilter{
-		CheckType: q.Get("type"),
-		Status:    q.Get("status"),
-		Cursor:    cursor,
-		Limit:     clampRunsLimit(parseRunsLimit(q.Get("limit"))),
+	page, err := s.runner.List(r.Context(), &checks.ListFilter{
+		CheckType:            q.Get("type"),
+		Status:               q.Get("status"),
+		InitiatorKind:        initiatorKind,
+		ExcludeInitiatorKind: exclude,
+		Cursor:               cursor,
+		Limit:                clampRunsLimit(parseRunsLimit(q.Get("limit"))),
 	})
 	if err != nil {
 		slog.Error("list runs failed", "error", err)
@@ -524,7 +544,13 @@ type runResultResponse struct {
 	// SampleSeq is which probe of this pair the row records; not `omitempty`: the zero value is a
 	// meaningful sample number.
 	SampleSeq int32 `json:"sampleSeq"`
+	// ReportText is an episode trace as an operator hands it to a provider (`mtr -r` under its
+	// header); only episode runs carry it.
+	ReportText string `json:"reportText,omitempty"`
 }
+
+// episodeForbiddenDetail answers a runs:read caller without mtr:read who asks for an episode trace.
+const episodeForbiddenDetail = "episode traces are MTR path history and need mtr:read"
 
 // runDetailResponse is GET /api/v1/runs/{id}'s body: the run plus its per-pair results.
 type runDetailResponse struct {
@@ -559,6 +585,11 @@ func (s *Server) handleRunsGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if run.InitiatorKind == store.InitiatorEpisode && !s.callerCan(r, authz.PermMTRRead) {
+		writeProblem(w, http.StatusForbidden, "forbidden", episodeForbiddenDetail)
+		return
+	}
+
 	results, truncated, err := s.runner.GetResults(r.Context(), id)
 	if err != nil {
 		slog.Error("get run results failed", "run", id, "error", err) //nolint:gosec // G706: structured slog fields, not string-built log injection
@@ -569,11 +600,17 @@ func (s *Server) handleRunsGet(w http.ResponseWriter, r *http.Request) {
 	out := make([]runResultResponse, 0, len(results))
 	for i := range results {
 		res := &results[i]
-		out = append(out, runResultResponse{
+		row := runResultResponse{
 			SourceNode: res.SourceNode, DestinationNode: res.DestinationNode,
 			Success: res.Success, DurationNs: res.DurationNs, Error: res.Error,
 			Result: res.Result, RecordedAt: res.RecordedAt, SampleSeq: res.SampleSeq,
-		})
+		}
+		if run.InitiatorKind == store.InitiatorEpisode {
+			if rep, ok := checks.EpisodeReportFrom(res.Result); ok {
+				row.ReportText = checks.EpisodeText(rep)
+			}
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, runDetailResponse{
 		runSummary: toRunSummary(&run), Spec: run.Spec, Results: out, ResultsTruncated: truncated,

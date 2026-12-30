@@ -1,0 +1,111 @@
+# Reviewer probe (p22-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-p22-reboot-starve
+description: A starvation shorter than for after a planned reboot must page nothing, as the same starvation without
+  the reboot does.
+source: 'harvested from persist/probes/p22-review/c3/tree/hack/alert-sim/scenarios/zp22c3/reboot-starve.yaml (was:
+  P22 review circle 3)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: 0
+  event: reboot
+  node: n3
+  for: 16m
+- at: 16m30s
+  event: agent_starve
+  node: n3
+  for: 2m
+expect_silent: true
+profiles:
+  control:
+    timeline:
+    - at: 16m30s
+      event: agent_starve
+      node: n3
+      for: 2m
+  drained:
+    timeline:
+    - at: -2m
+      event: drain
+      node: n3
+      for: 20m
+    - at: 0
+      event: reboot
+      node: n3
+      for: 16m
+    - at: 16m30s
+      event: agent_starve
+      node: n3
+      for: 2m
+  reboot-10m:
+    timeline:
+    - at: 0
+      event: reboot
+      node: n3
+      for: 10m
+    - at: 10m30s
+      event: agent_starve
+      node: n3
+      for: 6m
+  reboot-19m:
+    timeline:
+    - at: 0
+      event: reboot
+      node: n3
+      for: 19m
+    - at: 19m30s
+      event: agent_starve
+      node: n3
+      for: 2m
+  reboot-25m:
+    timeline:
+    - at: 0
+      event: reboot
+      node: n3
+      for: 25m
+    - at: 25m30s
+      event: agent_starve
+      node: n3
+      for: 2m
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 0
+      event: reboot
+      node: n3
+      for: 16m
+    - at: 16m30s
+      event: agent_starve
+      node: n3
+      for: 3m
+  60s-drained:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: -2m
+      event: drain
+      node: n3
+      for: 20m
+    - at: 0
+      event: reboot
+      node: n3
+      for: 16m
+    - at: 16m30s
+      event: agent_starve
+      node: n3
+      for: 3m
+  60s-control:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - at: 16m30s
+      event: agent_starve
+      node: n3
+      for: 3m

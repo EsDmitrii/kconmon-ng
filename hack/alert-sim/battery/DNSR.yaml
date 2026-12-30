@@ -1,0 +1,33 @@
+# Battery of DNSR (card target; the residual DNS page of the egress-cut-then-crashloop run): a node's DNS page
+# needs current DNS evidence. dns-residual-after-crashloop: no DNSChecksFailing after a cut whose failed lookups
+# stopped with a crashlooping agent (15s and 60s, both engines), and a real DNS fault after the crashloop still
+# pages (@later-fault). node/egress-cut-then-crashloop is the same stimulus as first seen. The TGR2 and P32b
+# cells and the gap and bursty-loss one-episode cells stay as they were. Base and operators as TGR2's.
+family: target
+card: cards/target.md
+cells:
+  - target/dns-residual-after-crashloop.yaml
+  - node/egress-cut-then-crashloop.yaml
+  - node/ff-dns-residual-after-crashloop.yaml
+  - target/dns-later-burst.yaml
+  - target/dns-inbound-loss.yaml
+  - target/dns-new-nodes-fail.yaml
+  - target/dns-lossy-node.yaml
+  - target/dns-bursty-loss.yaml
+  - target/dns-gap.yaml
+  - catalogue/30-coredns-down.yaml
+  - catalogue/30-node-resolver.yaml
+  - catalogue/30-coredns-blip-60s.yaml
+base:
+  - spec: target/rv-p24-q3-mid-rate.yaml
+    subject: n5
+    anchors: {pending: 1m, firing: 10m, tail: 28m, after: 37m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: []
+mutants:
+  # the alert reads the record's carry for a gapBridge more than the record itself: stale evidence pages
+  - id: no-current-lookup
+    file: charts/kconmon-ng/templates/_rules_target.tpl
+    old: ' and on (node, host, resolver) label_replace(count_over_time({{ .Values.config.metricsPrefix }}_dns_results_total[{{ $t.gapBridge }}]), "node", "$1", "source_node", "(.*)")'
+    new: ''
+    cell: target/dns-residual-after-crashloop.yaml

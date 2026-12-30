@@ -1,0 +1,17 @@
+# Three nodes, one stalls for 2m.
+name: verdict-episode-small-cluster
+description: >-
+  At N=3 a stalled node fails one of the two outbound pairs of each healthy node: exactly half.
+  An episode is a strict majority of a direction's pairs, so only the stalled node (both of its
+  inbound pairs failing) has one; the halves of its neighbours are what a single bad peer looks
+  like at this size, and counting them would make every node of a small cluster flap with one.
+source: alerting design 3.0, sections 3.4 (strict majority, N<=3) and 4.1 #15, #37
+model: "3.0"
+cluster: {nodes: 3, warmup: 20m, duration: 8m}
+timeline:
+  - {at: 0, event: node_hang, node: n3, for: 2m, recover: resume}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_episode:bool", labels: {node: n3}, value: 1, from: [15s, 1m], to: [2m, 2m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: [n1, n2]}, value: 0}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n1, n2], destination_node: n3}, value: 1, from: [30s, 1m30s], to: [2m, 3m]}

@@ -1,0 +1,13 @@
+# FIX-FULL defect FF-dns: vmalert pages DNSChecksFailing for n5 at 23m, 8m after the egress cut ends at 15m, with
+# no DNS fault of its own. The current DNS state is absent during the crashloop and the historical minimum reaches 1
+# at 22m30s (_rules_target.tpl 398-407, 434-440). Reduced from node/egress-cut-then-crashloop, which stays as the guard.
+name: ff-dns-residual-after-crashloop
+description: An egress cut of n5 ends at 15m while its agent crashloops from 12m; no DNS alert may start after the cut.
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: iptables, node: n5, direction: egress, for: 15m}
+  - {at: 12m, event: agent_crashloop, node: n5, for: 30m, registers: false}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 8m], to: [16m, 19m]}
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [27m, 31m]}

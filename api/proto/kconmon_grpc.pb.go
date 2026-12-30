@@ -27,6 +27,7 @@ const (
 	AgentRegistry_WatchTasks_FullMethodName          = "/kconmonng.v1.AgentRegistry/WatchTasks"
 	AgentRegistry_ReportTaskResult_FullMethodName    = "/kconmonng.v1.AgentRegistry/ReportTaskResult"
 	AgentRegistry_WatchExternalChecks_FullMethodName = "/kconmonng.v1.AgentRegistry/WatchExternalChecks"
+	AgentRegistry_ReportTrace_FullMethodName         = "/kconmonng.v1.AgentRegistry/ReportTrace"
 )
 
 // AgentRegistryClient is the client API for AgentRegistry service.
@@ -36,6 +37,8 @@ type AgentRegistryClient interface {
 	Register(ctx context.Context, in *RegisterRequest, opts ...grpc.CallOption) (*RegisterResponse, error)
 	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	WatchPeers(ctx context.Context, in *WatchPeersRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PeerUpdate], error)
+	// Deregister's success is the ACK: the controller answers only once the departure is persisted,
+	// and an agent retries until it gets one. Without the record a node rebooted on purpose looks lost.
 	Deregister(ctx context.Context, in *DeregisterRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// WatchTasks server-streams on-demand diagnostic tasks from the controller
 	// to a registered agent, mirroring the WatchPeers push pattern.
@@ -46,6 +49,9 @@ type AgentRegistryClient interface {
 	// WatchExternalChecks server-streams this agent's CONTINUOUS external-check assignment; each
 	// message is the agent's COMPLETE assignment.
 	WatchExternalChecks(ctx context.Context, in *WatchExternalChecksRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExternalCheckAssignment], error)
+	// ReportTrace delivers one episode trace of the calling agent's own node; success is the ACK, and
+	// the agent retries until it gets one. Reports are idempotent by id. Leader-only.
+	ReportTrace(ctx context.Context, in *TraceReportRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type agentRegistryClient struct {
@@ -153,6 +159,16 @@ func (c *agentRegistryClient) WatchExternalChecks(ctx context.Context, in *Watch
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentRegistry_WatchExternalChecksClient = grpc.ServerStreamingClient[ExternalCheckAssignment]
 
+func (c *agentRegistryClient) ReportTrace(ctx context.Context, in *TraceReportRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AgentRegistry_ReportTrace_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentRegistryServer is the server API for AgentRegistry service.
 // All implementations must embed UnimplementedAgentRegistryServer
 // for forward compatibility.
@@ -160,6 +176,8 @@ type AgentRegistryServer interface {
 	Register(context.Context, *RegisterRequest) (*RegisterResponse, error)
 	Heartbeat(context.Context, *HeartbeatRequest) (*emptypb.Empty, error)
 	WatchPeers(*WatchPeersRequest, grpc.ServerStreamingServer[PeerUpdate]) error
+	// Deregister's success is the ACK: the controller answers only once the departure is persisted,
+	// and an agent retries until it gets one. Without the record a node rebooted on purpose looks lost.
 	Deregister(context.Context, *DeregisterRequest) (*emptypb.Empty, error)
 	// WatchTasks server-streams on-demand diagnostic tasks from the controller
 	// to a registered agent, mirroring the WatchPeers push pattern.
@@ -170,6 +188,9 @@ type AgentRegistryServer interface {
 	// WatchExternalChecks server-streams this agent's CONTINUOUS external-check assignment; each
 	// message is the agent's COMPLETE assignment.
 	WatchExternalChecks(*WatchExternalChecksRequest, grpc.ServerStreamingServer[ExternalCheckAssignment]) error
+	// ReportTrace delivers one episode trace of the calling agent's own node; success is the ACK, and
+	// the agent retries until it gets one. Reports are idempotent by id. Leader-only.
+	ReportTrace(context.Context, *TraceReportRequest) (*emptypb.Empty, error)
 	mustEmbedUnimplementedAgentRegistryServer()
 }
 
@@ -200,6 +221,9 @@ func (UnimplementedAgentRegistryServer) ReportTaskResult(context.Context, *TaskR
 }
 func (UnimplementedAgentRegistryServer) WatchExternalChecks(*WatchExternalChecksRequest, grpc.ServerStreamingServer[ExternalCheckAssignment]) error {
 	return status.Error(codes.Unimplemented, "method WatchExternalChecks not implemented")
+}
+func (UnimplementedAgentRegistryServer) ReportTrace(context.Context, *TraceReportRequest) (*emptypb.Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportTrace not implemented")
 }
 func (UnimplementedAgentRegistryServer) mustEmbedUnimplementedAgentRegistryServer() {}
 func (UnimplementedAgentRegistryServer) testEmbeddedByValue()                       {}
@@ -327,6 +351,24 @@ func _AgentRegistry_WatchExternalChecks_Handler(srv interface{}, stream grpc.Ser
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type AgentRegistry_WatchExternalChecksServer = grpc.ServerStreamingServer[ExternalCheckAssignment]
 
+func _AgentRegistry_ReportTrace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TraceReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentRegistryServer).ReportTrace(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentRegistry_ReportTrace_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentRegistryServer).ReportTrace(ctx, req.(*TraceReportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentRegistry_ServiceDesc is the grpc.ServiceDesc for AgentRegistry service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -349,6 +391,10 @@ var AgentRegistry_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportTaskResult",
 			Handler:    _AgentRegistry_ReportTaskResult_Handler,
+		},
+		{
+			MethodName: "ReportTrace",
+			Handler:    _AgentRegistry_ReportTrace_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

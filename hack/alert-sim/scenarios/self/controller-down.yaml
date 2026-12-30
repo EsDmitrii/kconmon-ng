@@ -1,0 +1,30 @@
+# Every controller replica crashes for 15 minutes.
+name: controller-down
+description: >-
+  Spec 4.1 #6, first half, and the self-alert timing: no leader for 15 minutes is one
+  KconmonControllerDown, factBridge + for after the crash (6m at 15s, 7m30s at 60s), and it resolves
+  with the first leader sample. The crashed pods leave service discovery, so this is not
+  KconmonControllerNotScraped. The default for (5m) is the floor the chart accepts.
+source: alerting design 3.0, sections 3.5 and 4.1, entry 6
+model: "3.0"
+cluster: {nodes: 4, duration: 30m}
+timeline:
+  - {at: 0, event: controller_down, for: 15m}
+expect:
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [15m, 16m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [7m, 9m], to: [15m, 17m30s]}
+  "shifted":
+    timeline:
+      - {at: 15s, event: controller_down, for: 15m}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [5m45s, 6m45s], to: [15m15s, 16m15s]}
+  "60s-shifted":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 1m, event: controller_down, for: 15m}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [8m, 10m], to: [16m, 18m30s]}

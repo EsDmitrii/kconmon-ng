@@ -2014,6 +2014,7 @@ describe("the pin vocabulary", () => {
     expect(PIN_KIND_BY_TIMELINE_KIND.annotation).toBe("annotation");
     expect(PIN_KIND_BY_TIMELINE_KIND.run).toBe("run");
     expect(PIN_KIND_BY_TIMELINE_KIND.k8s).toBe("k8s");
+    expect(PIN_KIND_BY_TIMELINE_KIND.trace).toBe("run");
     expect(PIN_KIND_BY_TIMELINE_KIND.maintenance).toBeNull();
     expect(PIN_KIND_BY_TIMELINE_KIND.threshold).toBeNull();
     expect(PIN_KIND_BY_TIMELINE_KIND.alert).toBeNull();
@@ -2703,7 +2704,7 @@ describe("#3 the Time Machine clamps the investigated window", () => {
 
   /* The clock is frozen for this block only: a preset commit ("1h") is measured from NOW. */
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
   });
   afterEach(() => {
@@ -2977,7 +2978,7 @@ describe("#10 an in-app navigation is re-read, not ignored", () => {
 
     /* pushState is what a TanStack <Link> and the ⌘K palette both reach —
        popstate is never dispatched for either, which is the whole finding. */
-    window.history.pushState({}, "", "/investigate");
+    act(() => { window.history.pushState({}, "", "/investigate"); });
     await waitFor(() => expect(headlines()).toBe(0));
     expect(screen.getAllByText("the whole cluster").length).toBeGreaterThan(0);
     expect(screen.getByRole("radio", { name: "Cluster" }).getAttribute("aria-checked")).toBe("true");
@@ -2986,8 +2987,8 @@ describe("#10 an in-app navigation is re-read, not ignored", () => {
   it("follows Back the same way", async () => {
     renderPage({ search: PAIR_SEARCH });
     await waitFor(() => expect(headlines()).toBeGreaterThan(0));
-    window.history.replaceState({}, "", "/investigate?kind=node&scope=node-c");
-    window.dispatchEvent(new PopStateEvent("popstate"));
+    act(() => { window.history.replaceState({}, "", "/investigate?kind=node&scope=node-c"); });
+    act(() => { window.dispatchEvent(new PopStateEvent("popstate")); });
     await waitFor(() => expect(screen.queryAllByText("node-c").length).toBeGreaterThan(0));
     expect(headlines()).toBe(0);
   });
@@ -2995,7 +2996,7 @@ describe("#10 an in-app navigation is re-read, not ignored", () => {
   it("re-enters incident mode when the new URL names one", async () => {
     renderPage({ permissions: WRITE, search: PAIR_SEARCH, incident: incidentRow() });
     await waitFor(() => expect(headlines()).toBeGreaterThan(0));
-    window.history.pushState({}, "", "/investigate?incident=inc-1");
+    act(() => { window.history.pushState({}, "", "/investigate?incident=inc-1"); });
     expect(await screen.findByRole("heading", { name: "Loss between node-a and node-b" })).toBeTruthy();
   });
 });
@@ -3074,16 +3075,20 @@ describe("#22 the three small ones", () => {
   });
 
   it("clears 'Permalink copied.' after four seconds, and keeps a FAILURE up", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderPage({ permissions: WRITE, search: "?incident=inc-1", incident: incidentRow() });
+    const strip = await screen.findByRole("region", { name: "Incident" });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const writeText = vi.fn(() => Promise.resolve());
-      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-      renderPage({ permissions: WRITE, search: "?incident=inc-1", incident: incidentRow() });
-      const strip = await screen.findByRole("region", { name: "Incident" });
-      fireEvent.click(within(strip).getByRole("button", { name: "Copy permalink" }));
+      await act(async () => {
+        fireEvent.click(within(strip).getByRole("button", { name: "Copy permalink" }));
+      });
       expect(await screen.findByText("Permalink copied.")).toBeTruthy();
 
-      await vi.advanceTimersByTimeAsync(COPY_NOTE_TTL_MS + 50);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(COPY_NOTE_TTL_MS + 50);
+      });
       await waitFor(() => expect(screen.queryByText("Permalink copied.")).toBeNull());
     } finally {
       vi.useRealTimers();
@@ -4014,5 +4019,82 @@ describe("the Incidents page lists saved incidents", () => {
     const list = await savedList();
     expect(await within(list).findByText(/need incidents:read/)).toBeInTheDocument();
     expect(urlsFor("/api/v1/incidents")).toEqual([]);
+  });
+});
+
+describe("the Traces source (uplink card 4.4)", () => {
+  const AT = "2026-08-08T00:20:00Z";
+  const episodeRun = (id: string, source: string) => ({
+    id, createdAt: AT, status: "succeeded", type: "mtr", plane: "pod", initiatorKind: "episode", initiatorId: source,
+    pairTotal: 1, pairOk: 1, pairFailed: 0,
+  });
+  const TRIGGERS: Record<string, [string, string, string]> = {
+    "t-own": ["node-a", "gateway", "gateway loss 6.0% over 60s at 2026-08-08T00:19:00Z"],
+    "t-rev": ["node-b", "node-a", "reverse of t-own"],
+    "t-other": ["node-c", "gateway", "gateway loss 3.0% over 60s at 2026-08-08T00:19:00Z"],
+  };
+  const episodeDetail = (id: string) => {
+    const [source, destination, trigger] = TRIGGERS[id];
+    return runDetailRow({
+      ...episodeRun(id, source),
+      spec: { Sources: [source], Destinations: [destination], Type: "mtr", Plane: "pod", Episode: { reportId: id } },
+      results: [
+        {
+          sourceNode: source, destinationNode: destination, success: true, durationNs: 200_000_000_000, recordedAt: AT,
+          sampleSeq: 0,
+          result: { type: "mtr", report: { id, cycles: 200, hops: [{ lossRatio: 0.017 }, { lossRatio: 0.095 }] } },
+          reportText: `kconmon-ng 3.0.0 trace: ICMP echo, 1000 bytes, 200 cycles at 1s, host network\nTrigger: ${trigger}\nStart: x\n`,
+        },
+      ],
+    });
+  };
+  const runs = [episodeRun("t-own", "node-a"), episodeRun("t-rev", "node-b"), episodeRun("t-other", "node-c")];
+
+  it("lists the node's own trace and the reverse trace toward it, and not as runs", async () => {
+    const { urlsFor } = renderPage({ search: `?kind=node&scope=node-a&from=${FROM}&to=${TO}`, runs, runDetail: episodeDetail });
+
+    expect(await screen.findByText("trace node-a → gateway: gateway loss 6.0% over 60s at 2026-08-08T00:19:00Z")).toBeInTheDocument();
+    expect(await screen.findByText("trace node-b → node-a: reverse of t-own")).toBeInTheDocument();
+    expect(screen.getAllByText("9.5% loss at the last hop · 200 cycles · report t-own")).toHaveLength(1);
+    expect(screen.queryByText(/node-c → gateway/)).toBeNull();
+    // The run source leaves episode runs to this one: no "mtr run succeeded" row for them.
+    expect(screen.queryByText("mtr run succeeded")).toBeNull();
+    expect(urlsFor("/api/v1/runs?initiatorKind=episode").length).toBeGreaterThan(0);
+  });
+
+  it("shows the reverse trace under the tracing node too", async () => {
+    renderPage({ search: `?kind=node&scope=node-b&from=${FROM}&to=${TO}`, runs, runDetail: episodeDetail });
+    expect(await screen.findByText("trace node-b → node-a: reverse of t-own")).toBeInTheDocument();
+    expect(screen.queryByText(/node-a → gateway/)).toBeNull();
+  });
+
+  it("pins a trace as the run it is, listed under the timeline's word for it", async () => {
+    const { patchCalls } = renderPage({
+      permissions: WRITE,
+      search: "?incident=inc-1",
+      incident: incidentRow(),
+      runs,
+      runDetail: episodeDetail,
+    });
+    await screen.findByRole("region", { name: "Incident" });
+    fireEvent.click(await screen.findByRole("button", { name: /^Pin: trace node-a → gateway/ }));
+
+    await waitFor(() => expect(patchCalls().length).toBe(1));
+    expect(patchCalls()[0].body).toEqual({ pinned: [{ kind: "run", id: "t-own" }] });
+    const listed = await screen.findByRole("region", { name: "Pinned findings" });
+    expect(within(listed).getByText("trace")).toBeTruthy();
+    expect(within(listed).getByText(/^trace node-a → gateway/)).toBeTruthy();
+  });
+
+  it("is not asked without mtr:read", async () => {
+    const { urlsFor } = renderPage({
+      search: `?kind=node&scope=node-a&from=${FROM}&to=${TO}`,
+      permissions: ALL_READS.filter((p) => p !== "mtr:read"),
+      runs,
+      runDetail: episodeDetail,
+    });
+    await waitFor(() => expect(urlsFor("/api/v1/runs").length).toBeGreaterThan(0));
+    expect(urlsFor("/api/v1/runs?initiatorKind=episode")).toHaveLength(0);
+    expect(screen.queryByText(/^trace /)).toBeNull();
   });
 });

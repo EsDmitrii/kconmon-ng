@@ -1,0 +1,27 @@
+# A policy drops TCP to one node's agent for 15 minutes; pings and UDP pass.
+name: 22-tcp-policy-one-agent
+description: >-
+  Spec 4.1 #22, the agent part: every checker of n5 fails TCP to it while ICMP answers.
+  KconmonAgentUnresponsive{n5}; no node or network alert. TCPChecksFailing is the kept 2.5.2 pair
+  rule (T4.4b).
+source: alerting design 3.0, section 4.1, entry 22
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n5, for: 15m}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [3m30s, 5m], to: [15m30s, 17m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [4m, 8m], to: [16m, 21m]}
+  # Card pair-identity I8: n5's own TCP to n1 is blocked too. TCP into n5 is the agent's, so only the pair's
+  # other direction pages, on the pair's one series.
+  "plus-block":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n5, for: 15m}
+      - {at: 0, event: tcp_block, src: n5, dst: n1, for: 15m}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n5, scope: agent, severity: warning}, from: [3m30s, 5m], to: [15m30s, 17m]}
+      - {alert: TCPChecksFailing, labels: {source_node: n5, destination_node: n1, scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m]}

@@ -1,0 +1,29 @@
+# Full-size packets from n5 vanish on every path for 40 minutes.
+name: 29-pmtu-node
+description: >-
+  Spec 4.1 #29, the black hole on one node (the 2.5.2 audit paged six PathMTUBlackHole for it). Every
+  pair out of n5 fails its full-size probes: NodePathMTUBlackHole{n5} once, the six pair alerts quiet
+  under it. Reduced paths count as success and the size gauge is not read at all, so the alert lives on
+  the result counters alone.
+source: alerting design 3.0, section 4.1, entry 29; audit-timing.md (timing-pmtu-node-40m)
+model: "3.0"
+cluster: {zones: 2, duration: 55m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 40m}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: 9m, to: [43m, 45m]}
+profiles:
+  shift:
+    timeline:
+      - {at: 15s, event: pmtu_hole, node: n5, mtu: 1400, for: 40m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [9m, 9m30s], to: [43m15s, 45m15s]}
+  # The lowest for the render accepts: pmtu.interval + resolution + evaluationInterval.
+  for-floor:
+    values: {prometheusRule.pathMtuBlackHole.for: 1m45s}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [5m30s, 6m30s], to: [43m, 45m]}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [43m, 47m]}

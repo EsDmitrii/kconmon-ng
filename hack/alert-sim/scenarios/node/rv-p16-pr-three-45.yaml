@@ -1,0 +1,34 @@
+# P16 sources arm. Both engines arm before the slow node verdict.
+name: rv-p16-pr-three-45
+description: probe, three of seven lossy near CND's bar
+model: '3.0'
+cluster: {nodes: 7, duration: 25m}
+timeline:
+- {at: 0, event: loss, node: n4, pct: 45, seed: 3, for: 15m}
+- {at: 0, event: loss, node: n5, pct: 45, seed: 4, for: 15m}
+- {at: 0, event: loss, node: n6, pct: 45, seed: 5, for: 15m}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDegraded
+      labels: {namespace: default, scope: cluster, severity: warning}
+      from: [8m, 9m]
+      # A2: the cluster band keeps every node on the stay terms while the typical pair is past the floor
+      to: [23m, 25m]
+source: harvested from persist/probes/p16-review/c1/scen/pr-three-45.yaml
+# A3.2 End. The already firing page continues until the last member recovers.
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 8m, to: 20m30s, engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {namespace: default, scope: cluster, severity: warning}, from: 5m30s, to: 21m, engine: vmalert}
+expect_records:
+  - {record: kconmon:cluster_degraded_hold:bool, value: 2, max_over: [5m, 8m]}
+  - {record: kconmon:node_degraded:ratio, labels: {node: [n4, n5, n6]}, value: 0, max_over: [6m, 8m]}
+  - {record: kconmon:node_fast_loss:ratio, labels: {node: n4, source_node: n4}, value: 1, max_over: [6m, 8m]}
+  - {record: kconmon:node_fast_loss:ratio, labels: {node: n4, destination_node: n4}, value: 1, max_over: [6m, 8m]}
+  - {record: kconmon:node_fast_loss:ratio, labels: {node: n5, source_node: n5}, value: 1, max_over: [6m, 8m]}
+  - {record: kconmon:node_fast_loss:ratio, labels: {node: n5, destination_node: n5}, value: 1, max_over: [6m, 8m]}
+  - {record: kconmon:node_fast_loss:ratio, labels: {node: n6, source_node: n6}, value: 1, max_over: [6m, 8m]}
+  - {record: kconmon:node_fast_loss:ratio, labels: {node: n6, destination_node: n6}, value: 1, max_over: [6m, 8m]}
+  - {record: kconmon:node_degraded_owner:state, labels: {node: [n4, n5, n6]}, value: 2, max_over: [10m, 14m]}
+row: P16

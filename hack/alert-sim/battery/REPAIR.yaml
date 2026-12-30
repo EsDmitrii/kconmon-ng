@@ -1,0 +1,44 @@
+# A cluster outage's own recovery opens no ClusterNetworkDegraded; a loss after the repair still does.
+family: degraded
+card: cards/degraded.md
+cells:
+  - group/cluster-down-with-loss.yaml
+  - group/cluster-down-then-fresh-loss.yaml
+  - group/ff-repair-fresh-degraded.yaml
+  - degraded/recovered-before-three.yaml
+  - degraded/strong-loss-recovery.yaml
+  - degraded/bursty-loss.yaml
+  - degraded/bursty-loss-5m.yaml
+  - target/dns-bursty-loss.yaml
+  - target/external-bursty-loss.yaml
+  - degraded/cluster-degraded-fresh-install.yaml@60s
+  - group/cluster-degraded-over-baseline.yaml@
+  - history/chronic-loss-one-node.yaml@3pct
+  - degraded/down-then-stray.yaml
+  - degraded/cluster-chronic-tail.yaml@hole-5m
+  - node/degraded-hover.yaml@h2
+  - node/degraded-hover.yaml@h2-60s
+  - node/degraded-three-lossy.yaml@60s
+  - node/degraded-three-lossy.yaml@38-60s
+  - node/degraded-three-lossy.yaml@blip-9m
+  - node/degraded-three-lossy.yaml@joiner
+  - pair/udp-loss.yaml@
+  - pair/pair-down-hover.yaml@
+base:
+  - spec: degraded/strong-loss-recovery.yaml
+    repeat6m_onset: {base: 3m30s}
+    subject: n5
+    anchors: {firing: 16m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+readers: []
+mutants:
+  - id: no-outage-tail
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'group.overTail" (list . (include "kconmon-ng.rules.duration" (add $t.fastMs $t.gapBridgeMs)'
+    new: 'group.overTail" (list . (include "kconmon-ng.rules.duration" (add 0 1000)'
+    cell: group/cluster-down-with-loss.yaml@
+  - id: tail-one-fast-window
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: 'group.overTail" (list . (include "kconmon-ng.rules.duration" (add $t.fastMs $t.gapBridgeMs)'
+    new: 'group.overTail" (list . (include "kconmon-ng.rules.duration" (add $t.fastMs 0)'
+    cell: group/cluster-down-with-loss.yaml@zones-60s

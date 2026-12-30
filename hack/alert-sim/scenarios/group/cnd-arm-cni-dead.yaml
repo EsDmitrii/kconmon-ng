@@ -1,0 +1,95 @@
+# The pod network dies on every node but Prometheus's (n2), where the one controller runs, for 20 minutes.
+name: cnd-arm-cni-dead
+description: >-
+  Card group-cluster C8 (P15, owner decision 14.11 and answers 15.11): every agent but n2's reads lost on a
+  Ready node with a Running pod and the one measured source sees every pair down, so the cluster is down
+  from one view: one ClusterNetworkDown naming the six nodes, its summary "view from one node, start with
+  n2", no NodeNetworkDown{n2} and no KconmonAgentsMissing. P15's pins: the first green run inside the card's
+  windows ([3m, 5m] at 15s, [4m, 9m] at 60s), Prometheus to vmalert; the end's lower bound stays at the
+  recovery, so the annotations are asserted while the six are down (after it the raw list takes over). The 15s
+  entry asserts `nodes` alone: it is the battery's base, and a source that joins (O8) ends the one view's
+  wording while the list stays; group/cni-dead-but-prometheus-node asserts the summary on the same timeline.
+source: cards/group-cluster.md section 2 line C8, section 4.2; spec section 11 (14.11, 15.11)
+model: "3.0"
+cluster: {nodes: 7, controller: {nodes: [n2]}, duration: 35m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n1, for: 20m}
+  - {at: 0, event: pod_net_down, node: n3, for: 20m}
+  - {at: 0, event: pod_net_down, node: n4, for: 20m}
+  - {at: 0, event: pod_net_down, node: n5, for: 20m}
+  - {at: 0, event: pod_net_down, node: n6, for: 20m}
+  - {at: 0, event: pod_net_down, node: n7, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m30s, 4m30s], to: [20m, 22m], annotations: {nodes: "n1, n3, n4, n5, n6, n7"}}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [5m, 6m30s], to: [20m, 24m], annotations: {summary: "Cluster network down, view from one node, start with n2: 100% of its pairs, 6 nodes", nodes: "n1, n3, n4, n5, n6, n7"}}
+  # Three of four: the floor of three is reached by the controller's count of four (cluster_nodes would
+  # say the same here; the arm's own armN is the point of the cell).
+  "n4":
+    cluster: {nodes: 4, controller: {nodes: [n2]}, duration: 35m}
+    timeline:
+    - {at: 0, event: pod_net_down, node: n1, for: 20m}
+    - {at: 0, event: pod_net_down, node: n3, for: 20m}
+    - {at: 0, event: pod_net_down, node: n4, for: 20m}
+    expect:
+    - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m30s, 4m30s], to: [20m, 22m], annotations: {summary: "Cluster network down, view from one node, start with n2: 100% of its pairs, 3 nodes: n1, n3, n4", nodes: "n1, n3, n4"}}
+  # The arm's floor is the controller's N: at nodesShare 0.9 four nodes need 3.6 lost agents and three are
+  # under it (from n2's three peers in the pair record it would be three): C14's pages, n2's NodeNetworkDown and
+  # the agents missing.
+  "n4-share90":
+    cluster: {nodes: 4, controller: {nodes: [n2]}, duration: 35m}
+    values: {prometheusRule.clusterNetworkDown.nodesShare: 0.9}
+    timeline:
+    - {at: 0, event: pod_net_down, node: n1, for: 20m}
+    - {at: 0, event: pod_net_down, node: n3, for: 20m}
+    - {at: 0, event: pod_net_down, node: n4, for: 20m}
+    expect:
+    - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [6m30s, 7m30s], to: [20m30s, 21m30s]}
+    - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [12m, 13m], to: [20m30s, 21m30s]}
+  # C14's two lost of three plus a node that joins at 1m with no pod network: a new node is out of the arm
+  # (spec 2.2, a scale-up whose datapath lags) until it stops being new; then three of four are lost and the
+  # arm takes them. n2's NodeNetworkDown has paged on its own by then and keeps its page (levels: a node of
+  # its own stays its own under ClusterNetworkDown).
+  "n3-join-dead":
+    cluster: {nodes: [n1, n2, n3, nb1], controller: {nodes: [n2]}, duration: 35m}
+    timeline:
+    - {at: 0, event: pod_net_down, node: n1, for: 20m}
+    - {at: 0, event: pod_net_down, node: n3, for: 20m}
+    - {at: 1m, event: node_add, node: nb1, pull: 60s}
+    - {at: 1m, event: pod_net_down, node: nb1, for: 19m}
+    expect:
+    - {alert: NodeNetworkDown, labels: {node: n2, scope: node, severity: critical}, from: [8m, 9m], to: [20m30s, 21m30s]}
+    - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [10m30s, 12m], to: [20m, 21m]}
+  # The sparse plan: the full mesh of twelve with eleven dead pod networks runs promtool out of samples.
+  "n12":
+    cluster: {nodes: 12, topology: sparse, controller: {nodes: [n02]}, duration: 35m}
+    timeline:
+    - {at: 0, event: pod_net_down, node: n01, for: 20m}
+    - {at: 0, event: pod_net_down, node: n03, for: 20m}
+    - {at: 0, event: pod_net_down, node: n04, for: 20m}
+    - {at: 0, event: pod_net_down, node: n05, for: 20m}
+    - {at: 0, event: pod_net_down, node: n06, for: 20m}
+    - {at: 0, event: pod_net_down, node: n07, for: 20m}
+    - {at: 0, event: pod_net_down, node: n08, for: 20m}
+    - {at: 0, event: pod_net_down, node: n09, for: 20m}
+    - {at: 0, event: pod_net_down, node: n10, for: 20m}
+    - {at: 0, event: pod_net_down, node: n11, for: 20m}
+    - {at: 0, event: pod_net_down, node: n12, for: 20m}
+    expect:
+    - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m30s, 4m30s], to: [20m, 22m], annotations: {summary: "Cluster network down, view from one node, start with n02: 100% of its pairs, 11 nodes", nodes: "n01, n03, n04, n05, n06, n07, n08, n09, n10, n11, n12"}}
+  # C15: the pod networks come back node by node, 3m apart: one page to the last node's End, none after it.
+  # No annotations: from 20m the nodes back are sources again and the raw list names the ones still down.
+  "staggered-end":
+    cluster: {nodes: 7, controller: {nodes: [n2]}, duration: 50m}
+    timeline:
+    - {at: 0, event: pod_net_down, node: n1, for: 20m}
+    - {at: 0, event: pod_net_down, node: n3, for: 23m}
+    - {at: 0, event: pod_net_down, node: n4, for: 26m}
+    - {at: 0, event: pod_net_down, node: n5, for: 29m}
+    - {at: 0, event: pod_net_down, node: n6, for: 32m}
+    - {at: 0, event: pod_net_down, node: n7, for: 35m}
+    expect:
+    - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m30s, 4m30s], to: [34m30s, 35m30s]}

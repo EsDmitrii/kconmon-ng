@@ -1,0 +1,50 @@
+# n5 loses full-size packets on every path; at 14m the operator drains n5 and at 15m removes it.
+name: pmtu-node-removed
+description: >-
+  The node of a PMTU black hole leaves the cluster while its page fires (Fable review of the PMTU block,
+  non-blocking 1, rv-removed): its agent deregisters at 15m and the Node goes a minute later. A pair whose
+  source the controller has not held registered or lost for gapBridge has no verdict, so
+  NodePathMTUBlackHole{n5} ends gapBridge after the departure (5m30s at 15s, 7m at 60s) instead of holding
+  30m on the pair record's third arm; a hung source (lost) keeps it (node/pmtu-node-hang, card pmtu H1, H3).
+  Profile reduced: the size arm, which reads the last size within gapBridge and lets go as soon.
+  Profile pair-source: a pair hole whose source is removed. A destination whose Node is deleted is cut as well
+  (pair/pmtu-dest-removed); one that only reboots keeps its Node and its pairs' verdict (card pmtu O7).
+source: Fable review of the PMTU block (task-review-pmtu.md non-blocking 1); card pmtu O8, H1, H3
+model: "3.0"
+cluster: {zones: 2, duration: 60m}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 60m}
+  - {at: 14m, event: drain, node: n5, for: 1m}
+  - {at: 15m, event: node_remove, node: n5, drained: true}
+expect:
+  - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 10m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {zones: 2, scrape: 60s, dedup: 60s, duration: 60m}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 12m], to: [20m, 24m]}
+  reduced:
+    timeline:
+      - {at: 0, event: pmtu_reduced, node: n5, mtu: 1400, for: 60m}
+      - {at: 14m, event: drain, node: n5, for: 1m}
+      - {at: 15m, event: node_remove, node: n5, drained: true}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m, 10m], to: [15m, 22m]}
+  pair-source:
+    timeline:
+      - {at: 0, event: pmtu_hole, pair: [n6, n3], for: 60m}
+      - {at: 14m, event: drain, node: n6, for: 1m}
+      - {at: 15m, event: node_remove, node: n6, drained: true}
+    expect:
+      - {alert: PathMTUBlackHole, labels: {source_node: n6, destination_node: n3, source_zone: auto, destination_zone: auto, scope: pair, severity: warning}, from: [8m, 10m], to: [20m, 22m]}
+  # A hung source while the controller runs degraded (no presence at all): nothing is cut, NodePathMTUBlackHole
+  # holds as in H1 with NodeLost and KconmonControllerDegraded beside it.
+  hang-degraded:
+    timeline:
+      - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 50m}
+      - {at: 5m, event: controller_degraded, reason: forbidden, for: 45m}
+      - {at: 15m, event: node_hang, node: n5, for: 10m, recover: resume}
+    expect:
+      - {alert: NodePathMTUBlackHole, labels: {node: n5, scope: node, severity: warning}, from: [8m30s, 10m], to: [53m, 55m]}
+      - {alert: KconmonControllerDegraded, labels: {scope: self, severity: warning}, from: [10m, 11m], to: [50m, 51m]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [18m, 19m], to: [24m30s, 25m30s]}

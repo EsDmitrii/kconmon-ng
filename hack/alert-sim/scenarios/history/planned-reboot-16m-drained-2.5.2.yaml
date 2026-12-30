@@ -1,0 +1,13 @@
+# Replay on 2.5.2: a 6-node cluster, one node cordoned, drained and rebooted with Deregister for 16m.
+name: planned-reboot-16m-drained-2.5.2
+description: >-
+  What 2.5.2 did in the real planned reboot (backtest of its metrics): 5x PairWentSilent from the
+  rebooted node for ~3m, about 15m in, and nothing else. 3.0 target: nothing (spec 4.2).
+source: 2.5.2 backtest of the real planned reboot
+model: "2.5.2"
+cluster: {nodes: [node-01, node-02, node-03, node-04, node-05, node-06]}
+timeline:
+  - {at: -2m, event: drain, node: node-03, for: 20m}
+  - {at: 0, event: reboot, node: node-03, for: 16m}
+expect:
+  - {alert: PairWentSilent, labels: {destination_node: [node-01, node-02, node-04, node-05, node-06], source_node: node-03}, from: 15m, to: 16m30s}

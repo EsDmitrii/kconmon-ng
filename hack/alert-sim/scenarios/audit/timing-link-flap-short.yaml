@@ -1,0 +1,33 @@
+# Link n3<->n6 down 30s out of every 2m for 40m.
+name: timing-link-flap-short
+description: >-
+  Audit of 2.5.2 (audit-timing.md): (not in the table). 3.0 target: pair flap.
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 2m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 4m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 6m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 8m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 10m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 12m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 14m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 16m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 18m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 20m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 22m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 24m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 26m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 28m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 30m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 32m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 34m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 36m, event: pair_block, a: n3, b: n6, for: 30s}
+  - {at: 38m, event: pair_block, a: n3, b: n6, for: 30s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 5m30s, to: 42m30s, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n3, destination_zone: auto, source_node: n6, source_zone: auto}, from: 5m30s, to: 43m}
+  - {alert: TCPChecksFailing, labels: {destination_node: n6, destination_zone: auto, source_node: n3, source_zone: auto}, from: 6m, to: 43m30s, engine: vmalert}

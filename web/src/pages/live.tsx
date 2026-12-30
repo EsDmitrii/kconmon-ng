@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCapabilities, useDatabaseAvailable } from "@/hooks/use-capabilities";
 import { useFillHeight } from "@/hooks/use-fill-height";
 import { getWsClient } from "@/hooks/use-ws-topic";
+import { useAuth } from "@/hooks/use-auth";
 import { useAnnotations } from "@/components/annotations";
 import { localeTag, stampFull, useLocale, useT } from "@/lib/i18n";
 import { SEVERITY_KEYS, TYPE_KEYS, liveDict } from "@/lib/i18n/dict/live";
@@ -241,12 +242,13 @@ function SeverityBadge({ severity }: { severity: string }) {
    last quarter up to 26rem and gives way four times faster when the row is short of room. A
    basis of 0 on the summary handed the scope its full width first and left the summary whatever
    remained, which at 768px was nothing at all. Both are fixed bases, so the columns still line
-   up row to row. */
+   up row to row. Keep 5rem for the scope even beside the expanded sidebar at md,
+   otherwise the column shrinks to zero and its heading overflows the feed. */
 const STAMP_CLASSES = "mono-data shrink-0 leading-5 text-muted-foreground md:w-32";
 const BADGE_CELL_CLASSES = "shrink-0 md:w-[5.25rem]";
 const PAYLOAD_CLASSES = "min-w-0 basis-full text-sm md:flex-[3_1_28rem]";
 const SCOPE_CLASSES =
-  "mono-data hidden min-w-0 truncate text-muted-foreground md:block md:max-w-[26rem] md:flex-[1_4_20rem]";
+  "mono-data hidden min-w-0 truncate text-muted-foreground md:block md:min-w-20 md:max-w-[26rem] md:flex-[1_4_20rem]";
 
 function EventRow({ event }: { event: LiveEvent }) {
   const { locale } = useLocale();
@@ -364,6 +366,53 @@ export function sanitizeScope(raw: string): string {
 /* Why "Load older" is greyed out is dict/live.ts's "loadOlder.exhausted". */
 
 export function LivePage() {
+  const t = useT(liveDict);
+  const { can } = useAuth();
+  if (can("events:read")) return <EventFeed />;
+
+  const canReadAnnotations = can("annotations:read");
+  return (
+    <PageShell
+      variant="tool"
+      timeMachine={canReadAnnotations}
+      title={t("title")}
+      help={{ body: t("help.body"), slug: "events" }}
+    >
+      <Card role="status" className="p-6">
+        <p className="text-sm font-medium">{t("denied.title")}</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("denied.body")}</p>
+      </Card>
+      {canReadAnnotations ? <AnnotationFeed /> : null}
+    </PageShell>
+  );
+}
+
+function AnnotationFeed() {
+  const t = useT(liveDict);
+  const { annotations } = useAnnotations(GLOBAL_SCOPE, LIVE_ANNOTATION_RANGE_SECONDS);
+  const rows = mergeFeedRows([], annotations);
+  if (!rows.length) return null;
+  return (
+    <Card asChild className="p-4">
+      <section>
+        <h2 className="type-section">{t("notes.title")}</h2>
+        <ul className="mt-2 list-none space-y-1">
+          {rows.map((row) => row.kind === "annotation" ? (
+            <li
+              key={row.key}
+              data-testid="annotation-feed-row"
+              className="flex flex-wrap items-center gap-x-4 gap-y-0.5 border-l-2 border-l-primary bg-surface-2/50 px-3 py-2 md:flex-nowrap"
+            >
+              <AnnotationFeedRow annotation={row.annotation} />
+            </li>
+          ) : null)}
+        </ul>
+      </section>
+    </Card>
+  );
+}
+
+function EventFeed() {
   const t = useT(liveDict);
   const { locale } = useLocale();
   /* Two strings below are produced inside callbacks that must NOT re-create themselves when the language changes. */
@@ -899,7 +948,7 @@ export function LivePage() {
           <span className="w-[5.25rem] shrink-0">{t("col.severity")}</span>
           {/* The same flex as the row's own columns, so the headers sit over them. */}
           <span className="min-w-0 md:flex-[3_1_28rem]">{t("col.summary")}</span>
-          <span className="hidden min-w-0 md:block md:max-w-[26rem] md:flex-[1_4_20rem]">{t("col.scope")}</span>
+          <span className="hidden min-w-0 md:block md:min-w-20 md:max-w-[26rem] md:flex-[1_4_20rem]">{t("col.scope")}</span>
         </div>
 
         {connecting ? <FeedSkeleton /> : null}

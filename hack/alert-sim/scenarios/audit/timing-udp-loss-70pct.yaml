@@ -1,0 +1,11 @@
+# UDP packet loss 70% n3->n6 for 60m.
+name: timing-udp-loss-70pct
+description: >-
+  Audit of 2.5.2 (audit-timing.md): missed: the gauge rule needs ~80% loss. 3.0 target: UDPLossHigh held.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: loss, src: n3, dst: n6, pct: 70, protocols: [udp], for: 60m}
+expect:
+  - {alert: UDPLossHigh, labels: {destination_node: n6, destination_zone: auto, instance: '10.244.2.1:9091', job: kconmon-ng-agent, pod: agent-n3, source_node: n3, source_zone: auto}, from: 42m30s, to: 43m}

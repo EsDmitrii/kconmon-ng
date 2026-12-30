@@ -1,0 +1,17 @@
+# A node hangs for two hours without cordon: NodeLost must not age out.
+name: 09-node-hang-2h
+description: >-
+  Spec 4.1 #9. Same as the 1h hang, held for two hours: lost has no timer (spec 3.1), so neither
+  the presence state nor the alert expires while the agent pod exists and the agent is silent.
+source: alerting design 3.0, section 4.1, entry 9
+model: "3.0"
+cluster: {nodes: 7, duration: 2h15m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 2h, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [2h, 2h3m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 2h15m}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [2h, 2h4m]}

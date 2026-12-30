@@ -1,0 +1,17 @@
+# Every packet to and from a node dropped for 20 minutes (its kubelet loses the API server too).
+name: 12-node-isolated
+description: >-
+  Spec 4.1 #12. A node cut off whole looks dead from everywhere: its agent is lost and the node goes
+  NotReady, so NodeLost, not NodeNetworkDown.
+source: alerting design 3.0, section 4.1, entry 12
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: node_isolate, node: n5, for: 20m}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [20m, 24m]}

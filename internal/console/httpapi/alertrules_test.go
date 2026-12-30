@@ -442,6 +442,42 @@ func TestAlertRulesListIncludesDisabledRules(t *testing.T) {
 	}
 }
 
+// A saved rule whose alert name the chart now ships (an upgrade took it) is listed with the conflict
+// spelled out, so the builder can mark it; a free name carries no field at all.
+func TestAlertRulesListMarksChartNameConflicts(t *testing.T) {
+	st := newFakeAlertRuleStore()
+	// The store refuses the name today; an older version let it in.
+	taken := st.seed("node-lost-before-3", true)
+	taken.Name = "node lost"
+	st.rules[taken.ID] = taken
+	st.seed("PairUdpLoss", true)
+	s := newM5TestServer(t, "viewer", Deps{AlertRules: st})
+
+	w := doRequest(t, s, http.MethodGet, "/api/v1/alert-rules", nil, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET list = %d, want 200: %s", w.Code, w.Body)
+	}
+	if strings.Count(w.Body.String(), `"nameConflict"`) != 1 {
+		t.Errorf("body %s, want exactly one nameConflict field", w.Body)
+	}
+	var body alertRulesListResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	for _, r := range body.Rules {
+		switch r.Name {
+		case "node lost":
+			if !strings.Contains(r.NameConflict, `"NodeLost"`) || !strings.Contains(r.NameConflict, "rename") {
+				t.Errorf("nameConflict = %q, want the alert name and the way out", r.NameConflict)
+			}
+		default:
+			if r.NameConflict != "" {
+				t.Errorf("%s: nameConflict = %q, want none", r.Name, r.NameConflict)
+			}
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Validation and rendering
 // ---------------------------------------------------------------------------

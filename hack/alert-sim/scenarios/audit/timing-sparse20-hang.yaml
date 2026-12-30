@@ -1,0 +1,15 @@
+# Sparse mesh, 20 nodes in 3 zones, m10 hangs 30m.
+name: timing-sparse20-hang
+description: >-
+  Audit of 2.5.2 (audit-timing.md): duplicate: AgentsMissing + PairWentSilent x3. 3.0 target: NodeLost{m10}.
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: [m01, m02, m03, m04, m05, m06, m07, m08, m09, m10, m11, m12, m13, m14, m15, m16, m17, m18, m19, m20], zones: 3, zone_layout: interleave, controller: {nodes: [m01]}, prometheus: m02, coredns: [m01, m02], topology: sparse}
+timeline:
+  - {at: 0, event: node_hang, node: m10, for: 30m, restart_after: 60s}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: m10, destination_zone: auto, source_node: [m06, m08, m09, m15, m20], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: 31m}
+  - {alert: PairWentSilent, labels: {destination_node: [m08, m11, m12, m17], source_node: m10}, from: 14m30s, to: 31m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [m08, m11, m12, m17], source_node: m10}, from: 15m30s, to: 31m30s, engine: vmalert}

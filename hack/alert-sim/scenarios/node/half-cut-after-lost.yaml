@@ -1,0 +1,120 @@
+# n5 hangs 8 minutes (NodeLost) and comes back with three of its six pairs cut for 25 minutes.
+name: half-cut-after-lost
+description: >-
+  NodeLost is not NodeNetworkDown's hysteresis: a node back from a hang with half its pairs cut leaves
+  those pairs their own alerts (spec 2.1, 3.5: pair_down not explained above). NodeLost, then
+  PairNetworkDown per direction once the lost fact has aged out, and no NodeNetworkDown after the
+  return: its lowered hold bar arms only where its own condition held, not on the hang's episode. The
+  hang-after-pairs profiles turn it round: a half cut pages per pair, the node hangs and reboots, and
+  the pairs page again after it. The podnet profiles are the other side: a dead pod network (agent lost
+  on a Ready node) is NodeNetworkDown's own page, and it holds through the half cut after it. The ctrl
+  profiles silence the controller inside the hang: NodeLost's condition without controller data (its
+  agent not scraped, the controller silent) arms nothing either, and the band never outlives the hang.
+source: alerting design 3.0, sections 2.1 and 3.5; T4.12 review B1, B3 and circle 3; triage rows 26, 27
+model: "3.0"
+row: [E-engines]
+cluster: {nodes: 7, controller: {nodes: [n6, n7]}, prometheus: n7, coredns: [n6, n7], duration: 40m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 8m}
+  - {at: 8m, event: pair_block, a: n5, b: [n1, n2, n3], for: 25m}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 4m], to: [7m30s, 8m30s]}
+  - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [14m30s, 16m30s], to: [33m30s, 35m]}
+  - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [14m30s, 16m30s], to: [33m30s, 35m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m30s, 4m30s], to: [8m, 9m]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [17m, 21m], to: [36m30s, 38m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [17m, 21m], to: [36m30s, 38m]}
+  "hang-after-pairs":
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 45m}
+      - {at: 8m, event: node_hang, node: n5, for: 8m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [3m30s, 5m], to: [7m30s, 9m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [3m30s, 5m], to: [7m30s, 9m]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [11m, 12m], to: [15m30s, 16m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [22m30s, 24m30s], to: [45m30s, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [22m30s, 24m30s], to: [45m30s, 47m]}
+  "hang-after-pairs-60s":
+    cluster: {duration: 50m, scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 45m}
+      - {at: 8m, event: node_hang, node: n5, for: 8m}
+    expect:
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [4m30s, 7m30s], to: [8m, 10m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [4m30s, 7m30s], to: [8m, 10m]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [11m30s, 12m30s], to: [16m, 17m]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [25m, 29m], to: [48m30s, 50m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [25m, 29m], to: [48m30s, 50m]}
+  # NodeNetworkDown's dead pod network (agent lost on a Ready node) is its own page: the half cut it
+  # leaves stays its trouble, NodeNetworkDown alone, to the end of the cut (T4.12 review B3).
+  "podnet-then-half":
+    timeline:
+      - {at: 0, event: pod_net_down, node: n5, for: 8m}
+      - {at: 8m, event: pair_block, a: n5, b: [n1, n2, n3], for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m30s, 7m], to: [33m30s, 35m]}
+  "podnet-then-half-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: pod_net_down, node: n5, for: 8m}
+      - {at: 8m, event: pair_block, a: n5, b: [n1, n2, n3], for: 25m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [7m, 9m30s], to: [34m, 37m]}
+  # The controller down inside a 25-minute hang (T4.12 review circle 3): its last lost and NotReady
+  # facts age out of the band's exclusion while NodeLost's controller-less branch keeps node_down up.
+  "ctrl-silent":
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 25m}
+      - {at: 3m, event: controller_down, for: 20m}
+      - {at: 25m, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 4m], to: [24m30s, 25m30s]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [8m30s, 9m30s], to: [22m30s, 23m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [31m, 33m30s], to: [45m30s, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [31m, 33m30s], to: [45m30s, 47m]}
+  "ctrl-silent-short":
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 25m}
+      - {at: 3m, event: controller_down, for: 8m}
+      - {at: 25m, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 4m], to: [24m30s, 25m30s]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [8m30s, 9m30s], to: [10m30s, 11m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [31m, 33m30s], to: [45m30s, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [31m, 33m30s], to: [45m30s, 47m]}
+  # The controller still silent when n5 comes back: no lost fact ever explains the cut pairs, and the
+  # band must not have armed on NodeLost's controller-less branch during the hang. The inbound pairs page
+  # their for after node_down ends; n5's rebooted agent gets its peers only from the controller, so its
+  # outbound pairs have verdicts, and page, only after the controller is back at 35m.
+  "ctrl-silent-through-return":
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 25m}
+      - {at: 3m, event: controller_down, for: 32m}
+      - {at: 25m, event: pair_block, a: n5, b: [n1, n2, n3], for: 20m}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 4m], to: [24m30s, 25m30s]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [8m30s, 9m30s], to: [34m30s, 35m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [28m30s, 31m30s], to: [45m30s, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [37m30s, 40m], to: [45m30s, 47m]}
+  # The other order: NodeNetworkDown holds a half cut through its band, then n5 hangs. The hang is
+  # NodeLost's: NodeNetworkDown ends as the agent goes lost on a NotReady node, the band with it, and
+  # after the return the half cut pages per pair.
+  "nnd-then-hang":
+    cluster: {duration: 50m}
+    timeline:
+      - {at: 0, event: pair_block, a: n5, b: [n1, n2, n3], for: 45m}
+      - {at: 0, event: pair_block, a: n5, b: n4, for: 7m}
+      - {at: 15m, event: node_hang, node: n5, for: 8m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 6m30s], to: [16m, 18m30s]}
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [18m, 19m30s], to: [22m30s, 23m30s]}
+      - {alert: PairNetworkDown, labels: {source_node: n5, destination_node: [n1, n2, n3], scope: pair, severity: warning}, from: [29m, 31m30s], to: [45m30s, 47m]}
+      - {alert: PairNetworkDown, labels: {source_node: [n1, n2, n3], destination_node: n5, scope: pair, severity: warning}, from: [29m, 31m30s], to: [45m30s, 47m]}

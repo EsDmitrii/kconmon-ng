@@ -1,0 +1,13 @@
+# Only the kubelet of a node dies for 20 minutes: NotReady, the network and the agent fine.
+name: 41-kubelet-dead
+description: >-
+  Spec 4.1 #41. KubeNodeNotReady covers a dead kubelet. The agent stays registered and scraped and
+  every pair passes, so NodeLost (which needs the agent lost) and NodeNetworkDown stay silent.
+source: alerting design 3.0, section 4.1, entry 41
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: kubelet_down, node: n5, for: 20m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}

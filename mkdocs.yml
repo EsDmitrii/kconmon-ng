@@ -1,3 +1,4 @@
+---
 # kconmon-ng documentation site (MkDocs Material). Build: mkdocs build --strict
 site_name: kconmon-ng
 site_description: >-
@@ -108,6 +109,10 @@ nav:
       - Architecture: concepts/architecture.md
       - Checks, runs and schedules: concepts/checks-runs-schedules.md
       - Mesh and planes: concepts/mesh-and-planes.md
+  - Alerting:
+      - How alerting works: alerting/index.md
+      - Upgrading to 3.0: alerting/upgrading-to-3.0.md
+      - Replacing goldpinger: alerting/replacing-goldpinger.md
   - Console guide:
       - Overview: console/overview.md
       - Events: console/events.md
@@ -130,6 +135,9 @@ nav:
       - Set up alerting: scenarios/set-up-alerting.md
       - External targets: scenarios/external-targets.md
       - OIDC setup: scenarios/oidc-setup.md
+  - Operations:
+      - Backtest alert rules: operations/backtest.md
+      - Verify a release: operations/verify-a-release.md
   - Reference:
       - Helm values: reference/helm-values.md
       - Configuration: configuration.md

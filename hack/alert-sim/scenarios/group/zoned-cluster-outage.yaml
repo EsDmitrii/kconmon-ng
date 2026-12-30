@@ -1,0 +1,18 @@
+# The pod network dies on six of eight nodes in two zones, all but Prometheus's and the controller's.
+name: zoned-cluster-outage
+description: >-
+  A cluster outage in a zoned cluster is not a split: the cross-zone picture holds (every pair from
+  zone-a to zone-b down, zone-b not scraped), but most pairs within zone-a are down too, so
+  ClusterNetworkDown takes the event and ZonePartition stays quiet.
+source: alerting design 3.0, section 3.4 (ZonePartition wins only when the cross-zone picture explains the event)
+model: "3.0"
+cluster: {nodes: 8, zones: {zone-a: [n1, n2, n3, n4], zone-b: [n5, n6, n7, n8]}, duration: 30m}
+timeline:
+  - {at: 0, event: pod_net_down, node: n3, for: 20m}
+  - {at: 0, event: pod_net_down, node: n4, for: 20m}
+  - {at: 0, event: pod_net_down, node: n5, for: 20m}
+  - {at: 0, event: pod_net_down, node: n6, for: 20m}
+  - {at: 0, event: pod_net_down, node: n7, for: 20m}
+  - {at: 0, event: pod_net_down, node: n8, for: 20m}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m]}

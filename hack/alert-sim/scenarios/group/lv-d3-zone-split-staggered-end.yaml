@@ -1,0 +1,38 @@
+name: lv-d3-zone-split-staggered-end
+description: 'Levels card line D3 (L1): a group event that ends node by node pages the group alert only, to the last node''s
+  End. Copied from ln e0af371 with its pins. One event: ZonePartition only, through a staggered end. n3''s own ingress cut
+  makes it one of the nodes the split takes; when the zones heal, ZonePartition keeps firing while n3, which it took, stays
+  in its condition, up to NodeNetworkDown''s for. n3 is back 2m later, so its NodeNetworkDown never pages. With NodesUnreachable
+  off the split alone holds n3 for ZonePartition.'
+source: cards/levels.md section 2, line D3; alerting design 3.0, sections 2.1 and 2.4; P2 review circle 1 (B1, ZonePartition)
+model: '3.0'
+cluster:
+  nodes: 8
+  zones:
+    zone-a: [n1, n2, n3, n4]
+    zone-b: [n5, n6, n7, n8]
+  duration: 30m
+timeline:
+- at: 0
+  event: zone_partition
+  zones: [zone-a, zone-b]
+  for: 15m
+- {at: 0, event: iptables, node: n3, direction: ingress, scope: all, for: 17m}
+expect:
+- alert: ZonePartition
+  labels: {scope: zones, severity: critical}
+  from: [2m, 5m]
+  to: [17m, 19m30s]
+  annotations: {zones: "zone-a \u2194 zone-b"}
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ZonePartition
+      labels: {scope: zones, severity: critical}
+      from: [3m, 7m]
+      to: [18m30s, 21m30s]
+      annotations: {zones: "zone-a \u2194 zone-b"}
+  nu-off:
+    values: {prometheusRule.nodesUnreachable.enabled: false}
+row: L1

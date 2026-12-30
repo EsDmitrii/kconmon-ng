@@ -1,0 +1,19 @@
+# n2's gateway stops answering echo for an hour; the uplink forwards as before.
+name: uplink-gateway-silent
+description: >-
+  uplink-trace card A6: a gateway that answers no echo (a provider's policy) reads 100% with nothing
+  wrong; past gatewaySilent the gateway arm says nothing, the anchors are clean, nothing pages. @segment:
+  the gateway of n1-n4 goes silent for all four. @no-anchors: the same without anchors. A guard now: no
+  rule reads the uplink series yet, and none may page on this after T6b.
+source: uplink-trace card A.3 (A6)
+model: "3.0"
+cluster: {nodes: 7, segments: {s1: [n1, n2, n3, n4], s2: [n5, n6, n7]}, anchors: [a1, a2]}
+timeline:
+  - {at: 0, event: gateway_silent, node: n2, for: 1h}
+expect_silent: true
+profiles:
+  segment:
+    timeline:
+      - {at: 0, event: gateway_silent, segment: s1, for: 1h}
+  no-anchors:
+    cluster: {anchors: []}

@@ -1,0 +1,19 @@
+name: records-missing-cnd-off
+description: >-
+  Review agent-self B2 (F6): a healthy fleet with ClusterNetworkDown off, vmalert evaluating kconmon-alerts
+  before kconmon-verdicts at 60s. node_down's zero writer reads no pair verdict there, so node_down alone is no
+  witness of the kconmon-alerts group: the deadman stays quiet.
+source: review agent-self, blocker B2; card agent-self F6, D4
+model: "3.0"
+cluster: {nodes: 7, duration: 40m, scrape: 60s, dedup: 60s, vmalert_phase: {kconmon-alerts: 8s, kconmon-verdicts: 21s}}
+values: {prometheusRule.clusterNetworkDown.enabled: false}
+timeline: []
+expect_silent: true
+profiles:
+  "15s":
+    cluster: {scrape: 15s, dedup: 15s}
+  "nodeoff":
+    values: {prometheusRule.clusterNetworkDown.enabled: true, prometheusRule.nodeNetworkDown.enabled: false}
+  "15s-nodeoff":
+    cluster: {scrape: 15s, dedup: 15s}
+    values: {prometheusRule.clusterNetworkDown.enabled: true, prometheusRule.nodeNetworkDown.enabled: false}

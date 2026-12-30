@@ -1,0 +1,24 @@
+# Four of seven agent pods stay Pending for 20 minutes.
+name: four-agents-pending
+description: >-
+  Four of the seven nodes expected to run an agent is past half: one KconmonAgentsMissing for the
+  cluster with the four nodes. Three would be three series (agent/three-agents-not-scraped is the
+  same rule for KconmonAgentNotReporting).
+source: alerting design 3.0, section 3.5 (KconmonAgentsMissing)
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_pending, node: n3, for: 20m}
+  - {at: 0, event: agent_pending, node: n4, for: 20m}
+  - {at: 0, event: agent_pending, node: n5, for: 20m}
+  - {at: 0, event: agent_pending, node: n6, for: 20m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {scope: agent, severity: warning}, from: [8m, 9m30s], to: [20m, 22m], annotations: {summary: "4 agents missing: n3, n4, n5, n6", nodes: "n3, n4, n5, n6"}}
+profiles:
+  "three":
+    timeline:
+      - {at: 0, event: agent_pending, node: n3, for: 20m}
+      - {at: 0, event: agent_pending, node: n4, for: 20m}
+      - {at: 0, event: agent_pending, node: n5, for: 20m}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [8m, 9m30s], to: [20m, 22m]}

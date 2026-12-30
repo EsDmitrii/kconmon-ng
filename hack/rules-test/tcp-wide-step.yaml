@@ -1,0 +1,25 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: a zero between ticks survives the change from 15s to 30s evaluations
+    interval: 15s
+    input_series:
+      # Five ones and a zero at 45s in (0, 2m]. The 30s subquery misses the zero.
+      - series: kconmon:tcp_wide:bool
+        values: '1 1 1 0 1 _ 1 _ 1 _ 1 _ 1'
+      - series: 'kconmon:pair_tcp_only_down:bool{source_node="a",destination_node="c"}'
+        values: '1x12'
+      - series: 'kconmon:pair_tcp_only_down:bool{source_node="b",destination_node="c"}'
+        values: '1x12'
+      - series: 'kconmon_ng_node_agent{node="c",external="false",state="running"}'
+        values: '1x12'
+    promql_expr_test:
+      - expr: kconmon:agent_unresponsive:bool
+        eval_time: 2m
+        exp_samples: [{labels: 'kconmon:agent_unresponsive:bool{node="c"}', value: 1}]
+      - expr: kconmon:agent_unresponsive:bool
+        eval_time: 2m30s
+        exp_samples: [{labels: 'kconmon:agent_unresponsive:bool{node="c"}', value: 1}]
+      - expr: kconmon:agent_unresponsive:bool
+        eval_time: 3m
+        exp_samples: [{labels: 'kconmon:agent_unresponsive:bool{node="c"}', value: 0}]

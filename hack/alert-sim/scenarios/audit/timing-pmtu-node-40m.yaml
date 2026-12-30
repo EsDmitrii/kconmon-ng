@@ -1,0 +1,11 @@
+# PMTU black hole on every path out of n5 for 40m.
+name: timing-pmtu-node-40m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): duplicate: PathMTUBlackHole x6. 3.0 target: NodePathMTUBlackHole{n5} (catalogue 29).
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pmtu_hole, node: n5, mtu: 1400, for: 40m}
+expect:
+  - {alert: PathMTUBlackHole, labels: {destination_node: [n1, n2, n3, n4, n6, n7], destination_zone: auto, source_node: n5, source_zone: auto}, from: 9m, to: 49m30s}

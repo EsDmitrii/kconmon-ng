@@ -1,0 +1,40 @@
+# Task AGT2 (stand 26b662a overload-1, open items 2 and 3 of task-STAND-report.md): one agent under a CPU quota of a
+# few ms a period, no restart. (1) Its /metrics scrapes fail in runs (7m at 60s), so the starved gauge left
+# KconmonAgentStarved's window and the page ended (vmalert 30s) while the quota held to +1200s: the starved reading
+# of the last bridge now stands for a source with no sample in the window. (2) The peers' probes to the starved agent
+# time out one peer at a time, under Unresponsive's quorum: TCPChecksFailing paged them. A starved destination now
+# explains them as a starved source does. Both cells carry the stand's up series (15s: Prometheus's, 60s: vmalert's)
+# and, for the second, per-peer failures of the stand's size. The stand's own overload-1 and S6's starved cells guard
+# SF4's case 23/24/25 split.
+family: agent
+card: cards/agent-self.md
+cells:
+- agent/starved-scrape-gaps.yaml
+- agent/starved-inbound-tcp.yaml
+- agent/agent-starved.yaml
+- stand/overload-starved.yaml
+- stand/overload-1.yaml
+- catalogue/24-agent-overload.yaml
+base:
+- spec: agent/starved-scrape-gaps.yaml
+  subject: n3
+  anchors: {firing: 17m}
+operators: [O3]
+readers:
+- pair
+mutants:
+- id: starved-bridge-needs-samples
+  file: charts/kconmon-ng/templates/_rules_agent.tpl
+  old: 'unless on (source_node)\ngroup by (source_node) (count_over_time('
+  new: 'and on (source_node)\ngroup by (source_node) (count_over_time('
+  cell: agent/starved-scrape-gaps.yaml@60s
+- id: starved-bridge-gapbridge-only
+  file: charts/kconmon-ng/templates/_rules_agent.tpl
+  old: '(max (int64 $t.gapBridgeMs) (include "kconmon-ng.rules.ms" (list "prometheusRule.kconmonAgentStarved.for" $b.for) | int64))'
+  new: '(int64 $t.fastMs)'
+  cell: agent/starved-scrape-gaps.yaml@60s
+- id: tcp-dest-starved-window-off
+  file: charts/kconmon-ng/templates/_rules_pair.tpl
+  old: 'max_over_time((%s == 1)[%s:%s]))" $dst'
+  new: 'max_over_time((%s == 2)[%s:%s]))" $dst'
+  cell: agent/starved-inbound-tcp.yaml

@@ -1,0 +1,52 @@
+# Same inputs as flapping-cut-shrinks.
+# Apply the T4.12 contract to this review probe. See also half-cut-controls.
+name: rv-t412-probe-flapping-cut-shrinks
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes: [n6, n7]
+  prometheus: n7
+  coredns: [n6, n7]
+  warmup: 55m
+  duration: 45m
+timeline:
+- {at: -50m, event: node_hang, node: n5, for: 60s, recover: resume}
+- {at: -35m, event: node_hang, node: n5, for: 60s, recover: resume}
+- {at: -20m, event: node_hang, node: n5, for: 60s, recover: resume}
+- at: 0
+  event: pair_block
+  a: n5
+  b: [n1, n2, n3]
+  for: 39m
+- {at: 0, event: pair_block, a: n5, b: n4, for: 9m}
+source: harvested from persist/probes/t412-review/sc/probe-flapping-cut-shrinks.yaml
+expect:
+- alert: NodeNetworkFlapping
+  labels: {namespace: default, node: n5, scope: node, severity: warning}
+  from: -2m
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n1, scope: pair, severity: warning}
+  from: &id001 [13m, 15m]
+  to: &id002 [40m, 40m30s]
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n2, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n5, destination_node: n3, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n1, destination_node: n5, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n2, destination_node: n5, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+- alert: PairNetworkDown
+  labels: {namespace: default, source_node: n3, destination_node: n5, scope: pair, severity: warning}
+  from: *id001
+  to: *id002
+row: P6

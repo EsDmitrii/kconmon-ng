@@ -1,0 +1,27 @@
+# n6 and n7, cordoned beforehand, and n5 hang together for 20 minutes.
+name: cordoned-dead-in-cluster-outage
+description: >-
+  The cluster verdict is raw: three of seven nodes unreachable is ClusterNetworkDown even though two
+  of them are cordoned (they died without a Deregister, so their peers still probe them). Their own
+  NodeLost stays quiet for maintenance; n5 is the only node in a node condition, so NodesUnreachable
+  does not count it away, and its NodeLost stays quiet under ClusterNetworkDown. The ingress profile
+  cuts n5's ingress instead of hanging it: its NodeNetworkDown the same.
+source: alerting design 3.0, section 3.4 (cluster by raw shares) and 2.1
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: -10m, event: cordon, node: n6}
+  - {at: -10m, event: cordon, node: n7}
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [20m, 22m]}
+profiles:
+  ingress:
+    timeline:
+      - {at: -10m, event: cordon, node: n6}
+      - {at: -10m, event: cordon, node: n7}
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}

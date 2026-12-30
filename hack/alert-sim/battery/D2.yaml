@@ -1,0 +1,64 @@
+# Task D2 (SWEEP D2, MINOR's trace): kconmon-alerts read kconmon-verdicts records over two evaluations (recWindow,
+# 1m at 30s). At 60s deduplication keeps one verdict sample a minute, and where kconmon-alerts evaluates first the
+# newest is not written yet, so the read held nothing: NodeNetworkDown, NodeNetworkDegraded, ClusterNetworkDegraded,
+# NodeUplinkDegraded and ZonePathMTUBlackHole never paged in vmalert, KconmonAgentUnresponsive paged falsely.
+# kconmon-ng.recRead (coordinator's ruling 17.12: the narrow form) reads over two evaluations as before and, only
+# where the resolution is coarser than the interval, falls back to groupRead (max(2E, R+E)) when that holds nothing
+# (a "last" read is one read over groupRead, the same thing); kconmon-ng.rec and degraded's three direct verdict
+# reads (loss median, member keep, uplink fast arm) use it. recWindow, factWindow and every render at a resolution
+# not coarser than the interval (15s, 30s at the 30s default) are unchanged.
+# cells: each base the sweep showed red, with kconmon-alerts evaluated before kconmon-verdicts in both engines
+#   (Prometheus eval_phase, vmalert group order) at 15s, 30s and 60s: the page set of the base.
+# base: one scenario per family the sweep hit; the operators of every rule task.
+# readers: every rule family reads verdict records through kconmon-ng.rec or recWindow.
+family: core
+cells:
+- node/alerts-first-11-pod-net-down.yaml
+- node/alerts-first-ingress-and-egress-cut.yaml
+- group/alerts-first-cnd-arm-small-n3.yaml
+- degraded/alerts-first-strong-loss-recovery.yaml
+- degraded/alerts-first-cluster-moderate-loss.yaml
+- node/alerts-first-uplink-segment-loss.yaml
+- node/alerts-first-uplink-adm-kuber-10-3011.yaml
+- pair/alerts-first-29-pmtu-zones.yaml
+- target/alerts-first-tcp-policy-lifted-slowly.yaml
+base:
+- spec: catalogue/11-pod-net-down.yaml
+- spec: degraded/strong-loss-recovery.yaml
+  subject: n5
+  anchors: {firing: 16m}
+- spec: node/uplink-segment-loss.yaml
+  subject: n5
+  # A 10s restart costs each neighbour 10 packets on the next
+  # scrape. At 60s the 4m increase spans 3 deltas in Prometheus
+  # (10/432 > 2%) and 4 in VM (10/576 < 2%). Only Prometheus
+  # diagnoses near loss after the next 30s record read.
+  # At 15s both engines cross 2%, then return to the far diagnosis.
+  near_loss_after_restart: [n5, n6, n7]
+- spec: catalogue/29-pmtu-zones.yaml
+- spec: target/tcp-policy-lifted-slowly.yaml
+  subject: n7
+  tcp_tail_restart: true
+  anchors: {pending: 1m, firing: 10m, tail: 28m, after: 36m}
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: [node, degraded, group_nu, group_cluster, levels, pair, pmtu, agent, target, self]
+mutants:
+- id: rec-no-fallback
+  file: charts/kconmon-ng/templates/_rules_core.tpl
+  old: '{{- else if gt (int64 $t.groupReadMs) (int64 $t.recWindowMs) -}}'
+  new: '{{- else if false -}}'
+  cell: degraded/alerts-first-strong-loss-recovery.yaml@60s
+  term: 'without the fallback the two-evaluation read holds no verdict at 60s when kconmon-alerts runs first: the loss
+    verdicts used by NodeNetworkDegraded can disappear'
+- id: uplink-read-two-evaluations
+  file: charts/kconmon-ng/templates/_rules_degraded.tpl
+  old: '{{- $f := include "kconmon-ng.recRead" (list $ "max" $l) -}}'
+  new: '{{- $f := printf "max_over_time(%s[%s:%s])" $l $t.recWindow $e -}}'
+  cell: node/alerts-first-uplink-adm-kuber-10-3011.yaml@60s
+  term: 'the uplink fast arm read without the fallback: NodeUplinkDegraded missing and TCPProbesFailingClusterWide
+    unexplained at 60s with kconmon-alerts first'
+override:
+  uplink-segment-loss.O8-remove-peer.firing:
+    permanent: node/uplink-segment-loss.yaml@drain
+  uplink-segment-loss.60s.O8-remove-peer.firing:
+    permanent: node/uplink-segment-loss.yaml@drain-60s

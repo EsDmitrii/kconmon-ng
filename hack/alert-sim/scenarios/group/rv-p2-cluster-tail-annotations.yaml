@@ -1,0 +1,42 @@
+# Reviewer probe (p2-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-p2-cluster-tail-annotations
+description: 'Review probe (P2 circle 2): what ClusterNetworkDown''s summary and nodes say while it fires on its
+  tail.'
+source: 'harvested from persist/probes/p2-review/c2/scen/cluster-tail-annotations.yaml (was: P2 review circle 2)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 35m
+timeline:
+- at: 0
+  event: iptables
+  node: n5
+  direction: ingress
+  scope: all
+  for: 20m
+- at: 0
+  event: iptables
+  node: n6
+  direction: ingress
+  scope: all
+  for: 20m
+- at: 0
+  event: iptables
+  node: n7
+  direction: ingress
+  scope: all
+  for: 23m
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 2m
+  - 5m
+  to:
+  - 20m
+  - 27m
+  annotations:
+    nodes: n5, n6, n7

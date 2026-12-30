@@ -1,0 +1,59 @@
+# The PM3 controls and operator axes plus both second-review shapes.
+family: pmtu
+card: cards/pmtu.md
+cells:
+  - node/pmtu-removed-controller-gap.yaml
+  - pair/pmtu-vpn-singleton.yaml
+  # B1: one of the two nodes of a zone (S1, S2, 15s and 60s), a node of a single-zone cluster of 4 or 3 reduced
+  # both ways (15s and 60s at 4); controls three-node zone, n4-out, n6-both (page), both nodes of the two-node
+  # zone and two one-node sites (silent)
+  - pair/pmtu-node-small-zone.yaml
+  # the removed source: NPMTU ends gapBridge after the departure (15s, 60s), the size arm, a pair hole's
+  # source; a hung source under a degraded controller keeps its verdict
+  - node/pmtu-node-removed.yaml
+  # H1 (15s, 60s), H3 (long, long-60s): a hung source keeps its verdict
+  - node/pmtu-node-hang.yaml
+  # every other PMTU cell, both changes beside them: the size arm's S1-S8 and the zone pair exclusion (S3,
+  # S4), the pair record's cells without results (H2, a blocked pair, R5), R1-R6, E1, E2, the stray, H5
+  - pair/pmtu-node-smaller-mtu.yaml
+  - node/pmtu-node-two-node-zone.yaml
+  - node/pmtu-zones-for-floor.yaml
+  - pair/pmtu-pair-peer-hang.yaml
+  - node/pmtu-pair-unreachable.yaml
+  - node/pmtu-node-one-by-one.yaml
+  - pair/pmtu-recover.yaml
+  - pair/pmtu-ecmp.yaml
+  - pair/pmtu-stray-after-fix.yaml
+  - node/pmtu-starve-burst.yaml
+  - catalogue/29-pmtu-node.yaml
+  - catalogue/29-pmtu-pair.yaml
+  - catalogue/29-pmtu-zones.yaml
+  # B2 (and its @scrape): 60s of loss, then Prometheus down or every scrape missed for 5m: silent. B1 is
+  # pmtu-pair-peer-hang.yaml@source above: one PathMTUBlackHole through the source's hang
+  - pair/short-loss-then-gap.yaml
+base:
+  - spec: node/pmtu-node-removed.yaml
+    subject: n5
+  - spec: pair/pmtu-node-small-zone.yaml
+    subject: n001
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+override:
+  pmtu-node-removed.O4-crash-subject.tail: {skip: "n/a: n5 is drained and removed at 15m, so the tail has no agent pod on n5 to crash"}
+  pmtu-node-removed.60s.O4-crash-subject.tail: {skip: "as pmtu-node-removed.O4-crash-subject.tail"}
+readers: []
+mutants:
+  - id: forget-removal
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: ')[30m:{{ $t.evaluationInterval }}]) == 0'
+    new: ')[{{ $t.gapBridge }}:{{ $t.evaluationInterval }}]) == 0'
+    cell: node/pmtu-removed-controller-gap.yaml@
+  - id: ignore-singleton
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '== 1 and on (source_zone) {{ $single }}'
+    new: '== 1 and on (source_zone) ({{ $single }} > 1)'
+    cell: pair/pmtu-vpn-singleton.yaml@
+  - id: ignore-destination-size
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: '{{ $dest }}) == 1 and on (source_zone)'
+    new: '{{ $dest }}) >= 0 and on (source_zone)'
+    cell: pair/pmtu-vpn-singleton.yaml@below

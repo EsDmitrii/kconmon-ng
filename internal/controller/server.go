@@ -21,6 +21,7 @@ type HTTPServer struct {
 	topologyHandler *TopologyHandler
 	diagHandler     atomic.Pointer[DiagnosticsHandler]
 	externalHandler atomic.Pointer[ExternalChecksHandler]
+	tracesHandler   atomic.Pointer[TracesHandler]
 	// sdHandler is nil until EnablePrometheusSD: controller.prometheusSD.enabled=false is "no
 	// route", so the API mux answers 404 exactly as it would for a path it never had.
 	sdHandler atomic.Pointer[PrometheusSDHandler]
@@ -58,6 +59,8 @@ func NewHTTPServer(registry *Registry, nodeWatcher *NodeWatcher, promReg *promet
 	s.mux.HandleFunc("GET "+prometheusSDPath, s.handlePrometheusSD)
 	s.mux.HandleFunc("POST /api/v1/diagnostics", s.handleDiagnostics)
 	s.mux.HandleFunc("PUT /api/v1/external-checks", s.handleExternalChecks)
+	s.mux.HandleFunc("GET /api/v1/traces", s.handleTraces)
+	s.mux.HandleFunc("GET /api/v1/traces/{id}", s.handleTraces)
 
 	return s
 }
@@ -142,6 +145,28 @@ func (s *HTTPServer) handleExternalChecks(w http.ResponseWriter, r *http.Request
 		return
 	}
 	h.ServeHTTP(w, r)
+}
+
+// SetTracesHandler hot-injects the episode traces API; until set, its routes answer 503.
+func (s *HTTPServer) SetTracesHandler(h *TracesHandler) {
+	s.tracesHandler.Store(h)
+}
+
+// handleTraces serves the leader's ring of episode traces; a standby has none and answers 503.
+func (s *HTTPServer) handleTraces(w http.ResponseWriter, r *http.Request) {
+	h := s.tracesHandler.Load()
+	if h == nil {
+		http.Error(w, "traces not available", http.StatusServiceUnavailable)
+		return
+	}
+	if s.leaderGate.Load().refuse(w) {
+		return
+	}
+	if r.PathValue("id") != "" {
+		h.serveOne(w, r)
+		return
+	}
+	h.serveList(w, r)
 }
 
 func (s *HTTPServer) Handler() http.Handler {

@@ -1,0 +1,48 @@
+# n5 hangs alone for 6 minutes and resumes; a minute later n5 and n6 hang together for good.
+name: lost-recover-then-group
+description: >-
+  n5's first hang is its own trouble: NodeLost{n5}, resolved when n5 resumes. The second is a group of
+  two: NodesUnreachable only. The young term's exception keeps a node that held its condition alone
+  within W of the group's onset out of the group (it pages already, overNodes hands it over); n5's
+  page ended before the group, so the exception must not let NodeLost{n5} page again before the
+  handover. Until levels L5 (P4, triage row 36) Prometheus fired NodeLost{n5} at the stand's group phases
+  for one evaluation before NodesUnreachable, vmalert did not; NodeLost's cascade wait closed it. stand: n5 is out of both node conditions
+  for a minute, kconmon:node_down:bool drops, and NodeLost{n5} fires at 10m. stand-30s: the 30-second
+  resume never reaches kconmon:node_down:bool, 1 from 1m to 27m (NodeNetworkDown's condition holds on
+  the hang's episode), while NodeLost's own condition ends and the alert resolves at 6m; NodeLost{n5}
+  fires again at 9m30s. So the exception ends when the alert's own condition breaks after the held
+  stretch, read from that condition, not from kconmon:node_down:bool, which carries both node alerts
+  and the episode hold. Without the first hang (stand-no-first) the same group pages NodesUnreachable
+  alone.
+  Since the stand's numbers are the sim's defaults (W0.9) the base is the stand profile.
+source: alerting design 3.0, sections 2.1 and 2.4; triage row 36 (T4.3d review Minor 8)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 6m, recover: resume}
+  - {at: 7m, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+  - {at: 7m, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 5m], to: [6m, 8m]}
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [9m, 13m], to: [26m, 30m]}
+profiles:
+  "stand":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+  "stand-30s":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 0, event: node_hang, node: n5, for: 6m, recover: resume}
+      - {at: 6m30s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+      - {at: 6m30s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  "stand-no-first":
+    cluster: {node_grace: 50s, evict_grace: 0s, eval_phase: {kconmon-alerts: 21s, kconmon-verdicts: 8s}}
+    timeline:
+      - {at: 7m, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+      - {at: 7m, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [9m, 13m], to: [26m, 30m]}
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, node_grace: 50s, evict_grace: 0s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [6m, 9m]}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [10m, 16m], to: [26m, 31m]}

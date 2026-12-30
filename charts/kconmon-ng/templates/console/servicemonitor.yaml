@@ -20,4 +20,21 @@ spec:
     - port: metrics
       path: /metrics
       interval: {{ .Values.serviceMonitor.interval }}
+      # KconmonConsoleDown stays quiet while the node the console ran on is down; it finds that node on
+      # build_info. Only there: a new label on a counter makes a new series at an upgrade, and
+      # VictoriaMetrics' increase() counts its first value as new errors and failed deliveries.
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+      metricRelabelings:
+        - sourceLabels: [__name__, node]
+          regex: .+_console_build_info;(.+)
+          targetLabel: kconmon_build_node
+        - regex: node
+          action: labeldrop
+        - sourceLabels: [kconmon_build_node]
+          regex: (.+)
+          targetLabel: node
+        - regex: kconmon_build_node
+          action: labeldrop
 {{- end }}

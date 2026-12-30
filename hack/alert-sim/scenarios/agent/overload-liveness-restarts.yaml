@@ -1,0 +1,21 @@
+# n4's agent is overloaded for 20 minutes and its liveness probe kills it twice meanwhile.
+name: overload-liveness-restarts
+description: >-
+  Catalogue 24 with the restarts a starved agent gets from its liveness probe (seen on the e2e
+  stand). A restart holds KconmonAgentUnresponsive back only before its condition held; once it
+  fired, a kill is no recovery and the overload pages once until it ends, not 4 minutes and then
+  nothing for the last 11.
+source: alerting design 3.0, sections 2.1, 2.4 and 4.1 #24
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: agent_overload, node: n4, for: 20m}
+  - {at: 9m, event: agent_crash, node: n4, restart_after: 10s}
+  - {at: 15m, event: agent_crash, node: n4, restart_after: 10s}
+expect:
+  - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [3m30s, 5m], to: [20m30s, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentUnresponsive, labels: {node: n4, scope: agent, severity: warning}, from: [4m, 8m], to: [21m, 26m]}

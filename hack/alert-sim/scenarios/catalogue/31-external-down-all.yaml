@@ -1,0 +1,52 @@
+# External target api-gw unreachable from every node for 10 minutes.
+name: 31-external-down-all
+description: >-
+  Spec 4.1 #31, first case. At least half of the sources probing the target, and two at least, fail it:
+  one ExternalTargetDown for the target, no ExternalChecksFailing per source.
+source: alerting design 3.0, section 4.1, entry 31
+model: "3.0"
+cluster: {nodes: [n000, n001, n002, n003, n004, n005, n006], zones: 3, zone_layout: interleave, external_targets: [api-gw]}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, for: 10m}
+expect:
+  - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, annotations: {summary: "api-gw: unreachable from 7 sources", nodes: "n000, n001, n002, n003, n004, n005, n006"}, from: [2m, 4m], to: [10m, 12m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, annotations: {summary: "api-gw: unreachable from 7 sources", nodes: "n000, n001, n002, n003, n004, n005, n006"}, from: [6m, 9m], to: [10m, 15m]}
+  "shift":
+    timeline:
+      - {at: 15s, event: external_down, target: api-gw, for: 10m}
+  "60s-shift":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 60s, event: external_down, target: api-gw, for: 10m}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, annotations: {summary: "api-gw: unreachable from 7 sources", nodes: "n000, n001, n002, n003, n004, n005, n006"}, from: [7m, 10m], to: [11m, 16m]}
+  "for0":
+    values: {prometheusRule.externalChecksFailing.for: 0s, prometheusRule.externalTargetDown.for: 0s}
+  "60s-for0":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.externalChecksFailing.for: 0s, prometheusRule.externalTargetDown.for: 0s}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, annotations: {summary: "api-gw: unreachable from 7 sources", nodes: "n000, n001, n002, n003, n004, n005, n006"}, from: [6m, 9m], to: [10m, 15m]}
+  # A 60 s outage of the target pages nothing (spec 2.4).
+  "blip":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 60s}
+    expect_silent: true
+  "60s-blip":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 60s}
+    expect_silent: true
+  # A second target down from four sources at the same time: each series names its own sources.
+  "two-targets":
+    cluster: {external_targets: [api-gw, db]}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 10m}
+      - {at: 0, event: external_down, target: db, nodes: [n000, n001, n002, n003], for: 10m}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, annotations: {summary: "api-gw: unreachable from 7 sources", nodes: "n000, n001, n002, n003, n004, n005, n006"}, from: [2m, 4m], to: [10m, 12m]}
+      - {alert: ExternalTargetDown, labels: {target: db, scope: target, severity: warning}, annotations: {summary: "db: unreachable from 4 sources: n000, n001, n002, n003", nodes: "n000, n001, n002, n003"}, from: [2m, 4m], to: [10m, 12m]}

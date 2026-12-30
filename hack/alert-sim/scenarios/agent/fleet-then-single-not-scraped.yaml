@@ -1,0 +1,20 @@
+# Four of seven agents not scraped 0..14m, all back at once; n7 not scraped 7m..40m.
+name: fleet-then-single-not-scraped
+description: >-
+  agent/fleet-then-single for KconmonAgentNotReporting: the cluster series ends with the last of the
+  four, and n7, unscraped since 7m, pages as itself once its own window has passed.
+source: alerting design 3.0, sections 2.1 and 3.5 (KconmonAgentNotReporting); T4.4a1 re-review N1
+model: "3.0"
+cluster: {nodes: 7, duration: 45m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: [n3, n4, n5, n6], for: 14m}
+  - {at: 7m, event: scrape_gap, targets: [n7], for: 33m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [10m, 12m], to: [14m, 15m]}
+  - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [17m30s, 19m30s], to: [40m, 41m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [9m30s, 13m], to: [14m, 16m]}
+      - {alert: KconmonAgentNotReporting, labels: {node: n7, scope: agent, severity: warning}, from: [17m30s, 21m], to: [40m, 43m]}

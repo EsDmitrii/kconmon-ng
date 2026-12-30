@@ -1,0 +1,34 @@
+# Three of twelve nodes hang for 25 minutes; a fourth stalls 3 minutes, runs 90 seconds, stalls again.
+name: cluster-threshold-hover
+description: >-
+  Hysteresis of ClusterNetworkDown: four nodes are the floor at N=12, and the fourth keeps coming
+  back for 90 seconds. Once armed (the strict condition within the latch window), the alert holds
+  while one node fewer (three) stays past a lower inbound share: one window, not five. The latch spans
+  two fast windows and a read after the strict condition last held, so the alert lets go about that
+  long after the fourth node stops coming back. The three hung
+  nodes keep NodesUnreachable's count, so the node alerts stay quiet in the dips.
+source: alerting design 3.0, section 2.4 (no flapping around the threshold)
+model: "3.0"
+# Isolate the group alerts from the target alerts, whose queries exceed promtool's sample cap here.
+values:
+  prometheusRule.externalChecksFailing.enabled: false
+  prometheusRule.externalTargetDown.enabled: false
+  prometheusRule.dnsChecksFailing.enabled: false
+  prometheusRule.dnsFailingClusterWide.enabled: false
+cluster: {nodes: 12, duration: 35m}
+timeline:
+  - {at: 0, event: node_hang, node: n09, for: 25m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n10, for: 25m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n11, for: 25m, restart_after: 60s}
+  - {at: 0m, event: node_hang, node: n12, for: 3m, recover: resume}
+  - {at: 4m30s, event: node_hang, node: n12, for: 3m, recover: resume}
+  - {at: 9m, event: node_hang, node: n12, for: 3m, recover: resume}
+  - {at: 13m30s, event: node_hang, node: n12, for: 3m, recover: resume}
+  - {at: 18m, event: node_hang, node: n12, for: 3m, recover: resume}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 4m], to: [24m, 27m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 7m], to: [24m, 28m]}

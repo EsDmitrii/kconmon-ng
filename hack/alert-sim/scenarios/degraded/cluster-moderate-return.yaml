@@ -1,0 +1,82 @@
+# O1-gap5m.firing and O2-promdown5m.firing at one-minute resolution. The first scrape after
+# the outage carries six minutes of counters, beyond the fast window.
+name: cluster-moderate-return
+description: >-
+  The cluster page is already firing when collection stops. The counters
+  spanning the gap still show widespread loss. Keep the same page through
+  recovery. A clean interval across the gap, or only one affected node,
+  must not get that extension.
+source: alerting design 3.0, sections 2.1 and 3.5, P16 O1 and O2
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 30m, scrape: 60s, dedup: 60s}
+timeline:
+  - &first {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+  - &n2 {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+  - &n3 {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+  - &n4 {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+  - &n5 {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+  - &n6 {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+  - &n7 {at: 0, event: loss, node: n7, pct: 5, seed: 7, for: 20m}
+  - &gap {at: 14m30s, event: prometheus_down, for: 5m}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: &wide {scope: cluster, severity: warning}, from: 12m, to: 27m30s, engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: *wide, from: 13m30s, to: end, engine: vmalert}
+profiles:
+  scrape-gap:
+    timeline:
+      - *first
+      - *n2
+      - *n3
+      - *n4
+      - *n5
+      - *n6
+      - *n7
+      - {at: 14m30s, event: scrape_gap, targets: all, for: 5m}
+  no-loss:
+    timeline: [*gap]
+    expect: []
+    expect_silent: true
+  recovery:
+    cluster: {duration: 40m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: *wide, from: 12m, to: 27m30s, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: *wide, from: 13m30s, to: 30m, engine: vmalert}
+  clean:
+    cluster: {duration: 40m}
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 14m}
+      - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 14m}
+      - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 14m}
+      - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 14m}
+      - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 14m}
+      - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 14m}
+      - {at: 0, event: loss, node: n7, pct: 5, seed: 7, for: 14m}
+      - *gap
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: *wide, from: 12m, to: 22m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: *wide, from: 13m30s, to: 24m, engine: vmalert}
+  single:
+    cluster: {duration: 40m}
+    timeline: [*first, *gap]
+    expect:
+      - {alert: NodeNetworkDegraded, labels: &single {scope: node, node: n1, severity: warning}, from: 12m, to: 22m, engine: prometheus}
+      - {alert: NodeNetworkDegraded, labels: *single, from: 13m30s, to: 28m, engine: vmalert}
+  # With an eight-minute gap the earlier observation is out of range.
+  # ControllerDown remains independent of the cluster loss.
+  no-samples:
+    cluster: {duration: 40m}
+    timeline:
+      - *first
+      - *n2
+      - *n3
+      - *n4
+      - *n5
+      - *n6
+      - *n7
+      - {at: 14m30s, event: prometheus_down, for: 8m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: *wide, from: 12m, to: 22m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: *wide, from: 13m30s, to: 27m, engine: vmalert}
+      - {alert: KconmonControllerDown, labels: &controller {scope: self, severity: warning}, from: 21m30s, to: 22m30s, engine: prometheus}
+      - {alert: KconmonControllerDown, labels: *controller, from: 22m, to: 23m, engine: vmalert}

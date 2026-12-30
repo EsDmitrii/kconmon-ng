@@ -1,0 +1,196 @@
+# 3.0.0 rule budget for the all-on alert-sim render at 15s resolution.
+# See state-budget.md for the per-alert decisions and the previous measurements.
+# Each alert has its own byte and record-depth ceilings. The independent 15,872
+# byte limit applies to every rendered expression, including non-default profiles.
+# Task names retain their battery mapping. The merged work has spent its allowances.
+# Never add a card's old delta to these measurements a second time.
+records: 67
+self_readers:
+- kconmon:agent_missing_fleet:bool
+- kconmon:agent_not_reporting_fleet:bool
+- kconmon:agent_starved_fleet:bool
+- kconmon:agent_unresponsive:bool
+- kconmon:cluster_degraded_hold:bool
+- kconmon:cluster_down_wins:bool
+- kconmon:cluster_nodes:count
+- kconmon:dns_failing:state
+- kconmon:external_agent_down_fleet:bool
+- kconmon:external_agent_lost:bool
+- kconmon:node_degraded:ratio
+- kconmon:node_degraded_owner:state
+- kconmon:node_down:bool
+- kconmon:node_down_band:bool
+- kconmon:node_down_restart:bool
+- kconmon:node_loss:chronic24h
+- kconmon:node_network_down:bool
+- kconmon:node_owner:state
+- kconmon:pair_down_away:bool
+- kconmon:pair_pmtu_blackhole:ratio
+- kconmon:tcp_wide_tail:bool
+- kconmon:uplink_degraded:bool
+windows: 61
+alerts:
+  ClusterNetworkDegraded:
+    depth: 11
+    bytes: 2841
+  ClusterNetworkDown:
+    depth: 9
+    bytes: 4181
+  DNSChecksFailing:
+    depth: 8
+    bytes: 10206
+  DNSFailingClusterWide:
+    depth: 6
+    bytes: 7044
+  ExternalChecksFailing:
+    depth: 8
+    bytes: 9443
+  ExternalTargetDown:
+    depth: 8
+    bytes: 6117
+  KconmonAgentNotReporting:
+    depth: 9
+    bytes: 606
+  KconmonAgentStarved:
+    depth: 10
+    bytes: 564
+  KconmonAgentUnresponsive:
+    depth: 9
+    bytes: 2582
+  KconmonAgentsMissing:
+    depth: 9
+    bytes: 1525
+  KconmonControllerDegraded:
+    depth: 0
+    bytes: 252
+  KconmonControllerDown:
+    depth: 0
+    bytes: 269
+  KconmonControllerNotScraped:
+    depth: 2
+    bytes: 1049
+  KconmonExternalAgentDown:
+    depth: 3
+    bytes: 606
+  KconmonRecordsMissing:
+    depth: 6
+    bytes: 575
+  NodeLost:
+    depth: 9
+    bytes: 8039
+  NodeNetworkDegraded:
+    depth: 11
+    bytes: 8776
+  NodeNetworkDown:
+    depth: 9
+    bytes: 9706
+  NodeNetworkFlapping:
+    depth: 5
+    bytes: 55
+  NodeNetworkLossChronic:
+    depth: 3
+    bytes: 52
+  NodePathMTUBlackHole:
+    depth: 2
+    bytes: 6909
+  NodeUplinkDegraded:
+    depth: 8
+    bytes: 3481
+  NodesUnreachable:
+    depth: 10
+    bytes: 7481
+  PairNetworkDown:
+    depth: 7
+    bytes: 5944
+  PathMTUBlackHole:
+    depth: 3
+    bytes: 5178
+  TCPChecksFailing:
+    depth: 8
+    bytes: 5422
+  TCPProbesFailingClusterWide:
+    depth: 8
+    bytes: 1886
+  UDPLossHigh:
+    depth: 7
+    bytes: 6142
+  ZonePartition:
+    depth: 9
+    bytes: 3057
+  ZonePathMTUBlackHole:
+    depth: 2
+    bytes: 3874
+
+cards:
+  uplink-trace:
+    tasks: [UT6a, UT6b]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  agent-self:
+    tasks: [F6, P23, P31, AGT2]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  degraded:
+    tasks: [P16, P17, P18, P30, DG5]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  group-cluster:
+    tasks: [P13, P15]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  group-nu:
+    tasks: [P10, P11]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  levels:
+    tasks: [L1, L2, L3, L4, L5, P2, P3, P4, P12]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  misc:
+    tasks: [P7, P9b, P14]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  node-terms:
+    tasks: [F1b, F4, P5, P8]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  pair-identity:
+    tasks: [P21a, P21b]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  pmtu:
+    tasks: [P19, P19b, P20]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  presence:
+    tasks: [F1a, C1, F2]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}
+  target:
+    tasks: [P25, P24, P32]
+    records: 0
+    windows: 0
+    self_readers: []
+    alerts: {}

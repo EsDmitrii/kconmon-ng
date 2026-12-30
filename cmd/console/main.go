@@ -34,6 +34,7 @@ import (
 	"github.com/EsDmitrii/kconmon-ng/internal/console/ui"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/webhooks"
 	"github.com/EsDmitrii/kconmon-ng/internal/console/ws"
+	"github.com/EsDmitrii/kconmon-ng/internal/model"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"k8s.io/client-go/dynamic"
@@ -77,6 +78,15 @@ const rbacPolicyRefreshInterval = 60 * time.Second
 // eventSink adapts a store.EventStore to events.EventSink; neither package may import.
 type eventSink struct {
 	store store.EventStore
+}
+
+// traceSink implements events.TraceSink: an episode trace becomes an `episode` run.
+type traceSink struct {
+	db *store.DB
+}
+
+func (s traceSink) RecordTrace(ctx context.Context, rep *model.TraceReport) (bool, error) {
+	return checks.RecordEpisodeTrace(ctx, s.db, rep)
 }
 
 // InsertEvent implements events.EventSink by projecting the live, browser-facing
@@ -232,6 +242,7 @@ func main() {
 		// Here, while db is still owned by this goroutine and before anything
 		// else can hold it — SetMetrics is an unsynchronized field write.
 		db.SetMetrics(m)
+		warnChartNameConflicts(bgCtx, slog.Default(), db)
 	}
 
 	// Built from the SAME bus newBus already dialled -- never a second Valkey connection.
@@ -366,7 +377,8 @@ func main() {
 		eventStore = store.NewEventStore(db, m)
 		// WithEventSink(nil) must never be passed: a non-nil events.EventSink interface holding a nil
 		// eventSink would panic on first InsertEvent call.
-		ingesterOpts = append(ingesterOpts, events.WithEventSink(eventSink{store: eventStore}))
+		ingesterOpts = append(ingesterOpts, events.WithEventSink(eventSink{store: eventStore}),
+			events.WithTraceSink(traceSink{db: db}, time.Duration(cfg.Database.RetentionDays)*24*time.Hour))
 	}
 	ingester := events.NewIngester(ctrl, grpcAddr, bus, m, ingesterOpts...)
 
@@ -464,14 +476,18 @@ func main() {
 		// dispatcherErr rather than err: assigning the function-scoped err
 		// this far down would make every earlier `x, err :=` a govet shadow
 		// report (the same reason enrichErr exists above).
-		d, dispatcherErr := webhooks.New(webhookKey, db, m)
+		consoleURL := cfg.WebhookConsoleURL()
+		d, dispatcherErr := webhooks.New(webhookKey, db, m, webhooks.WithConsoleURL(consoleURL))
 		if dispatcherErr != nil {
 			slog.Error("failed to build the webhook dispatcher", "error", dispatcherErr)
 			os.Exit(1)
 		}
 		dispatcher = d
 		webhookSealerDep, webhookTesterDep, incidentNotifierDep = d, d, d
-		slog.Info("webhook delivery enabled")
+		slog.Info("webhook delivery enabled", "consoleURL", consoleURL)
+		if consoleURL == "" {
+			slog.Info("webhook messages carry no console links: set webhooks.externalURL to the console's public URL")
+		}
 	}
 
 	// The PrometheusRule reconciler is opt-in (console.alerting.enabled, default false) and needs a
@@ -545,6 +561,9 @@ func main() {
 			Maintenance: db,
 			Metrics:     m,
 			Interval:    cfg.Webhooks.AlertPollInterval,
+			// The firing set lives in the database and each poll holds its lock: one replica posts
+			// each edge, and a restart delivers what the previous process had not.
+			State: db,
 		})
 		if watcherErr != nil {
 			slog.Warn("alert transition webhooks are off", "error", watcherErr)

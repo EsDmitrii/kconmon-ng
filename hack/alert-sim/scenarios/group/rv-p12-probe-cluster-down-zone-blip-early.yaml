@@ -1,0 +1,71 @@
+# Reviewer probe (p12-review), harvested on 15.11 for the battery.
+# Observation probe (the reviewer ran it expect_silent to see what pages): the expectations are what integ
+# 939374d pages, by the episode oracle in both engines. A change detector, not a ruling; the family card
+# decides which of these pages are wrong (then known:).
+# Ruled by the ha review (task-W0-ha-review.md, 15.11): the observed pages were wrong; the expectation is
+# the review's right one and the scenario is known on the row that will fix it.
+name: rv-p12-probe-cluster-down-zone-blip-early
+model: '3.0'
+cluster:
+  nodes: 13
+  zones:
+    zone-a: [n01, n02, n03, n04]
+    zone-b: [n05, n06, n07, n08]
+    zone-c: [n09, n10, n11, n12]
+    zone-d: [n13]
+  controller:
+    nodes: [n13]
+  prometheus: n13
+  coredns: [n13]
+  duration: 30m
+timeline:
+- {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+- {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+- {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+- {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 20m}
+- at: 30s
+  event: zone_partition
+  zones: [zone-a, zone-b]
+  for: 60s
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [4m30s, 6m30s]
+      # L1-L3, cards/levels.md:40-41, D3/D5. At 60s the last return allows up to four minutes.
+      to: [23m, 24m]
+  blip90:
+    timeline:
+    - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 20m}
+    - at: 60s
+      event: zone_partition
+      zones: [zone-a, zone-b]
+      for: 90s
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [3m, 4m]
+      to: [20m30s, 21m30s]
+  control:
+    timeline:
+    - {at: 0, event: iptables, node: n03, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n04, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n08, direction: ingress, scope: probes, for: 20m}
+    - {at: 0, event: iptables, node: n12, direction: ingress, scope: probes, for: 20m}
+    expect:
+    - alert: ClusterNetworkDown
+      labels: {namespace: default, scope: cluster, severity: critical}
+      from: [3m, 4m]
+      to: [20m30s, 21m30s]
+source: harvested from persist/probes/p12-review/c1/sc/probe-cluster-down-zone-blip-early.yaml
+expect:
+- alert: ClusterNetworkDown
+  labels: {namespace: default, scope: cluster, severity: critical}
+  from: [3m, 4m]
+  to: [20m30s, 21m30s]
+row: P12

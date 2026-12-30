@@ -1,0 +1,44 @@
+# Reviewer probe (t43c-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-t43c-rr2-zero-n12
+description: probe, four of twelve hang at once, off the scrape grid
+model: '3.0'
+cluster:
+  nodes: 12
+  duration: 30m
+  scrape: 60s
+  dedup: 60s
+timeline:
+- at: 30s
+  event: node_hang
+  node: n09
+  for: 20m
+  restart_after: 60s
+- at: 30s
+  event: node_hang
+  node: n10
+  for: 20m
+  restart_after: 60s
+- at: 30s
+  event: node_hang
+  node: n11
+  for: 20m
+  restart_after: 60s
+- at: 30s
+  event: node_hang
+  node: n12
+  for: 20m
+  restart_after: 60s
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 2m
+  - 9m
+  to:
+  - 20m
+  - 26m
+source: harvested from persist/probes/t43c-review/rr2/rr2-zero-n12.yaml
+row: R-t43c

@@ -1,0 +1,18 @@
+# The DaemonSet stops selecting n4 (no cordon) for good.
+name: absent-pod
+description: >-
+  An expected node without an agent pod is absent, not planned: KconmonAgentsMissing{n4} once that
+  has lasted more than half of 15m. On a cordoned node the same is not_expected and silent.
+source: alerting design 3.0, sections 3.1 (absent, not_expected) and 3.5 (KconmonAgentsMissing)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: agent_removed, node: n4}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n4, scope: agent, severity: warning}, from: [8m, 9m30s]}
+profiles:
+  "cordoned":
+    timeline:
+      - {at: -1m, event: cordon, node: n4}
+      - {at: 0, event: agent_removed, node: n4}
+    expect_silent: true

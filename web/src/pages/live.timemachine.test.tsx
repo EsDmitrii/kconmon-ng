@@ -18,11 +18,16 @@ const offsetWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.protot
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 600 });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 900 });
+  // @tanstack/virtual-core 3.19 sizes the viewport from client*, older releases from offset*.
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 900 });
 });
 
 afterAll(() => {
   if (offsetHeightDescriptor) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeightDescriptor);
   if (offsetWidthDescriptor) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offsetWidthDescriptor);
+  Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+  Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
 });
 
 const AT = "2026-08-01T12:00:00Z";
@@ -58,6 +63,7 @@ function renderPage(events: LiveEvent[] = [ev(1)]) {
     }),
   );
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["me"], { subject: { kind: "user", id: "u1" }, permissions: ["events:read", "annotations:read"] });
   qc.setQueryData(["version"], { version: "1.7.0", commit: "abc", capabilities: ["events"] });
   qc.setQueryData(["config"], {
     auth: { mode: "anonymous", role: "admin", loginPath: "" },

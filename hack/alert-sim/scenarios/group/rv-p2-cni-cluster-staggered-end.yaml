@@ -1,0 +1,58 @@
+# Reviewer probe (p2-review), harvested on 15.11 for the battery.
+# Green on integ 939374d in both engines by the episode oracle: a guard.
+name: rv-p2-cni-cluster-staggered-end
+description: 'Review probe (P2 circle 2): the CNI dead on five of seven nodes, a staggered end. One page expected:
+  ClusterNetworkDown only.'
+source: 'harvested from persist/probes/p2-review/c2/scen/cni-cluster-staggered-end.yaml (was: P2 review circle 2)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 30m
+timeline:
+- at: 0
+  event: pod_net_down
+  node: n3
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n4
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n5
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n6
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n7
+  for: 21m
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 2m
+  - 4m
+  to:
+  - 20m
+  - 24m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ClusterNetworkDown
+      labels:
+        scope: cluster
+        severity: critical
+      from:
+      - 3m
+      - 7m
+      to:
+      - 20m
+      - 26m

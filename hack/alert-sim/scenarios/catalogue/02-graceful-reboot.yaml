@@ -1,0 +1,20 @@
+# One node reboots gracefully for 3 minutes, another for 20 minutes after a cordon.
+name: 02-graceful-reboot
+description: >-
+  Spec 4.1 #2: the agents Deregister, the nodes go NotReady and come back; their pods are not ready
+  only while their nodes are not, and the agents depart rather than get lost. Nothing pages.
+source: alerting design 3.0, section 4.1, entry 2
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: reboot, node: n4, for: 3m}
+  - {at: 5m, event: cordon, node: n6, for: 25m}
+  - {at: 6m, event: reboot, node: n6, for: 20m}
+expect_silent: true
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s}}
+  "uncordoned-20m":
+    timeline:
+      - {at: 0, event: reboot, node: n6, for: 20m}
+  "lost15": {cluster: {lost_grace: 15s}}
+  "60s-lost15": {cluster: {scrape: 60s, dedup: 60s, lost_grace: 15s}}

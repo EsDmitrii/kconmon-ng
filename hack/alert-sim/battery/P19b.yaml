@@ -1,0 +1,49 @@
+# Task P19b (card pmtu, Amendment 1, the owner question on O12 and its recommendation): the clear's memory
+# also counts the last 30m while the last 10m hold at most two failures, so one stray failed probe after a
+# fix clears after three passes and does not page again, and an ECMP hole keeps its E2 behaviour.
+family: pmtu
+card: cards/pmtu.md
+cells:
+  # O12: one stray failed probe 6m and 12m after a fix (Amendment 1's two profiles, `known` until P19b)
+  - pair/pmtu-stray-after-fix.yaml
+  # E1 (1 of 2, 4, 8), E2 (run10: ten in a row, then passes) and E2 followed by clean runs of four passes
+  # between three or four failures (run10-four): the same pages as with the 10m memory alone
+  - pair/pmtu-ecmp.yaml
+  # R1, R2, R4, R6 and the stray within 5m of the fix: the 10m memory still clears a fixed hole at once
+  - pair/pmtu-recover.yaml
+base:
+  - spec: pair/pmtu-recover.yaml
+    pmtu_repeat: true
+    subject: n5
+  - spec: catalogue/29-pmtu-zones.yaml
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O12]
+readers: []
+mutants:
+  - id: no-30m-memory
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      "max_over_time(kconmon:pair_pmtu_blackhole:ratio[10m])" $long) -}}
+    new: |-
+      "max_over_time(kconmon:pair_pmtu_blackhole:ratio[10m])") -}}
+    cell: pair/pmtu-stray-after-fix.yaml
+  - id: no-30m-memory-12m
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      "max_over_time(kconmon:pair_pmtu_blackhole:ratio[10m])" $long) -}}
+    new: |-
+      "max_over_time(kconmon:pair_pmtu_blackhole:ratio[10m])") -}}
+    cell: pair/pmtu-stray-after-fix.yaml@stray-12m
+  - id: 30m-memory-without-guard
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      {{- $long := printf "max_over_time(kconmon:pair_pmtu_blackhole:ratio[30m]) >= 0.95 unless on %s %s (increase(%s[10m])) >= 3" $k $by $fail -}}
+    new: |-
+      {{- $long := "max_over_time(kconmon:pair_pmtu_blackhole:ratio[30m]) >= 0.95" -}}
+    cell: pair/pmtu-ecmp.yaml@run10-four
+  - id: guard-on-both-memories
+    file: charts/kconmon-ng/templates/_rules_pmtu.tpl
+    old: |-
+      ({{ $mem }} >= 0.95{{ if $long }} or {{ $long }}{{ end }})
+    new: |-
+      ({{ if $long }}{{ $long }}{{ else }}{{ $mem }} >= 0.95{{ end }})
+    cell: pair/pmtu-recover.yaml@pair

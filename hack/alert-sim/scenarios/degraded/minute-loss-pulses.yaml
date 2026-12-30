@@ -1,0 +1,35 @@
+name: minute-loss-pulses
+description: Short recurring pulses keep the incident open until a clean interval.
+source: O12 strong-loss-recovery, staggered scrapes
+model: "3.0"
+cluster:
+  nodes: 7
+  duration: 1h1m
+  warmup: 25m
+  scrape: 60s
+  dedup: 60s
+  eval: 60s
+timeline:
+  - {at: 0, event: loss, node: n5, pct: 35, seed: 5, for: 20m}
+  - {at: 20m, event: loss, node: n5, pct: 20, seed: 5, for: 1m}
+  - {at: 25m, event: loss, node: n5, pct: 20, seed: 5, for: 1m}
+  - {at: 30m, event: loss, node: n5, pct: 20, seed: 5, for: 1m}
+  - {at: 35m, event: loss, node: n5, pct: 20, seed: 5, for: 1m}
+expect:
+  - alert: NodeNetworkDegraded
+    labels: {node: n5, scope: node, severity: warning}
+    from: [6m30s, 16m30s]
+    to: [41m, 46m]
+# Keep the event times fixed and move only the affected node through one scrape interval.
+profiles:
+  phase5: {cluster: {scrape_phase: {n5: 5s}}}
+  phase10: {cluster: {scrape_phase: {n5: 10s}}}
+  phase15: {cluster: {scrape_phase: {n5: 15s}}}
+  phase20: {cluster: {scrape_phase: {n5: 20s}}}
+  phase25: {cluster: {scrape_phase: {n5: 25s}}}
+  phase30: {cluster: {scrape_phase: {n5: 30s}}}
+  phase35: {cluster: {scrape_phase: {n5: 35s}}}
+  phase40: {cluster: {scrape_phase: {n5: 40s}}}
+  phase45: {cluster: {scrape_phase: {n5: 45s}}}
+  phase50: {cluster: {scrape_phase: {n5: 50s}}}
+  phase55: {cluster: {scrape_phase: {n5: 55s}}}

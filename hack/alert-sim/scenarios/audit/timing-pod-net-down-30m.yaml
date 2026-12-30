@@ -1,0 +1,15 @@
+# Pod network of n5 dead for 30m on a Ready node.
+name: timing-pod-net-down-30m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): missed: AgentsMissing 11m + 6 PairWentSilent. 3.0 target: NodeNetworkDown{n5} (catalogue 11).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pod_net_down, node: n5, for: 30m}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: n5, destination_zone: auto, source_node: [n1, n2, n3, n4, n6, n7], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: 30m}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 14m30s, to: 30m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n1, n2, n3, n4, n6, n7], source_node: n5}, from: 15m30s, to: 30m30s, engine: vmalert}

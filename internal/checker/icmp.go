@@ -25,6 +25,11 @@ func (c *ICMPChecker) Name() model.CheckType {
 	return model.CheckICMP
 }
 
+// MaxProbeDuration is the one echo's read deadline.
+func (c *ICMPChecker) MaxProbeDuration() time.Duration {
+	return c.timeout
+}
+
 func (c *ICMPChecker) Check(ctx context.Context, target Target) model.CheckResult { //nolint:gocritic // hugeParam: Target is a VALUE by design -- a checker must not be able to mutate the caller's copy, and one 80-byte copy per probe is nothing next to the probe itself
 	result := model.CheckResult{
 		Type:      model.CheckICMP,

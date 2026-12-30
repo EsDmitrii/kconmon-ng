@@ -1,0 +1,23 @@
+# Every node fails DNS, then they recover one a minute from 8m to 14m.
+name: dns-recover-per-minute
+description: >-
+  Hysteresis of DNSFailingClusterWide past the share: the latch outlasts a node's own hold and the fast
+  window, so the last node to recover, a minute after the one before, does not page on its own.
+source: alerting design 3.0, sections 2.1 and 2.4
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: 0, event: dns_fail, node: n1, for: 8m}
+  - {at: 0, event: dns_fail, node: n2, for: 9m}
+  - {at: 0, event: dns_fail, node: n3, for: 10m}
+  - {at: 0, event: dns_fail, node: n4, for: 11m}
+  - {at: 0, event: dns_fail, node: n5, for: 12m}
+  - {at: 0, event: dns_fail, node: n6, for: 13m}
+  - {at: 0, event: dns_fail, node: n7, for: 14m}
+expect:
+  - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [2m, 4m], to: [14m, 16m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 9m], to: [14m, 19m]}

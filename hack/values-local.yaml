@@ -51,11 +51,12 @@ config:
     tcp:
       enabled: true
       interval: 5s
-      timeout: 1s
+      timeout: 3s
     udp:
       enabled: true
       interval: 5s
-      timeout: 250ms
+      probeTimeout: 1s
+      packetGap: 20ms
       packets: 5
     icmp:
       enabled: true
@@ -76,7 +77,6 @@ config:
           method: GET
           expectStatus: 200
     mtr:
-      cooldown: 60s
       maxHops: 30
 
 serviceMonitor:

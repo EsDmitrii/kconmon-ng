@@ -1,0 +1,10 @@
+# Prometheus restart, 3m without samples.
+name: timing-prometheus-down-3m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: prometheus_down, for: 3m}
+expect_silent: true

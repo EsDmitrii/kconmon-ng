@@ -1,0 +1,19 @@
+name: tcp-policy-tail-crash-at-hold-drop
+description: >-
+  As tcp-policy-tail-agent-restart, with n5 and n6 lifted together at 27m and n7's agent crashing 20s at
+  26m20s, just before the hold bar lets go. Right behaviour: one TCPProbesFailingClusterWide to n7's lift at
+  50m.
+source: kconmon-ng 3.0.0 triage, row 64; branch lt e598717 (P25 wip after review circle 2)
+model: "3.0"
+cluster: {nodes: 7, duration: 60m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - {at: 0, event: tcp_block, dst: n6, for: 27m}
+  - {at: 0, event: tcp_block, dst: n7, for: 50m}
+  - {at: 26m20s, event: agent_crash, node: n7, restart_after: 20s}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [50m, 52m]}

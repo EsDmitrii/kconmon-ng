@@ -1,0 +1,35 @@
+# Replay: a worker of a 7-node cluster hangs for 59 minutes without cordon; a CoreDNS replica runs on it.
+name: hang-59m-uncordoned
+description: >-
+  Spec 4.2. NodeLost{n5} for the hang; DNSFailingClusterWide while at least half of the nodes with a
+  registered agent fail to resolve (denominator 6, n5 is lost); then DNSChecksFailing{n4} alone,
+  because n4 kept failing about ten minutes after the others recovered. DNS inputs from the 2.5.2
+  backtest of the real incident: DNSChecksFailing fired on four of the six live nodes for about 1,
+  17, 7 and 8 minutes, which the 5%/5m rule turns into failure bursts about one minute longer
+  (ratio 0.5: half the queries went to the dead CoreDNS endpoint). Shares over time: 4/6 until 2m,
+  3/6 until 8m, 2/6 until 9m, then n4 alone until 18m. Ready: n5 NotReady from the grace on; n5 is
+  not scraped (the hang), every other agent is. n7's tail (8m-9m) is shorter than any page.
+source: alerting design 3.0, section 4.2; inputs from the 2.5.2 backtest of the real incident
+model: "3.0"
+cluster:
+  nodes: [n1, n2, n3, n4, n5, n6, n7]
+  coredns: [n3, n5]
+timeline:
+  - {at: 0, event: node_hang, node: n5, for: 59m, restart_after: 60s}
+  - {at: 0, event: dns_fail, node: n1, ratio: 0.5, for: 2m}
+  - {at: 0, event: dns_fail, node: n4, ratio: 0.5, for: 18m}
+  - {at: 0, event: dns_fail, node: n6, ratio: 0.5, for: 8m}
+  - {at: 0, event: dns_fail, node: n7, ratio: 0.5, for: 9m}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [2m, 4m], to: [59m, 1h2m]}
+  # P24, cards/target.md:101-108 H2. The cluster latch clears before the residual local page.
+  - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [1m, 4m], to: 17m}
+  - {alert: DNSChecksFailing, labels: {node: n4, host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: 19m30s, to: [22m, 23m30s]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node, severity: warning}, from: [3m, 6m], to: [59m, 1h3m]}
+      # At 60s the cluster alert's latch (12m after the share last held) outlasts n4's tail, so the
+      # tail is not a page of its own; DNSFailingClusterWide pages at the 60s target timing (6-9m).
+      - {alert: DNSFailingClusterWide, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, scope: target, severity: warning}, from: [6m, 9m], to: [20m, 23m]}

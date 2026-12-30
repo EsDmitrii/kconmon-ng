@@ -1,0 +1,13 @@
+# One node with a steady 0.26% loss, just above the floor.
+name: 27-chronic-loss-floor-hover
+description: >-
+  Spec 2.4 for NodeNetworkLossChronic: n4's pair medians sit at the floor and tick across it as the
+  15m windows roll; the loose bar holds the verdict, so one unchanged loss pages once.
+source: alerting design 3.0, sections 2.4 and 4.1, entry 27; a steady loss right at the floor
+model: "3.0"
+cluster: {nodes: 7, duration: 3h}
+timeline:
+  - {at: -70m, event: loss, node: n4, pct: 0.26, seed: 3}
+values: {prometheusRule.nodeNetworkLossChronic.for: 0s, prometheusRule.nodeNetworkLossChronic.minCoverage: 1h}
+expect:
+  - {alert: NodeNetworkLossChronic, labels: {node: n4, scope: node, severity: warning}, from: -2m, to: end}

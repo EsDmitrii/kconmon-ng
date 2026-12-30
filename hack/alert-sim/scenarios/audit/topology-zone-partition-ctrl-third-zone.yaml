@@ -1,0 +1,46 @@
+# N=20 in zones 7/7/6, z1<->z2 cut, controller and Prometheus in z3.
+name: topology-zone-partition-ctrl-third-zone
+description: >-
+  Audit of 2.5.2 (audit-topology.md): missed: ~200 alerts, the zone alert drowns in pair alerts, no critical. 3.0 target: ZonePartition one series (catalogue 28).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: 20, zones: 3, controller: {nodes: [n15]}, prometheus: n16, coredns: [n15, n16], duration: 40m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [z1, z2], for: 15m}
+expect:
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.10.1:9091', job: kconmon-ng-agent, pod: agent-n11, source_node: n11, source_zone: auto}, from: 5m, to: 14m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, source_node: n11, source_zone: auto}, from: 5m30s, to: 19m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: n01, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n02, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n03, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n04, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n05, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n06, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n07, destination_zone: auto, source_node: [n08, n09, n10, n12, n13, n14], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n08, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n09, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n10, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n11, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n12, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n13, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: TCPChecksFailing, labels: {destination_node: n14, destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 5m30s, to: 19m30s}
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.11.1:9091', job: kconmon-ng-agent, pod: agent-n12, source_node: n12, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.12.1:9091', job: kconmon-ng-agent, pod: agent-n13, source_node: n13, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.13.1:9091', job: kconmon-ng-agent, pod: agent-n14, source_node: n14, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.7.1:9091', job: kconmon-ng-agent, pod: agent-n08, source_node: n08, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.8.1:9091', job: kconmon-ng-agent, pod: agent-n09, source_node: n09, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, instance: '10.244.9.1:9091', job: kconmon-ng-agent, pod: agent-n10, source_node: n10, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.0.1:9091', job: kconmon-ng-agent, pod: agent-n01, source_node: n01, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.1.1:9091', job: kconmon-ng-agent, pod: agent-n02, source_node: n02, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.2.1:9091', job: kconmon-ng-agent, pod: agent-n03, source_node: n03, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.3.1:9091', job: kconmon-ng-agent, pod: agent-n04, source_node: n04, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.4.1:9091', job: kconmon-ng-agent, pod: agent-n05, source_node: n05, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.5.1:9091', job: kconmon-ng-agent, pod: agent-n06, source_node: n06, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: UDPLossHigh, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, instance: '10.244.6.1:9091', job: kconmon-ng-agent, pod: agent-n07, source_node: n07, source_zone: auto}, from: 5m30s, to: 15m}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z1, source_zone: z2}, from: 5m30s, to: 19m30s}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 5m30s, to: 19m30s}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z1, source_zone: z2}, from: 5m30s, to: 19m}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 5m30s, to: 19m, engine: prometheus}
+  - {alert: TCPChecksFailing, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07], destination_zone: auto, source_node: n11, source_zone: auto}, from: 6m, to: 20m, engine: vmalert}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 6m, to: 20m, engine: vmalert}

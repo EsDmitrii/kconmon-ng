@@ -1,0 +1,34 @@
+name: lv-u9-nodes-beside-cluster-stall
+description: 'Levels card line U9 (L2): NodesUnreachable fired, three more nodes stall 90s: one NU, never resolved.'
+source: cards/levels.md section 2, line U9
+model: '3.0'
+row: L2
+cluster: {nodes: 12, duration: 32m}
+timeline:
+- {at: 0, event: node_hang, node: n11, for: 25m}
+- {at: 0, event: node_hang, node: n12, for: 25m}
+- {at: 10m, event: node_hang, node: n08, for: 90s, recover: resume}
+- {at: 10m, event: node_hang, node: n09, for: 90s, recover: resume}
+- {at: 10m, event: node_hang, node: n10, for: 90s, recover: resume}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [25m, 26m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [25m, 29m]
+  # The stall outlasts ClusterNetworkDown's for less its read: the condition holds for D before it breaks,
+  # and NodesUnreachable, which holds nodes, must not stand down under that alone and page again.
+  stall120:
+    timeline:
+    - {at: 0, event: node_hang, node: n11, for: 25m}
+    - {at: 0, event: node_hang, node: n12, for: 25m}
+    - {at: 10m, event: node_hang, node: n08, for: 120s, recover: resume}
+    - {at: 10m, event: node_hang, node: n09, for: 120s, recover: resume}
+    - {at: 10m, event: node_hang, node: n10, for: 120s, recover: resume}

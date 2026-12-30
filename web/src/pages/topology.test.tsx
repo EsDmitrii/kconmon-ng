@@ -198,17 +198,41 @@ describe("buildFlow — back edges", () => {
     timestamp: "t",
   };
 
-  it("gives an opposite pair symmetric, direction-keyed routing", () => {
+  it("gives opposite paths distinct lanes", () => {
     const { edges } = buildFlow(topo, mutual);
     const forward = edges.find((e) => e.id === "n1->n2");
     const back = edges.find((e) => e.id === "n2->n1");
-    expect(forward).toMatchObject({ pathOptions: { stepPosition: 0.35, offset: 16 } });
-    expect(back).toMatchObject({ pathOptions: { stepPosition: 0.65, offset: 44 } });
+    expect(forward).toMatchObject({ type: "gutter", interactionWidth: 8, data: { offset: 12 } });
+    expect(back).toMatchObject({ type: "gutter", interactionWidth: 8, data: { offset: 20 } });
   });
 
-  it("leaves a lone edge on the default routing — nothing to bow around", () => {
-    const { edges } = buildFlow(topo, matrix);
-    expect(edges[0]).not.toHaveProperty("pathOptions");
+  it("keeps a westbound path below the intervening node", () => {
+    const nodes = [...topo.nodes, { name: "n3", zone: "z1", ready: true }];
+    const { edges } = buildFlow({ ...topo, nodes }, { ...mutual, cells: [mutual.cells[1]] });
+    expect(edges[0]).toMatchObject({
+      source: "n2", target: "n1", type: "gutter", interactionWidth: 20, data: { viaX: undefined, offset: 12 },
+    });
+  });
+
+  it("separates overlapping routes even with several destinations", () => {
+    const nodes = Array.from({ length: 5 }, (_, i) => ({ name: "n" + i, zone: "z", ready: true }));
+    const cells = nodes.flatMap(({ name: source }) =>
+      nodes.map(({ name: destination }) => ({ source, destination, failRatio: 0.2 })),
+    );
+    const { edges } = buildFlow({ ...topo, nodes }, { ...mutual, cells });
+    expect(edges).toHaveLength(10);
+    expect(edges.every((edge) => edge.interactionWidth === 2)).toBe(true);
+    expect(new Set(edges.map((edge) => edge.data?.offset)).size).toBe(edges.length);
+  });
+
+  it("uses the outer margin across independently packed rows", () => {
+    const { edges } = buildFlow(topo, mutual, undefined, 0.6);
+    const turns = edges.map((edge) => edge.data?.viaX);
+    expect(new Set(turns).size).toBe(2);
+    for (const x of turns) {
+      expect(x).toBeGreaterThan(280);
+      expect(x).toBeLessThan(300);
+    }
   });
 });
 

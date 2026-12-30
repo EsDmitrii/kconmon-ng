@@ -1,0 +1,40 @@
+# The agent process on n5 hangs for 25 minutes: no heartbeats or scrapes, readiness times out, pings answer.
+name: agent-hang
+description: >-
+  Peers get readiness timeouts while pings pass, which reads as an unresponsive agent for the minute
+  before the controller loses it; from then on the agent is lost on a Ready, reachable node, which is
+  KconmonAgentsMissing{n5} once lostFor has passed. Not KconmonAgentNotReporting: it is not
+  registered. KconmonAgentUnresponsive's for may not go under the time the controller takes to call a
+  silent agent lost (the render refuses it); at that floor and every other for at 0s it is still one
+  page.
+source: alerting design 3.0, section 3.5 (KconmonAgentsMissing, KconmonAgentUnresponsive)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: agent_hang, node: n5, for: 25m}
+expect:
+  - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [8m, 13m], to: [25m, 26m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [8m, 15m], to: [25m, 28m]}
+  "for-floor":
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [7m, 13m], to: [25m, 26m]}
+  "for-floor-hostnet":
+    cluster: {hostNetwork: true}
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [7m, 13m], to: [25m, 26m]}
+  "for-floor-lost15":
+    cluster: {lost_grace: 15s}
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [7m, 13m], to: [25m, 26m]}
+  "60s-for-floor":
+    cluster: {scrape: 60s, dedup: 60s}
+    values: {prometheusRule.kconmonAgentUnresponsive.for: 1m15s, prometheusRule.kconmonAgentsMissing.for: 0s, prometheusRule.kconmonAgentNotReporting.for: 0s}
+    expect:
+      - {alert: KconmonAgentsMissing, labels: {node: n5, scope: agent, severity: warning}, from: [7m, 15m], to: [25m, 28m]}

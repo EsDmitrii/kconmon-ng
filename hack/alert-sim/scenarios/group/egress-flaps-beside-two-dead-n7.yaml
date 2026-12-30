@@ -1,0 +1,28 @@
+# Two of seven nodes hang for 20 minutes; a third node's probe egress flaps: 75 s cut, 45 s back.
+name: egress-flaps-beside-two-dead-n7
+description: >-
+  The flapping egress puts the third node in the NodeNetworkDown condition on and off, so the count
+  comes and goes at the ClusterNetworkDown floor while its inbound pairs work and the cluster condition
+  never holds: a plausible cluster event that never confirms. NodesUnreachable still pages, once, and
+  stays through the flaps.
+source: alerting design 3.0, sections 2.1 and 3.5 (NodesUnreachable); T4.3c (the band's smoothing)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 2m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 4m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 6m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 8m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 10m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 12m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 14m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 16m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+  - {at: 18m30s, event: iptables, node: n5, direction: egress, scope: probes, for: 75s}
+expect:
+  # It holds the flapping node it took through its last flap's verdicts: vmalert resolves at 22m.
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [4m, 6m], to: [20m, 22m30s]}
+  # Its own flaps under NodesUnreachable, as for each member in catalogue/19-triple-flaps-flapping.
+  - {alert: NodeNetworkFlapping, labels: {node: n5, scope: node, severity: warning}, from: [7m, 9m], to: end}

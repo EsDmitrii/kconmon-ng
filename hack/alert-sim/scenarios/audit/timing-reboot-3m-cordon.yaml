@@ -1,0 +1,11 @@
+# Graceful reboot 3m with cordon.
+name: timing-reboot-3m-cordon
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: -2m, event: cordon, node: n5, for: 12m}
+  - {at: 0, event: reboot, node: n5, for: 3m}
+expect_silent: true

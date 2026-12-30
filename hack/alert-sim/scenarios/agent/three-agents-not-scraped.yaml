@@ -1,0 +1,18 @@
+# Three of seven agents are not scraped for 20 minutes; all registered.
+name: three-agents-not-scraped
+description: >-
+  Three of seven is under half: three KconmonAgentNotReporting series, one per node. Four of seven
+  is one series for the cluster.
+source: alerting design 3.0, section 3.5 (KconmonAgentNotReporting)
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: scrape_gap, targets: [n3, n4, n5], for: 20m}
+expect:
+  - {alert: KconmonAgentNotReporting, labels: {node: [n3, n4, n5], scope: agent, severity: warning}, from: [10m, 12m], to: [20m, 20m30s]}
+profiles:
+  "four":
+    timeline:
+      - {at: 0, event: scrape_gap, targets: [n3, n4, n5, n6], for: 20m}
+    expect:
+      - {alert: KconmonAgentNotReporting, labels: {scope: agent, severity: warning}, from: [10m, 12m], to: [20m, 20m30s], annotations: {summary: "4 agents not scraped 10m: n3, n4, n5, n6", nodes: "n3, n4, n5, n6"}}

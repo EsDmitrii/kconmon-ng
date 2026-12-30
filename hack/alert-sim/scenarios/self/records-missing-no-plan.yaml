@@ -1,0 +1,15 @@
+name: records-missing-no-plan
+description: Agents restarted without a controller have no plan and cannot write pair verdicts.
+source: task-review-agent-self-2 B1, agent-self F6
+model: "3.0"
+cluster: {nodes: 4, duration: 35m, warmup: 20m}
+timeline:
+  - {at: 0, event: controller_down, for: 25m}
+  - {at: 2m, event: rollout}
+expect:
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [5m30s, 6m30s], to: [25m, 26m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [7m, 9m], to: [25m, 27m30s]}

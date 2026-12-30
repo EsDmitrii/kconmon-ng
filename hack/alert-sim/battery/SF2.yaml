@@ -1,0 +1,14 @@
+family: node
+card: cards/node-terms.md
+cells:
+- stand/vmalert-write-cut.yaml
+- catalogue/13-ingress-cut.yaml
+readers:
+- group_nu
+- pair
+mutants:
+- id: expire-quorum
+  file: charts/kconmon-ng/templates/_rules_node.tpl
+  old: printf "last_over_time(kconmon:node_explained:bool[%s])" (include "kconmon-ng.rules.timing" $root | fromJson).gapBridge
+  new: include "kconmon-ng.rec" (list $root "kconmon:node_explained:bool")
+  cell: stand/vmalert-write-cut.yaml

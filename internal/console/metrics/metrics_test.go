@@ -115,6 +115,9 @@ func TestNewRegistersStoreMetrics(t *testing.T) {
 	for _, result := range []string{"ok", "conflict", "error"} {
 		m.EventsPersisted.WithLabelValues(result).Inc()
 	}
+	for _, result := range []string{"ok", "conflict", "error", "invalid"} {
+		m.TracesPersisted.WithLabelValues(result).Inc()
+	}
 	// Every RetentionDeleted table label, exercised rather than sampled.
 	for _, table := range []string{
 		"topology_events", "audit_log", "check_runs",
@@ -153,6 +156,7 @@ func TestNewRegistersStoreMetrics(t *testing.T) {
 		"kconmon_ng_console_store_query_duration_seconds",
 		"kconmon_ng_console_store_pool_conns",
 		"kconmon_ng_console_events_persisted_total",
+		"kconmon_ng_console_traces_persisted_total",
 		"kconmon_ng_console_retention_deleted_total",
 	} {
 		if !present[name] {

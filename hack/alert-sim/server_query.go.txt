@@ -1,0 +1,107 @@
+ln, err := net.Listen("tcp", os.Getenv("CAP_READ"))
+if err != nil {
+	return []error{err}
+}
+defer ln.Close()
+if !ln.Addr().(*net.TCPAddr).IP.IsLoopback() || !strings.HasPrefix(os.Getenv("CAP_WEB"), "127.0.0.1:") {
+	return []error{errors.New("loopback required")}
+}
+go http.Serve(ln, remote.NewReadHandler(promslog.NewNopLogger(), nil, suite.Storage(), func() config.Config { return config.DefaultConfig }, 50000000, 16, 1048576))
+calls, done, mainCount, nonempty, templates, populated, checks, limited := 0, 0, 0, 0, 0, 0, 0, 0
+limits := map[string]int{}
+defer func() {
+	fmt.Fprintf(os.Stderr, "Evaluated %d rule vectors (%d nonempty)\nEvaluated %d template vectors (%d nonempty)\nEvaluated %d assertion vectors\nShadow %d matched, %d limited %v\n", mainCount, nonempty, templates, populated, checks, done-limited, limited, limits)
+	if done != calls || mainCount == 0 || checks != len(tg.PromqlExprTests) {
+		outErr = append(outErr, errors.New("incomplete evaluation"))
+	}
+}()
+client := http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect") }}
+shadow := rules.EngineQueryFunc(suite.QueryEngine(), suite.Storage())
+run := func(ctx context.Context, q string, t time.Time, assertion bool) (promql.Vector, error) {
+	calls++
+	resp, e := client.PostForm("http://"+os.Getenv("CAP_WEB")+"/api/v1/query", url.Values{"query": {q}, "time": {t.UTC().Format(time.RFC3339Nano)}})
+	if e != nil {
+		return nil, e
+	}
+	defer resp.Body.Close()
+	var x struct {
+		Status, Error   string
+		Warnings, Infos []string
+		Data            struct {
+			ResultType string
+			Result     []struct {
+				Metric    map[string]string
+				Value     []json.RawMessage
+				Histogram json.RawMessage
+			}
+		}
+	}
+	if e = json.NewDecoder(resp.Body).Decode(&x); e != nil {
+		return nil, e
+	}
+	if x.Error != "" || resp.StatusCode != 200 || x.Status != "success" || x.Data.ResultType != "vector" || len(x.Warnings) > 0 || len(x.Infos) > 0 {
+		return nil, fmt.Errorf("query %s %s %v %v", resp.Status, x.Error, x.Warnings, x.Infos)
+	}
+	v := make(promql.Vector, 0, len(x.Data.Result))
+	actual := map[string]uint64{}
+	for _, s := range x.Data.Result {
+		var ts float64
+		var val string
+		if len(s.Histogram) > 0 || len(s.Value) != 2 || json.Unmarshal(s.Value[0], &ts) != nil || math.Round(ts*1000) != float64(t.UnixMilli()) || json.Unmarshal(s.Value[1], &val) != nil {
+			return nil, errors.New("unsupported response")
+		}
+		f, e := strconv.ParseFloat(val, 64)
+		if e != nil {
+			return nil, e
+		}
+		m := labels.FromMap(s.Metric)
+		k := m.String()
+		if _, ok := actual[k]; ok {
+			return nil, errors.New("duplicate labels")
+		}
+		actual[k] = math.Float64bits(f)
+		v = append(v, promql.Sample{Metric: m, F: f, T: t.UnixMilli()})
+	}
+	origin := rules.FromOriginContext(ctx)
+	var a promql.Vector
+	if assertion {
+		a, e = query(ctx, q, t, suite.QueryEngine(), suite.Queryable())
+	} else {
+		a, e = shadow(ctx, q, t)
+	}
+	if e != nil {
+		var capErr promql.ErrTooManySamples
+		if assertion || q != origin.Query || !errors.As(e, &capErr) {
+			return nil, e
+		}
+		limits[origin.Name]++
+		limited++
+	} else {
+		if len(a) != len(v) {
+			return nil, errors.New("mismatch length")
+		}
+		for _, s := range a {
+			k := s.Metric.String()
+			if b, ok := actual[k]; !ok || s.H != nil || b != math.Float64bits(s.F) || s.T != t.UnixMilli() {
+				return nil, fmt.Errorf("mismatch %s %s", origin.Name, k)
+			}
+			delete(actual, k)
+		}
+	}
+	if assertion {
+		checks++
+	} else if origin.Query == q {
+		mainCount++
+		if len(v) > 0 {
+			nonempty++
+		}
+	} else {
+		templates++
+		if len(v) > 0 {
+			populated++
+		}
+	}
+	done++
+	return v, nil
+}
+serverQuery := func(ctx context.Context, q string, t time.Time) (promql.Vector, error) { return run(ctx, q, t, false) }

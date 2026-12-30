@@ -3,7 +3,7 @@
 -- status.
 INSERT INTO check_runs (id, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, deadline_at)
 VALUES ($1, 'pending', $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at;
+RETURNING id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending;
 
 -- name: MarkRunStarted :execrows
 -- AND status = 'pending' guards the pending->running transition: a run that's already running, or
@@ -32,20 +32,45 @@ SET status = $2, finished_at = now(), pair_ok = 0, pair_failed = 0
 WHERE id = $1 AND status IN ('pending', 'running');
 
 -- name: GetRun :one
-SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at
+SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending
 FROM check_runs
 WHERE id = $1;
 
 -- name: ListRuns :many
 -- Same keyset cursor shape as ListTopologyEvents/ListAuditEntries: (created_at, id) DESC.
-SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at
+SELECT id, created_at, started_at, finished_at, status, check_type, plane, spec, initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending
 FROM check_runs
 WHERE (sqlc.narg('check_type')::text IS NULL OR check_type = sqlc.narg('check_type')::text)
   AND (sqlc.narg('status')::text     IS NULL OR status = sqlc.narg('status')::text)
+  AND (sqlc.narg('initiator_kind')::text IS NULL OR initiator_kind = sqlc.narg('initiator_kind')::text)
+  AND (sqlc.narg('exclude_initiator_kind')::text IS NULL OR initiator_kind <> sqlc.narg('exclude_initiator_kind')::text)
   AND (sqlc.narg('cur_time')::timestamptz IS NULL OR
        (created_at, id) < (sqlc.narg('cur_time')::timestamptz, sqlc.narg('cur_id')::uuid))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg('lim');
+
+-- name: InsertEpisodeRun :execrows
+-- An episode trace arrives finished, so its run is written terminal in one statement and stamped
+-- with the trace's own start and end. The id is the report's: a report already on file (another
+-- replica, a backfill after a reconnect) inserts nothing. A pending projection can still be retried.
+INSERT INTO check_runs (id, created_at, started_at, finished_at, status, check_type, plane, spec,
+                        initiator_kind, initiator_id, pair_total, pair_ok, pair_failed, deadline_at, episode_pending)
+VALUES (sqlc.arg('id'), sqlc.arg('started_at'), sqlc.arg('started_at'), sqlc.arg('finished_at'), sqlc.arg('status'),
+        'mtr', 'pod', sqlc.arg('spec'), 'episode', sqlc.arg('initiator_id'), 1, sqlc.arg('pair_ok'), sqlc.arg('pair_failed'),
+        sqlc.arg('finished_at'), sqlc.arg('episode_pending'))
+ON CONFLICT (id) DO NOTHING;
+
+-- name: PendingEpisodeResult :one
+SELECT r.* FROM check_results r JOIN check_runs c ON c.id = r.run_id
+WHERE c.id = $1 AND c.episode_pending;
+
+-- name: ClaimEpisodeProjection :execrows
+UPDATE check_runs SET episode_pending = false WHERE id = $1 AND episode_pending;
+
+-- name: InsertEpisodeResult :one
+INSERT INTO check_results (run_id, source_node, destination_node, success, duration_ns, error, result, recorded_at, sample_seq)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0)
+RETURNING id, run_id, source_node, destination_node, success, duration_ns, error, result, recorded_at, sample_seq;
 
 -- name: GetRunResults :many
 -- The run's results, NEWEST first and BOUNDED; the caller reverses to insertion order.

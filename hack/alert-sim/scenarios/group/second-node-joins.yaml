@@ -1,0 +1,25 @@
+# One node hangs; a second hangs 6 minutes later; both for 20 minutes.
+name: second-node-joins
+description: >-
+  The page moves up when the event grows: NodeLost for the first node until NodesUnreachable fires for
+  the two and takes it, then NodesUnreachable alone. The first node paged on its own, so the pending
+  group does not quiet it, and no evaluation passes with nothing firing; the two overlap by an
+  evaluation or two (vmalert reads the owner record an evaluation late, a resolution at 60s). NodeLost
+  never fires for the second node.
+source: alerting design 3.0, section 2.1
+model: "3.0"
+cluster: {nodes: 7, duration: 35m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 26m, restart_after: 60s}
+  - {at: 6m, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [2m, 4m], to: [9m30s, 10m], engine: prometheus, row: L2}
+  - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [2m, 4m], to: [9m30s, 11m], engine: vmalert, row: L2}
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [9m, 10m30s], to: [26m, 28m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [3m, 6m], to: [9m30s, 11m], engine: prometheus, row: L2}
+      - {alert: NodeLost, labels: {node: n6, scope: node, severity: warning}, from: [3m, 6m], to: [10m30s, 14m], engine: vmalert, row: L2}
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [9m, 12m], to: [26m, 30m]}

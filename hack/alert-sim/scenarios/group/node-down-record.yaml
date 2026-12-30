@@ -1,0 +1,25 @@
+# One node of eight hangs; another loses its ingress; both for 10 minutes.
+name: node-down-record
+description: >-
+  kconmon:node_down:bool is 1 for a node in the NodeLost or NodeNetworkDown condition and 0 for
+  every other node with inbound pair verdicts, whether or not an alert pages: the hung node is
+  NodeLost from the controller, the cut one NodeNetworkDown from its pairs.
+source: alerting design 3.0, section 3.5 (NodesUnreachable); T4.3c (the node conditions as a record)
+model: "3.0"
+cluster: {nodes: 8, duration: 16m}
+timeline:
+  - {at: 0, event: node_hang, node: n7, for: 10m, restart_after: 60s}
+  - {at: 0, event: iptables, node: n8, direction: ingress, scope: probes, for: 10m}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: 4m, to: 11m30s}
+expect_records:
+  - {record: "kconmon:node_down:bool", labels: {node: [n7, n8]}, value: 1, from: [30s, 3m], to: [10m, 13m]}
+  - {record: "kconmon:node_down:bool", labels: {node: [n1, n2, n3, n4, n5, n6]}, value: 0}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [5m30s, 6m30s], to: [12m30s, 14m]}
+    expect_records:
+      - {record: "kconmon:node_down:bool", labels: {node: [n7, n8]}, value: 1, from: [1m, 5m], to: [10m, 15m]}
+      - {record: "kconmon:node_down:bool", labels: {node: [n1, n2, n3, n4, n5, n6]}, value: 0}

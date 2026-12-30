@@ -1,0 +1,50 @@
+# Card target.md part II, row X3 (O1, O2, O3 at firing): an external target lost through a scrape gap, a
+# Prometheus outage and a rule hole is one page: the hold carried in the expression.
+name: external-gap
+description: >-
+  n4 loses api-gw 0-30m (all: every source); Prometheus is down 10m-15m. gap90s: a 90s scrape gap of
+  every target at 10m. hole2m, hole5m: rule evaluation stops at 10m.
+source: card target.md (P24 re-card), X3
+model: "3.0"
+cluster: {nodes: 7, external_targets: [api-gw], duration: 40m}
+timeline:
+  - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 30m}
+  - {at: 10m, event: prometheus_down, for: 5m}
+expect:
+  - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [30m, 32m]}
+profiles:
+  "gap90s":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 30m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 90s}
+  "hole2m":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 30m}
+      - {at: 10m, event: rule_hole, for: 2m}
+  "hole5m":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, nodes: [n4], for: 30m}
+      - {at: 10m, event: rule_hole, for: 5m}
+  "all":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 30m}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [30m, 32m]}
+  "all-gap90s":
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 30m}
+      - {at: 10m, event: scrape_gap, targets: all, for: 90s}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: [2m, 5m], to: [30m, 32m]}
+  "60s":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, external_targets: [api-gw], duration: 45m}
+    expect:
+      - {alert: ExternalChecksFailing, labels: {node: n4, target: api-gw, scope: target, severity: warning}, from: [5m, 11m], to: [30m, 35m]}
+  "60s-all":
+    cluster: {nodes: 7, scrape: 60s, dedup: 60s, external_targets: [api-gw], duration: 45m}
+    timeline:
+      - {at: 0, event: external_down, target: api-gw, for: 30m}
+      - {at: 10m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: ExternalTargetDown, labels: {target: api-gw, scope: target, severity: warning}, from: [5m, 11m], to: [30m, 35m]}

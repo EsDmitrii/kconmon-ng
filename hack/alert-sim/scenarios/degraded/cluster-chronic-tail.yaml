@@ -1,0 +1,96 @@
+# n1-n6 lose 5% for 20m; n7 loses 10% of its own for 45m, from the same moment.
+name: cluster-chronic-tail
+description: >-
+  A cluster loss on the node arm with one node whose own loss starts with it and outlives it by 25
+  minutes. ClusterNetworkDegraded takes the event and holds n7, which entered the node record with the
+  cluster's loss, to n7's recovery: one page, and its summary names the node it holds. The cap profiles
+  keep n7 losing to 70m: 30 minutes after the cluster condition last held (about 21m) the cluster alert
+  lets n7 go and n7 pages as itself to its recovery, with no evaluation between.
+source: degraded card M4, M5 (P16 review c1, chronic-tail)
+model: "3.0"
+row: [T39, E-engines]
+cluster: {nodes: 7, duration: 50m}
+timeline:
+  - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+  - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+  - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+  - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+  - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+  - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+  - {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 45m}
+expect:
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [49m30s, 51m], engine: prometheus}
+  - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m30s, to: [49m30s, 51m], engine: vmalert}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      # degraded card A2: the entry band's ramp to 1.2x puts the node arm up to a resolution later (scratch: 12m)
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [10m, 12m30s], to: [47m, 50m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [47m, 50m], engine: vmalert}
+  cap:
+    cluster: {duration: 75m}
+    timeline: &cap
+      - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+      - {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 70m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [55m30s, 57m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m30s, to: [55m30s, 57m], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {node: n7, scope: node, severity: warning}, from: [55m30s, 57m], to: [1h14m30s, 1h16m]}
+  cap-60s:
+    cluster: {duration: 80m, scrape: 60s, dedup: 60s}
+    timeline: *cap
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [10m, 11m30s], to: [57m30s, 1h], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: [59m, 1h1m30s], engine: vmalert}
+      - {alert: NodeNetworkDegraded, labels: {node: n7, scope: node, severity: warning}, from: [58m, 1h1m], to: [1h17m, 1h20m30s]}
+  # A hole of 5m in rule evaluation at 30m, in the hold. Spec 2.2 makes a hole of up to 5 minutes a
+  # planned event: the engine keeps the alert through it, and from the first evaluation after it the
+  # cluster alert still holds n7 (card Amendment 1), so the page set and both ends are the base's.
+  hole-5m:
+    timeline:
+      - {at: 0, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+      - {at: 0, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+      - {at: 0, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+      - {at: 0, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+      - {at: 0, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+      - {at: 0, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+      - {at: 0, event: loss, node: n7, pct: 10, seed: 17, for: 45m}
+      - {at: 30m, event: rule_hole, for: 5m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: [9m30s, 11m], to: [49m30s, 51m], engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 11m30s, to: [49m30s, 51m], engine: vmalert}
+  # vmalert with -external.label: the hold by n7 (owner 2) under the label every record carries (P16b).
+  "extlabel":
+    vmalert: {externalLabels: {cluster: alert-sim}}
+  # O11. The seven starts span three minutes. The battery horizon
+  # ends before recovery. The second profile checks the actual end.
+  stagger-60s:
+    cluster: {duration: 50m, scrape: 60s, dedup: 60s}
+    timeline: &stagger
+      - {at: 0s, event: loss, node: n1, pct: 5, seed: 1, for: 20m}
+      - {at: 30s, event: loss, node: n2, pct: 5, seed: 2, for: 20m}
+      - {at: 1m, event: loss, node: n3, pct: 5, seed: 3, for: 20m}
+      - {at: 1m30s, event: loss, node: n4, pct: 5, seed: 4, for: 20m}
+      - {at: 2m, event: loss, node: n5, pct: 5, seed: 5, for: 20m}
+      - {at: 2m30s, event: loss, node: n6, pct: 5, seed: 6, for: 20m}
+      - {at: 3m, event: loss, node: n7, pct: 10, seed: 17, for: 45m}
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: end, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 14m30s, to: end, engine: vmalert}
+    expect_records:
+      - {record: "kconmon:node_degraded_owner:state", labels: {node: n7}, value: 2, from: 32m, to: end, engine: vmalert}
+  # DG5, Amendment 3. n7 stops losing at 48m.
+  stagger-recovery-60s:
+    cluster: {duration: 65m, scrape: 60s, dedup: 60s}
+    timeline: *stagger
+    expect:
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 13m30s, to: 56m, engine: prometheus}
+      - {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, from: 14m30s, to: 58m, engine: vmalert}
+    expect_records:
+      - {record: "kconmon:node_degraded_owner:state", labels: {node: n7}, value: 2, from: 32m, to: 56m, engine: vmalert}

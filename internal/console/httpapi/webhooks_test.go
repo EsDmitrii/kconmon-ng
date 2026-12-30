@@ -112,6 +112,7 @@ func (f *fakeWebhookStore) CreateWebhook(_ context.Context, in store.WebhookInpu
 	hook := store.Webhook{
 		ID: uuid.NewString(), Name: in.Name, URL: in.URL, Events: in.Events,
 		SecretEnc: in.SecretEnc, Enabled: in.Enabled, CreatedAt: time.Now().UTC(),
+		Format: store.WebhookFormatOrGeneric(in.Format), ChatID: in.ChatID,
 	}
 	f.hooks[hook.ID] = hook
 	f.order = append(f.order, hook.ID)
@@ -161,6 +162,7 @@ func (f *fakeWebhookStore) UpdateWebhook(_ context.Context, id string, in store.
 	}
 	hook.Name, hook.URL, hook.Events = in.Name, in.URL, in.Events
 	hook.SecretEnc, hook.Enabled = in.SecretEnc, in.Enabled
+	hook.Format, hook.ChatID = store.WebhookFormatOrGeneric(in.Format), in.ChatID
 	f.hooks[id] = hook
 	return hook, nil
 }

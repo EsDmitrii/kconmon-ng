@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider } from "@/components/theme-provider";
 import { resetWsClient } from "@/hooks/use-ws-topic";
@@ -227,14 +227,14 @@ describe("MTR runner", () => {
   it("disables Start MTR while engaged", async () => {
     engaged("/mtr");
     renderPage(<MTRPage />);
-    (await screen.findByRole("radio", { name: "Runner" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Runner" }));
     expect(await screen.findByRole("button", { name: "Start MTR" })).toBeDisabled();
   });
 
   it("leaves Start MTR enabled while live", async () => {
     live("/mtr");
     renderPage(<MTRPage />);
-    (await screen.findByRole("radio", { name: "Runner" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Runner" }));
     expect(await screen.findByRole("button", { name: "Start MTR" })).toBeEnabled();
   });
 });
@@ -243,14 +243,14 @@ describe("Pair card run check", () => {
   it("disables Run check while engaged", async () => {
     engaged("/pairs/node-a/node-b");
     renderPage(<PairCardPage />);
-    (await screen.findByRole("radio", { name: "Diagnostics" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Diagnostics" }));
     expect(await screen.findByRole("button", { name: "Run check" })).toBeDisabled();
   });
 
   it("leaves Run check enabled while live", async () => {
     live("/pairs/node-a/node-b");
     renderPage(<PairCardPage />);
-    (await screen.findByRole("radio", { name: "Diagnostics" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Diagnostics" }));
     expect(await screen.findByRole("button", { name: "Run check" })).toBeEnabled();
   });
 });
@@ -275,7 +275,7 @@ describe("Targets, definitions and schedules CRUD", () => {
   it("disables the definitions tab's writes while engaged", async () => {
     engaged("/targets");
     renderPage(<TargetsPage />);
-    (await screen.findByRole("radio", { name: "Definitions" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Definitions" }));
     expect(await screen.findByRole("button", { name: "Edit edge-tcp" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "New definition" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Delete edge-tcp" })).toBeDisabled();
@@ -284,7 +284,7 @@ describe("Targets, definitions and schedules CRUD", () => {
   it("disables the schedules tab's create, toggle and delete while engaged", async () => {
     engaged("/targets");
     renderPage(<TargetsPage />);
-    (await screen.findByRole("radio", { name: "Schedules" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Schedules" }));
     expect(await screen.findByRole("button", { name: "Disable edge-tcp, every 1m" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "New schedule" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Delete edge-tcp, every 1m" })).toBeDisabled();
@@ -293,7 +293,7 @@ describe("Targets, definitions and schedules CRUD", () => {
   it("leaves the schedules tab's controls enabled while live", async () => {
     live("/targets");
     renderPage(<TargetsPage />);
-    (await screen.findByRole("radio", { name: "Schedules" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Schedules" }));
     expect(await screen.findByRole("button", { name: "Disable edge-tcp, every 1m" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "New schedule" })).toBeEnabled();
   });
@@ -420,14 +420,14 @@ describe("the write guard carries its reason", () => {
   it("mtr: Start MTR", async () => {
     engaged("/mtr");
     renderPage(<MTRPage />);
-    (await screen.findByRole("radio", { name: "Runner" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Runner" }));
     expectGuarded(await screen.findByRole("button", { name: "Start MTR" }));
   });
 
   it("mtr: Start MTR, unguarded while Live", async () => {
     live("/mtr");
     renderPage(<MTRPage />);
-    (await screen.findByRole("radio", { name: "Runner" })).click();
+    fireEvent.click(await screen.findByRole("radio", { name: "Runner" }));
     expectUnguarded(await screen.findByRole("button", { name: "Start MTR" }));
   });
 

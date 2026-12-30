@@ -1,0 +1,148 @@
+# Row 64's policy with the operators of a gap (card target X1): a scrape gap of every target, a hole in
+# rule evaluation, Prometheus down, at firing (8m) and while the tail alone holds (28m).
+name: tcp-policy-gap
+description: >-
+  As tcp-policy-lifted-slowly, with a 90s scrape gap of every target, a 2m or 5m hole in rule evaluation,
+  or Prometheus down for 5m, at 8m (strict phase) or at 28m (only the tail holds). The records are read
+  through the gap: the page set is tcp-policy-lifted-slowly's, one TCPProbesFailingClusterWide.
+source: kconmon-ng 3.0.0 triage, row 64; card target X1 (P25 review c1 Minor 1)
+model: "3.0"
+cluster: {nodes: 7, duration: 40m}
+timeline:
+  - {at: 0, event: tcp_block, dst: n1, for: 15m}
+  - {at: 0, event: tcp_block, dst: n2, for: 18m}
+  - {at: 0, event: tcp_block, dst: n3, for: 21m}
+  - {at: 0, event: tcp_block, dst: n4, for: 24m}
+  - {at: 0, event: tcp_block, dst: n5, for: 27m}
+  - {at: 0, event: tcp_block, dst: n6, for: 30m}
+  - {at: 0, event: tcp_block, dst: n7, for: 33m}
+  - {at: 8m, event: scrape_gap, targets: all, for: 90s}
+expect:
+  - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [2m, 6m], to: [33m, 35m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [33m, 38m]}
+  "hole2m":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 8m, event: rule_hole, for: 2m}
+  "hole5m":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 8m, event: rule_hole, for: 5m}
+  "promdown5m":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 8m, event: prometheus_down, for: 5m}
+  "60s-hole5m":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 8m, event: rule_hole, for: 5m}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [33m, 38m]}
+  "60s-promdown5m":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 8m, event: prometheus_down, for: 5m}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [33m, 38m]}
+  "tail-gap90s":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 28m, event: scrape_gap, targets: all, for: 90s}
+  "tail-hole2m":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 28m, event: rule_hole, for: 2m}
+  "tail-hole5m":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 28m, event: rule_hole, for: 5m}
+  "tail-promdown5m":
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 28m, event: prometheus_down, for: 5m}
+  "60s-tail-gap90s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 28m, event: scrape_gap, targets: all, for: 90s}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [33m, 38m]}
+  "60s-tail-hole5m":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: tcp_block, dst: n1, for: 15m}
+      - {at: 0, event: tcp_block, dst: n2, for: 18m}
+      - {at: 0, event: tcp_block, dst: n3, for: 21m}
+      - {at: 0, event: tcp_block, dst: n4, for: 24m}
+      - {at: 0, event: tcp_block, dst: n5, for: 27m}
+      - {at: 0, event: tcp_block, dst: n6, for: 30m}
+      - {at: 0, event: tcp_block, dst: n7, for: 33m}
+      - {at: 28m, event: rule_hole, for: 5m}
+    expect:
+      - {alert: TCPProbesFailingClusterWide, labels: {scope: target, severity: warning}, from: [3m, 8m], to: [33m, 38m]}

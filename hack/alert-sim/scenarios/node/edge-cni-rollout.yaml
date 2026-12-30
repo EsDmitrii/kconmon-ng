@@ -1,0 +1,33 @@
+# One CNI rollout, node by node: the agent calls each 20s break short, so no edge counts (F3).
+name: edge-cni-rollout
+description: >-
+  P9b: neither the rise nor the fall of any node's episode counts; the records hold no edge where the unguarded rise would put one.
+source: alerting design 3.0, section 4.1, entry 42; P9b (card misc B2)
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 1m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 2m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 3m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 4m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 5m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 6m, event: pod_net_down, node: n7, for: 20s}
+expect_silent: true
+expect_records:
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n1}, value: absent, from: 1m, to: 2m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n1}, value: absent, from: 1m, to: 2m30s, else: any}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n2}, value: absent, from: 2m, to: 3m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n2}, value: absent, from: 2m, to: 3m30s, else: any}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n3}, value: absent, from: 3m, to: 4m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n3}, value: absent, from: 3m, to: 4m30s, else: any}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n4}, value: absent, from: 4m, to: 5m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n4}, value: absent, from: 4m, to: 5m30s, else: any}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n5}, value: absent, from: 5m, to: 6m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n5}, value: absent, from: 5m, to: 6m30s, else: any}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n6}, value: absent, from: 6m, to: 7m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n6}, value: absent, from: 6m, to: 7m30s, else: any}
+  - {record: "kconmon:node_episode_rise:bool", labels: {node: n7}, value: absent, from: 7m, to: 8m30s, else: any}
+  - {record: "kconmon:node_episode_fall:bool", labels: {node: n7}, value: absent, from: 7m, to: 8m30s, else: any}
+profiles:
+  "60s": {cluster: {scrape: 60s, dedup: 60s, duration: 30m}, expect_silent: true}

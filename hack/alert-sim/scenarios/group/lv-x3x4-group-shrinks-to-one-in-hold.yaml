@@ -1,0 +1,108 @@
+name: lv-x3x4-group-shrinks-to-one-in-hold
+description: 'Levels card line X3/X4 (L3): D1 (n5, n6 die, n6 back at 10m, n5 held to 25m): an agent rollout, a controller
+  rollout, a leader failover, an agent crash on the held node, a cordoned peer rebooting 5m and 20m, two joins, all at 15m
+  inside the hold: the page set of the line. @remove-held: the held node drained and removed at 15m leaves the hold at once.'
+source: cards/levels.md section 2, line X3/X4
+model: '3.0'
+row: L3
+cluster:
+  nodes: &id004 [n1, n2, n3, n4, n5, n6, n7]
+  duration: 40m
+timeline:
+- &id001 {at: 0, event: node_hang, node: n5, for: 25m, restart_after: 60s}
+- &id002 {at: 0, event: node_hang, node: n6, for: 10m, restart_after: 60s}
+- &id005 {at: 15m, event: rollout}
+expect: &id003
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [25m, 26m30s]
+profiles:
+  ctrl-rollout:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5, n6, n7]
+    timeline:
+    - *id001
+    - *id002
+    - {at: 15m, event: controller_rollout}
+    expect: *id003
+  leader-crash:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5, n6, n7]
+    timeline:
+    - *id001
+    - *id002
+    - {at: 15m, event: controller_crash, replica: leader}
+    expect: *id003
+  crash-held:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5, n6, n7]
+    timeline:
+    - *id001
+    - *id002
+    - {at: 15m, event: agent_crash, node: n5, restart_after: 10s}
+    expect: *id003
+  reboot5m:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5, n6, n7]
+    timeline:
+    - *id001
+    - *id002
+    - &id006 {at: 14m, event: cordon, node: n4, for: 8m}
+    - &id007 {at: 15m, event: reboot, node: n4, for: 5m}
+    expect: *id003
+  reboot20m:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5, n6, n7]
+    timeline:
+    - *id001
+    - *id002
+    - {at: 14m, event: cordon, node: n4, for: 23m}
+    - {at: 15m, event: reboot, node: n4, for: 20m}
+    expect: *id003
+  join2:
+    cluster:
+      nodes: [n1, n2, n3, n4, n5, n6, n7, nb1, nb2]
+    timeline:
+    - *id001
+    - *id002
+    - {at: 15m, event: node_add, node: nb1, pull: 60s}
+    - {at: 15m, event: node_add, node: nb2, pull: 60s}
+    expect: *id003
+  rollout-60s:
+    cluster:
+      nodes: *id004
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - *id001
+    - *id002
+    - *id005
+    expect: &id008
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [25m, 29m]
+  reboot5m-60s:
+    cluster:
+      nodes: *id004
+      scrape: 60s
+      dedup: 60s
+    timeline:
+    - *id001
+    - *id002
+    - *id006
+    - *id007
+    expect: *id008
+  remove-held:
+    cluster:
+      nodes: *id004
+    timeline:
+    - *id001
+    - *id002
+    - {at: 15m, event: node_remove, node: n5, drained: true}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 4m30s]
+      to: [15m, 17m30s]

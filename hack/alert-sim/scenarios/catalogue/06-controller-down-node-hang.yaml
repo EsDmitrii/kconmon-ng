@@ -1,0 +1,21 @@
+# Every controller replica is down for 15 minutes; a node hangs for ten of them.
+name: 06-controller-down-node-hang
+description: >-
+  Spec 4.1 #6. Without controller data for the node, NodeLost takes the network branch: the agent
+  is not scraped and its peers cannot reach it, which pages within 3-5 minutes. The controller
+  outage itself is KconmonControllerDown, factBridge + for (5m) after the crash.
+source: alerting design 3.0, section 4.1, entry 6
+model: "3.0"
+cluster: {nodes: 7}
+timeline:
+  - {at: -1m, event: controller_down, for: 15m}
+  - {at: 0, event: node_hang, node: n5, for: 10m, restart_after: 60s}
+expect:
+  - {alert: NodeLost, labels: {node: n5, scope: node}, from: [2m, 5m], to: [10m, 13m]}
+  - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [4m30s, 5m30s], to: [14m, 15m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeLost, labels: {node: n5, scope: node}, from: [3m, 8m], to: [10m, 14m]}
+      - {alert: KconmonControllerDown, labels: {scope: self, severity: warning}, from: [6m, 8m], to: [14m, 16m30s]}

@@ -1,0 +1,99 @@
+# Two of seven nodes hang, a third 30-45 seconds later, at ten phasings against the 60s scrape grid.
+name: three-dead-phases-n7
+description: >-
+  Three dead of seven is past the ClusterNetworkDown floor: one page, ClusterNetworkDown. At 60s with
+  deduplication the third node's loss lands in the same scrape bucket as the first two's or in the next
+  one, depending on the phase; in the next one the controller-led NodesUnreachable count leads the pair
+  picture by a minute more. The count at the floor makes the cluster event plausible from the node
+  conditions, so NodesUnreachable waits its for plus the pair pipeline and the D rule takes it first,
+  at every phase.
+source: alerting design 3.0, sections 2.1 and 3.5; T4.3b re-review 2 (probe rr2-phase-n7); T4.3c
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+  - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+  - {at: 30s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+expect:
+  - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [2m, 5m], to: [20m, 22m], annotations: {nodes: "n5, n6, n7"}}
+profiles:
+  "p0-15":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 0, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 0, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 15s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p15-45":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 15s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 15s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 45s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p30-60":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 30s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 30s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 60s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p45-75":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 45s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 45s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 75s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p50-80":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 50s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 50s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 80s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p30-75":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 30s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 30s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 75s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p45-90":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 45s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 45s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 90s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p15-60":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 15s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 15s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 60s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p50-95":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 50s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 50s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 95s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}
+  "p5-50":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: 5s, event: node_hang, node: n6, for: 20m, restart_after: 60s}
+      - {at: 5s, event: node_hang, node: n7, for: 20m, restart_after: 60s}
+      - {at: 50s, event: node_hang, node: n5, for: 20m, restart_after: 60s}
+    expect:
+      - {alert: ClusterNetworkDown, labels: {scope: cluster, severity: critical}, from: [3m, 8m], to: [20m, 25m]}

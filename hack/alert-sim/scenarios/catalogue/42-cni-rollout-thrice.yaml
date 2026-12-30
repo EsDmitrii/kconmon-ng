@@ -1,0 +1,34 @@
+# The CNI rollout of 42-cni-rollout three times, 20 minutes apart.
+name: 42-cni-rollout-thrice
+description: >-
+  Spec 4.1 #42 against spec 2.2 and 3.5: three planned rollouts must not make a flap. The agent reports each completed break as shorter than five rounds.
+source: alerting design 3.0, section 4.1, entry 42
+model: "3.0"
+row: [T47]
+cluster: {nodes: 7, duration: 1h10m}
+timeline:
+  - {at: 0m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 1m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 2m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 3m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 4m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 5m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 6m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 20m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 21m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 22m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 23m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 24m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 25m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 26m, event: pod_net_down, node: n7, for: 20s}
+  - {at: 40m, event: pod_net_down, node: n1, for: 20s}
+  - {at: 41m, event: pod_net_down, node: n2, for: 20s}
+  - {at: 42m, event: pod_net_down, node: n3, for: 20s}
+  - {at: 43m, event: pod_net_down, node: n4, for: 20s}
+  - {at: 44m, event: pod_net_down, node: n5, for: 20s}
+  - {at: 45m, event: pod_net_down, node: n6, for: 20s}
+  - {at: 46m, event: pod_net_down, node: n7, for: 20s}
+expect_silent: true
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s, duration: 1h10m}

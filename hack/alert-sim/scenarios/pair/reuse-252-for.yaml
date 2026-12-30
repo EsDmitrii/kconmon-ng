@@ -1,0 +1,16 @@
+# A TCP policy n3 -> n6 for 15 minutes, on the tcpChecksFailing block a 2.5.2 release keeps under helm
+# upgrade --reuse-values: its threshold still set, for at the 2.5.2 default of 5m. The render has no
+# prometheusRule.verdicts block, as the old release's values do not: that is how the chart tells a reuse.
+name: reuse-252-for
+description: >-
+  Spec 8 and 2.4: the 2.5.2 default for of 5m, kept by --reuse-values, reads as the 3.0 default 3m, so
+  the pair alert still pages within 3-5 minutes. (A 2.5.2 udpLossHigh block, told apart by its missing
+  holdThreshold, cannot be written as scenario values; chart-render-check covers it.)
+source: alerting design 3.0, sections 2.4 and 8
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+values: {prometheusRule.verdicts: "null", prometheusRule.tcpChecksFailing.threshold: 0.05, prometheusRule.tcpChecksFailing.for: 5m}
+timeline:
+  - {at: 0, event: tcp_block, src: n3, dst: n6, for: 15m}
+expect:
+  - {alert: TCPChecksFailing, labels: {source_node: n3, destination_node: n6, scope: pair, severity: warning}, from: [3m, 5m], to: [15m, 17m]}

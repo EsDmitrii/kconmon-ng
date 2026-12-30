@@ -1,0 +1,14 @@
+# CoreDNS answers nothing for 10m.
+name: timing-coredns-down-10m
+description: >-
+  Audit of 2.5.2 (audit-timing.md): duplicate: DNSChecksFailing x7. 3.0 target: DNSFailingClusterWide (catalogue 30).
+source: "audit-timing.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: coredns_down, for: 10m}
+expect:
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: [n1, n3, n7], source_zone: auto}, from: 5m30s, to: 14m, engine: prometheus}
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: [n2, n4, n5, n6], source_zone: auto}, from: 5m30s, to: 14m30s}
+  - {alert: DNSChecksFailing, labels: {host: kubernetes.default.svc.cluster.local, resolver: system, source_node: [n1, n3, n7], source_zone: auto}, from: 6m, to: 15m, engine: vmalert}

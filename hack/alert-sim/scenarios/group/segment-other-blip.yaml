@@ -1,0 +1,17 @@
+# Three nodes of one segment cut off 31 minutes at N=12; another node is cut both ways (probes) for 45 seconds at 10m.
+name: segment-other-blip
+description: >-
+  The same at N=12 during catalogue 14: one NodesUnreachable, no ClusterNetworkDown for the blip.
+source: alerting design 3.0, sections 2.1 and 2.4; re-review N2 and O2
+model: "3.0"
+cluster: {nodes: 12, duration: 40m}
+timeline:
+  - {at: 0, event: segment_isolate, nodes: [n08, n09, n10], for: 31m}
+  - {at: 10m, event: iptables, node: n05, direction: both, scope: probes, for: 45s}
+expect:
+  - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [2m, 4m], to: [31m, 33m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodesUnreachable, labels: {scope: nodes, severity: critical}, from: [3m, 6m], to: [31m, 35m]}

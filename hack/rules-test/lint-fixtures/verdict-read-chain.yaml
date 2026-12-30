@@ -1,0 +1,9 @@
+# 3.0 layout: a verdict record reads another verdict record in the same evaluation.
+groups:
+  - name: kconmon-verdicts
+    interval: 30s
+    rules:
+      - record: kconmon:pair_down:bool
+        expr: max_over_time(kconmon_ng_tcp_up[1m:30s]) == bool 0
+      - record: kconmon:node_episode:bool
+        expr: max by (destination_node) (kconmon:pair_down:bool)

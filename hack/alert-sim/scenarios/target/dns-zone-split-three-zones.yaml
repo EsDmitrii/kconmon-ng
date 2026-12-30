@@ -1,0 +1,13 @@
+# Three zones; zone-a (both CoreDNS replicas) and zone-b are cut from each other, zone-c reaches both.
+name: dns-zone-split-three-zones
+description: >-
+  ZonePartition explains a cluster-wide DNS failure on its own: Prometheus and the controller sit in zone-c, so
+  no zone-b node is down or unregistered, yet zone-b (five of nine nodes) cannot reach CoreDNS.
+  DNSFailingClusterWide stays silent beside ZonePartition.
+source: alerting design 3.0, sections 2.1 and 4.1 entry 28
+model: "3.0"
+cluster: {nodes: 9, zones: {zone-a: [n1, n2], zone-b: [n3, n4, n5, n6, n7], zone-c: [n8, n9]}, prometheus: n8, controller: {nodes: [n8, n9]}, coredns: [n1, n2], duration: 30m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [zone-a, zone-b], for: 20m}
+expect:
+  - {alert: ZonePartition, labels: {scope: zones, severity: critical}, from: [2m, 4m], to: [20m, 22m]}

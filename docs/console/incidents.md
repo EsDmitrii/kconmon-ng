@@ -18,7 +18,13 @@ Everything lands in the URL (`?kind=&scope=&from=&to=`), which is what makes an 
 
 ## The timeline and its sources
 
-The centre pane merges every readable source. Row badges: fleet **event**, **k8s** event, **audit** row, **annotation**, **maintenance** window, diagnostic **run**, MTR **path change**, derived **threshold** crossing, and firing **alert**.
+The centre pane merges every readable source. Row badges: fleet **event**, **k8s** event, **audit** row, **annotation**, **maintenance** window, diagnostic **run**, **trace**, MTR **path change**, derived **threshold** crossing, and firing **alert**.
+
+For node and pair scopes, **Traces** shows episode runs whose source or
+destination matches in the window. It needs `runs:read` and `mtr:read`.
+Read the trigger, final hop loss, cycles and report ID. Traces have
+zero weight in likely causes and are excluded from Diagnostic runs.
+Pin one as a run. The finding says “trace” while the row is in view.
 
 Every absent, bounded or failed source gets one disclosure line naming the source, why it contributed nothing, and where the answer is bounded rather than absent, exactly what the bound is. The bounds, with their numbers:
 

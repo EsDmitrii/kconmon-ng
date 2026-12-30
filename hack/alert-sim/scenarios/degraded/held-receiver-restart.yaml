@@ -1,0 +1,40 @@
+name: held-receiver-restart
+description: >-
+  Four nodes recover three minutes apart. The cluster page holds the last
+  receiver until its loss clears. A ten-second restart between scrapes
+  must not turn a single missed batch of replies into another loss window.
+source: P16 O4 on degraded-cluster-staggered at 60s
+model: "3.0"
+row: P16
+cluster: {nodes: 7, duration: 45m, scrape: 60s, dedup: 60s}
+timeline:
+  - &one {at: 0, event: loss, node: n1, pct: 10, seed: 1, for: 20m}
+  - &two {at: 0, event: loss, node: n2, pct: 10, seed: 2, for: 23m}
+  - &three {at: 0, event: loss, node: n3, pct: 10, seed: 3, for: 26m}
+  - &four {at: 0, event: loss, node: n4, pct: 10, seed: 4, for: 29m}
+  - &restart {at: 34m30s, event: agent_crash, node: n4, restart_after: 10s}
+expect:
+  - &cluster {alert: ClusterNetworkDegraded, labels: {scope: cluster, severity: warning}, engine: prometheus, from: 12m, to: 40m}
+  - {<<: *cluster, engine: vmalert, from: 13m30s}
+profiles:
+  "no-restart":
+    timeline: [*one, *two, *three, *four]
+    expect: &baseline
+      - {<<: *cluster, to: 37m}
+      - {<<: *cluster, engine: vmalert, from: 13m30s, to: 38m}
+  "peer-tail":
+    timeline: [*one, *two, *three, *four, {<<: *restart, node: n7}]
+    expect: *baseline
+  "peer-firing":
+    timeline: [*one, *two, *three, *four, {<<: *restart, at: 14m30s, node: n7}]
+    expect: *baseline
+  "subject-firing":
+    timeline: [*one, *two, *three, *four, {<<: *restart, at: 14m30s}]
+    expect: *baseline
+  # A restart during real loss must not let go of the held node.
+  "loss-through-restart":
+    cluster: {duration: 65m}
+    timeline: [*one, *two, *three, {<<: *four, for: 46m}, *restart]
+    expect:
+      - {<<: *cluster, to: 54m}
+      - {<<: *cluster, engine: vmalert, from: 13m30s, to: 55m}

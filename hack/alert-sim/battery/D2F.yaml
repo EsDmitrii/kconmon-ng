@@ -1,0 +1,55 @@
+# Task D2F (full run of integ 7d7fd03 against bf3021b, eight results at 60s): D2's fallback read was per series. At
+# 60s it brought back, for a resolution, the verdicts of sources that had just gone unscraped (a zone split, nodes
+# dying), also in the default group order where the two-evaluation read already had the fresh picture, and the
+# cluster and zone shares and the pair alerts counted them: ClusterNetworkDown took ZonePartition's event,
+# ClusterNetworkDegraded and PairNetworkDown paged for one evaluation, and in Prometheus ClusterNetworkDown ended
+# early. The fallback now applies only when kconmon-verdicts wrote nothing visible in two evaluations (a range read
+# of kconmon:node_new:bool), and node_new itself is read without one, which keeps kconmon:cluster_down:bool under vmselect's
+# query limit in the sim's rule-hole copy.
+# cells: the eight results, D2's alerts-first cells (kconmon-alerts first, 15s, 30s, 60s, both engines) and a 60s
+#   stall plus a records-only hole (the latter still needs the read bridge).
+family: core
+cells:
+- catalogue/28-two-zones.yaml@stand-60s
+- catalogue/28-two-zones.yaml@stand-60s-late
+- catalogue/28-zone-partition-thrice.yaml@60s
+- group/minority-split-heal.yaml@60s-three-node-zone
+- group/cluster-down-with-loss.yaml@zones-60s
+- group/rv-t44a1-zone3-ac.yaml@60s
+- group/healthy-joins-beside-three-dead.yaml@60s-lost15-h2m
+- group/lv-a4-healthy-joins-beside-three-dead.yaml@60s-lost15-h2m
+- node/alerts-first-11-pod-net-down.yaml
+- node/alerts-first-ingress-and-egress-cut.yaml
+- group/alerts-first-cnd-arm-small-n3.yaml
+- degraded/alerts-first-strong-loss-recovery.yaml
+- degraded/alerts-first-cluster-moderate-loss.yaml
+- node/alerts-first-uplink-segment-loss.yaml
+- node/alerts-first-uplink-adm-kuber-10-3011.yaml
+- pair/alerts-first-29-pmtu-zones.yaml
+- target/alerts-first-tcp-policy-lifted-slowly.yaml
+- node/d2f-pod-net-down-hole2m-60s.yaml
+# In a records-only hole the alerts still evaluate and need the full read bridge.
+- stand/vmalert-write-cut.yaml@60s
+base:
+- spec: catalogue/11-pod-net-down.yaml
+- spec: catalogue/28-two-zones.yaml
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10]
+readers: [node, degraded, group_nu, group_cluster, levels, pair, pmtu, agent, target, self]
+mutants:
+- id: fallback-per-series
+  stock_limit: {time: 1h22m30s, rules: [PairNetworkDown, UDPLossHigh]}
+  check_fallback: true
+  file: charts/kconmon-ng/templates/_rules_core.tpl
+  old: ' unless on () count_over_time({{ $probe }}[{{ include "kconmon-ng.rules.duration" (add $t.resolutionMs (mul 2 $t.evaluationIntervalMs)) }}]) > 1)'
+  new: ')'
+  cell: group/healthy-joins-beside-three-dead.yaml@60s-lost15-h2m
+  term: 'The per-series fallback revives the stale source in the fleet verdict probe. The large join
+    fixture additionally checks the stock sample limit in both pair latches.'
+- id: node-new-fallback
+  engine_errors:
+    vmalert: "mustn't exceed `-search.maxQueryLen=16384` bytes"
+  file: charts/kconmon-ng/templates/_rules_core.tpl
+  old: '{{- else if regexMatch "^kconmon:node_new:" (index . 1) -}}'
+  new: '{{- else if false -}}'
+  cell: stand/vmalert-write-cut.yaml@60s
+  term: 'node_new through the fallback pushes kconmon:cluster_down:bool past 16384 bytes in the 60s records-only hole copy'

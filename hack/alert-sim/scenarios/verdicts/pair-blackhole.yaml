@@ -1,0 +1,26 @@
+# One node pair blackholed both ways for 10m: TCP times out, ICMP and UDP are lost.
+name: verdict-pair-blackhole
+description: >-
+  The network verdict of one pair. TCP times out and ICMP is lost, so pair_down holds in both
+  directions from about half a fast window in until the window rolls past the end, and
+  pair_down_slow a window later; pair_tcp_only_down stays 0 because ICMP fails too. Every probe
+  and every UDP packet of the pair fails, the healthy pairs read 0. One pair of six is no
+  episode of either node. Zoned, so the records carry both zone labels.
+source: alerting design 3.0, sections 3.4 and 4.1 #21
+model: "3.0"
+cluster: {nodes: 7, zones: 2, warmup: 20m, duration: 14m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n6, for: 10m}
+expect:
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n3, destination_node: n6, source_zone: auto, destination_zone: auto}, from: 4m, to: 11m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down:bool", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:pair_tcp_only_down:bool", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 0}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:pair_udp_loss:ratio_fast", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: [n3, n6], destination_node: [n3, n6]}, value: 1, from: [45s, 1m30s], to: [10m, 10m30s], else: any}
+  - {record: "kconmon:pair_fail:ratio_fast", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:pair_loss:ratio_15m", labels: {source_node: n1, destination_node: n2}, value: 0}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

@@ -1,0 +1,139 @@
+# Reviewer probe of P24 (persist/probes/p24-review), a cell of card target.md part II, row H11, H12 (four).
+# Every node at 10% (four: four of seven at 12%): DFCW one, no DCF before or beside it. four: a DCF before
+# DFCW is the limit of row T65 (half the nodes under twice the threshold), pinned as the draw gives it (row: T65).
+name: rv-p24-t4-cluster-sparse
+description: probe
+source: 'harvested from persist/probes/p24-review/c3/sc/t4-cluster-sparse.yaml (was: review)'
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: 0
+  event: dns_fail
+  node: [n1, n2, n3, n4, n5, n6, n7]
+  ratio: 0.1
+  for: 25m
+expect:
+- alert: DNSFailingClusterWide
+  labels:
+    host: kubernetes.default.svc.cluster.local
+    resolver: system
+    scope: target
+    severity: warning
+  from: [3m, 4m]
+  to: [25m, 31m30s]
+profiles:
+  four:
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n3, n5, n7]
+      ratio: 0.12
+      for: 25m
+    expect:
+    - alert: DNSFailingClusterWide
+      labels:
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [5m, 6m]
+      to: [28m30s, 29m30s]
+    - alert: DNSChecksFailing
+      labels:
+        node: n1
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: 4m
+      to: 4m30s
+      row: T65
+    - alert: DNSChecksFailing
+      labels:
+        node: n5
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: 4m30s
+      to: 4m30s
+      row: T65
+    - alert: DNSChecksFailing
+      labels:
+        node: n7
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: 4m
+      to: 4m30s
+      engine: vmalert
+      row: T65
+  step:
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.5
+      for: 10m
+    - at: 10m
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.1
+      for: 15m
+    expect:
+    - alert: DNSFailingClusterWide
+      labels:
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [2m, 5m]
+      to: [25m, 31m30s]
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      duration: 60m
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.1
+      for: 30m
+    expect:
+    - alert: DNSFailingClusterWide
+      labels:
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [8m, 13m]
+      to: [30m, 37m30s]
+  60s-step:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+      duration: 60m
+    timeline:
+    - at: 0
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.3
+      for: 15m
+    - at: 15m
+      event: dns_fail
+      node: [n1, n2, n3, n4, n5, n6, n7]
+      ratio: 0.08
+      for: 25m
+    expect:
+    - alert: DNSFailingClusterWide
+      labels:
+        host: kubernetes.default.svc.cluster.local
+        resolver: system
+        scope: target
+        severity: warning
+      from: [6m, 13m]
+      to: [40m, 47m30s]

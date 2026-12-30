@@ -1,4 +1,15 @@
+import "./vitest.clock-shift";
 import "@testing-library/jest-dom/vitest";
+
+// Router navigation restores the window position. jsdom has no layout and
+// its scrollTo reports a console error on every route change.
+if (typeof window !== "undefined") {
+  Object.defineProperty(window, "scrollTo", {
+    configurable: true,
+    writable: true,
+    value: () => {},
+  });
+}
 
 // Node 22's experimental `localStorage` global (undefined without
 // --localstorage-file) shadows jsdom's, and jsdom does not implement

@@ -1,0 +1,16 @@
+# Three nodes, one hung all along; the pair of the other two blocked 40s three times.
+name: 20-lost-peer-pair-blips
+description: >-
+  Spec 4.1 #20 at N=3 with a lost peer: each 40s blip puts both pairs of n1 and of n2 down (the lost
+  peer's and the blocked one), an episode of every node at once, which the node level does not own:
+  NodeLost pages for n3 and NodeNetworkFlapping stays silent.
+source: alerting design 3.0, section 4.1, entry 20; pair blips beside a lost node in a small cluster
+model: "3.0"
+cluster: {nodes: 3, duration: 50m}
+timeline:
+  - {at: 0, event: node_hang, node: n3, for: 50m}
+  - {at: 10m, event: pair_block, a: n1, b: n2, for: 40s}
+  - {at: 22m, event: pair_block, a: n1, b: n2, for: 40s}
+  - {at: 34m, event: pair_block, a: n1, b: n2, for: 40s}
+expect:
+  - {alert: NodeLost, labels: {node: n3, scope: node, severity: warning}, from: [2m, 4m], to: end}

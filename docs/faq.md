@@ -20,7 +20,7 @@ and kubenurse:
 | Architecture | agent DaemonSet + controller; peer list pushed over gRPC | agent DaemonSet + controller; peers fetched every 5s | one DaemonSet; every pod queries the Kubernetes API for peers | one DaemonSet |
 | Node-to-node probes | TCP, UDP and ICMP on every ordered pair, per protocol, plus a once-a-minute path MTU probe | TCP (HTTP GET), UDP | HTTP between pods; UDP optional, off by default | HTTP between neighbours |
 | Other checks | DNS, HTTP(S) URLs, external targets behind an agent-side CIDR allowlist | DNS | DNS; TCP/HTTP(S) to external targets | API server (direct and via DNS), ingress, service |
-| On probe failure | reactive MTR trace, per-hop metrics | no | no | no |
+| During loss episodes | selected MTR traces, per-hop metrics | no | no | no |
 | Zone awareness | `source_zone`/`destination_zone` on every peer metric | zone labels on metrics | no | no |
 | Behaviour at scale | full N×N mesh by default; sparse mesh since v2.3.0 | full N×N mesh | full mesh | caps neighbour checks at 10 nodes by default |
 | UI | optional Console: matrix, topology, incidents, Time Machine, alert rule editor | no (sample Grafana dashboard) | built-in connectivity graph | no (Grafana dashboard provided) |
@@ -106,7 +106,7 @@ registration retries in the background, and an agent's health endpoints come
 up before its first registration, so a controller outage neither blinds the
 mesh nor crash-loops the DaemonSet. What you lose until it returns is
 coordination: peer-list updates, zone changes, on-demand checks. Two bundled
-rules, `KconmonControllerDown` and `KconmonAgentsMissing`, page you about
+rules, `KconmonControllerDown` and `KconmonControllerNotScraped`, page you about
 the monitor itself.
 
 ### Does restarting kconmon-ng write false loss into its own metrics?
@@ -183,21 +183,23 @@ trigger is a concrete host that needs it.
 
 ### How many nodes can it handle?
 
-50–100 nodes is the production-proven envelope. The cost centre is not the
-probes, it is the metrics: each directed pair keeps 78 active series with
-the default checkers and pairs grow as N×(N−1), which lands around 770k
+Use full mesh up to 75 nodes. Above 75 use sparse. Full mesh there is experimental.
+The chart does this by default: `topology.mode: sparse` with `autoThreshold: 76`.
+Budget for metrics as well as probes. With full mesh, each directed pair keeps 83 active series with
+the default checkers and pairs grow as N×(N−1), which lands around 822k
 series at 100 nodes. The
 full arithmetic is in
 [Scaling and cardinality](metrics.md#scaling-and-cardinality). For larger
-fleets, `topology.mode: sparse` (since v2.3.0) trims the probed pairs to a
-ring over the node names plus cross-zone chords, so the series count grows
-roughly linearly with node count instead of quadratically.
+fleets, `topology.mode: sparse` (since v2.3.0) trims the probed pairs to
+`topology.sparse.probersPerNode` targets per node (6 by default, each node
+probed by as many), so the series count grows linearly with node count
+instead of quadratically.
 
 ### My Prometheus is drowning: what are the levers?
 
 Three levers, and they work through two different mechanisms. The first two
 are scrape-time: `agent.metrics.detail: counters-only` drops the per-pair
-histograms (78 → 14 series per pair) while every pair alert keeps firing,
+histograms (83 → 17 series per pair) while every pair alert keeps firing,
 and `zone-only` keeps only the zone plane: one set per agent and destination
 zone, which grows as N×Z instead of N². Both render as
 `metricRelabelings` on the agent ServiceMonitor, so they require

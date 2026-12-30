@@ -1,0 +1,13 @@
+# Spec 4.1 case 23. Even unsampled back-offs must not create a network page.
+name: rv-p28-nnd-one
+description: P28 review circle 2, one crashloop at 60s whose short back-offs go unseen.
+source: 'harvested from persist/probes/p28-review/c2/work/nnd/nnd-one.yaml (was: P28 review circle 2)'
+model: '3.0'
+cluster: {nodes: 7, duration: 85m, scrape: 60s, dedup: 60s}
+timeline:
+- {at: 65s, event: agent_crashloop, node: n4, for: 60m, run: 210s}
+expect:
+- alert: KconmonAgentsMissing
+  labels: {namespace: default, node: n4, scope: agent, severity: warning}
+  from: [25m, 26m30s]
+  to: [1h11m30s, 1h13m]

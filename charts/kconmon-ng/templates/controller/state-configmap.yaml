@@ -1,0 +1,10 @@
+{{- /* No data and no resource-policy on purpose: the controller writes the data, and a templated data
+       field would be owned by Helm (or Flux drift detection) and reset on every upgrade. The facts are
+       rebuildable, so uninstall may take them. */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kconmon-ng.controller.stateConfigMap" . }}
+  labels:
+    {{- include "kconmon-ng.labels" . | nindent 4 }}
+    app.kubernetes.io/component: controller

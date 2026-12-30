@@ -1,0 +1,32 @@
+name: lv-d5-fb-nu-staggered-recovery
+description: 'Levels card line D5 (L3): a group outage recovers node by node, the last back at 40m: one NodesUnreachable
+  to the last node''s End, nothing else (no page per level).'
+source: cards/levels.md section 2, line D5
+model: '3.0'
+row: L3
+cluster: {nodes: 12, duration: 50m}
+timeline:
+- {at: 0, event: node_hang, node: n10, for: 15m}
+- {at: 0, event: node_hang, node: n11, for: 25m}
+- {at: 0, event: node_hang, node: n12, for: 40m}
+expect:
+- alert: NodesUnreachable
+  labels: {scope: nodes, severity: critical}
+  from: [2m30s, 4m30s]
+  to: [40m, 41m30s]
+profiles:
+  60s:
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [4m, 9m]
+      to: [40m, 44m]
+  # The summary names the held node (card section 4), asserted from 27m on: n12 alone after n11's return.
+  summary:
+    expect:
+    - alert: NodesUnreachable
+      labels: {scope: nodes, severity: critical}
+      from: [2m30s, 26m30s]
+      to: [40m, 41m30s]
+      annotations: {summary: '1 nodes unreachable: n12', nodes: n12}

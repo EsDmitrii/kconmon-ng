@@ -1,0 +1,17 @@
+# N=20 in zones 7/7/6, z1<->z2 cut, controller and Prometheus in z1.
+name: topology-zone-partition-ctrl-same-side
+description: >-
+  Audit of 2.5.2 (audit-topology.md): missed: AgentsMissing + ~133 PairWentSilent, nothing zone-scoped. 3.0 target: ZonePartition one series (catalogue 28).
+source: "audit-topology.md"
+model: "2.5.2"
+row: [E-engines]
+cluster: {nodes: 20, zones: 3, duration: 40m}
+timeline:
+  - {at: 0, event: zone_partition, zones: [z1, z2], for: 15m}
+expect:
+  - {alert: TCPChecksFailing, labels: {destination_node: [n08, n09, n10, n11, n12, n13, n14], destination_zone: auto, source_node: [n01, n02, n03, n04, n05, n06, n07], source_zone: auto}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: ZoneChecksFailing, labels: {destination_zone: z2, source_zone: z1}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: ZoneLossHigh, labels: {destination_zone: z2, source_zone: z1}, from: 6m, to: 6m, engine: vmalert}
+  - {alert: KconmonAgentsMissing, labels: {instance: 'ctrl-0:9091', job: kconmon-ng-controller, pod: ctrl-0}, from: 11m, to: 15m}
+  - {alert: PairWentSilent, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07, n08, n09, n10, n11, n12, n13, n14, n15, n16, n17, n18, n19, n20], source_node: [n08, n09, n10, n11, n12, n13, n14]}, from: 14m30s, to: 15m, engine: prometheus}
+  - {alert: PairWentSilent, labels: {destination_node: [n01, n02, n03, n04, n05, n06, n07, n08, n09, n10, n11, n12, n13, n14, n15, n16, n17, n18, n19, n20], source_node: [n08, n09, n10, n11, n12, n13, n14]}, from: 15m30s, to: 15m30s, engine: vmalert}

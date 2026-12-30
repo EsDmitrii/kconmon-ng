@@ -1,0 +1,81 @@
+# SPLIT: group/cnd-arm-cni-dead.yaml with kconmon-records in group order ARV-RVA (Prometheus, then vmalert where it differs).
+name: split-ARV-RVA-cnd-arm-cni-dead
+description: 'SPLIT: group/cnd-arm-cni-dead.yaml with in Prometheus kconmon-alerts first, then kconmon-records, then kconmon-verdicts
+  (the records read the verdicts an evaluation late and the alerts read the records one more), in vmalert kconmon-records
+  first, then kconmon-verdicts, then kconmon-alerts (the records an evaluation behind the verdicts the alerts read at once;
+  vmalert''s alerts-before-verdicts order is D2''s and the same as before the split), in both engines (Prometheus eval_phase,
+  vmalert group order). The page set is the source''s: an alert reads a kconmon-records record over groupRead, which holds
+  a sample in any group order (spec 3.4).'
+source: SPLIT, hack/alert-sim/scenarios/group/cnd-arm-cni-dead.yaml
+model: '3.0'
+cluster:
+  nodes: 7
+  controller:
+    nodes:
+    - n2
+  duration: 35m
+  eval_phase:
+    kconmon-alerts: 5s
+    kconmon-records: 13s
+    kconmon-verdicts: 24s
+  vmalert_phase:
+    kconmon-records: 1s
+    kconmon-verdicts: 2s
+    kconmon-alerts: 3s
+timeline:
+- at: 0
+  event: pod_net_down
+  node: n1
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n3
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n4
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n5
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n6
+  for: 20m
+- at: 0
+  event: pod_net_down
+  node: n7
+  for: 20m
+expect:
+- alert: ClusterNetworkDown
+  labels:
+    scope: cluster
+    severity: critical
+  from:
+  - 3m30s
+  - 4m30s
+  to:
+  - 20m
+  - 22m
+  annotations:
+    nodes: n1, n3, n4, n5, n6, n7
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: ClusterNetworkDown
+      labels:
+        scope: cluster
+        severity: critical
+      from:
+      - 5m
+      - 6m30s
+      to:
+      - 20m
+      - 24m
+      annotations:
+        summary: 'Cluster network down, view from one node, start with n2: 100% of its pairs, 6 nodes'
+        nodes: n1, n3, n4, n5, n6, n7

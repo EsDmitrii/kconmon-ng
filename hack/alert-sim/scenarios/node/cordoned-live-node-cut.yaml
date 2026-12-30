@@ -1,0 +1,31 @@
+# A node cordoned long before (no drain, agent running) loses its ingress or egress for 20 minutes.
+name: cordoned-live-node-cut
+description: >-
+  Spec 11: a cordon silences a node's alerts only together with maintenance (agent departed or lost,
+  or the node NotReady). A cordon on a live node with a live agent is routine (a node held for a
+  later window or for one workload) and silences nothing, so a cut of its network is
+  NodeNetworkDown, not silence or a DNSChecksFailing for the egress side.
+source: alerting design 3.0, sections 4.1 #13 and 11
+model: "3.0"
+cluster: {nodes: 7, duration: 30m}
+timeline:
+  - {at: -20m, event: cordon, node: n5}
+  - {at: 0, event: iptables, node: n5, direction: ingress, scope: all, for: 20m}
+expect:
+  - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [5m, 7m], to: [20m, 22m]}
+profiles:
+  "60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}
+  "egress":
+    timeline:
+      - {at: -20m, event: cordon, node: n5}
+      - {at: 0, event: iptables, node: n5, direction: egress, scope: all, for: 20m}
+  "egress-60s":
+    cluster: {scrape: 60s, dedup: 60s}
+    timeline:
+      - {at: -20m, event: cordon, node: n5}
+      - {at: 0, event: iptables, node: n5, direction: egress, scope: all, for: 20m}
+    expect:
+      - {alert: NodeNetworkDown, labels: {node: n5, scope: node, severity: critical}, from: [6m, 10m], to: [20m, 25m]}

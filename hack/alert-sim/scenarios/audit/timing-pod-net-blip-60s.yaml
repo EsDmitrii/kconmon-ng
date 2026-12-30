@@ -1,0 +1,10 @@
+# Pod network of n5 dead for 60s.
+name: timing-pod-net-blip-60s
+description: >-
+  Audit of 2.5.2 (audit-timing.md): ok. 3.0 target: nothing.
+source: "audit-timing.md"
+model: "2.5.2"
+cluster: {zones: 2}
+timeline:
+  - {at: 0, event: pod_net_down, node: n5, for: 60s}
+expect_silent: true

@@ -1,0 +1,47 @@
+name: rv-fable-fb-cut-during-rollout-pull60
+description: fable behaviour probe
+model: '3.0'
+cluster:
+  nodes: 7
+  duration: 40m
+timeline:
+- at: -30s
+  event: rollout
+  pull: 60s
+- at: 0
+  event: iptables
+  node: n5
+  direction: ingress
+  for: 35m
+profiles:
+  60s:
+    cluster:
+      scrape: 60s
+      dedup: 60s
+    expect:
+    - alert: NodeNetworkDown
+      labels:
+        namespace: default
+        node: n5
+        scope: node
+        severity: critical
+      from:
+      - 5m
+      - 10m
+      to:
+      - 37m
+      - 37m30s
+source: harvested from persist/probes/fable-behaviour/tree/hack/alert-sim/scenarios/zfable/fb-cut-during-rollout-pull60.yaml
+expect:
+- alert: NodeNetworkDown
+  labels:
+    namespace: default
+    node: n5
+    scope: node
+    severity: critical
+  from:
+  - 5m
+  - 8m
+  to:
+  - 35m30s
+  - 36m

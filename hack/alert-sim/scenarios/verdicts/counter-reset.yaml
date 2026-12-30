@@ -1,0 +1,18 @@
+# A pair cut for 10m; the agent on one end restarts 4m in (its counters start over).
+name: verdict-counter-reset
+description: >-
+  Spec 4.1 #40 at record level: increase() handles the counter reset of a restarted source, and
+  the agent creates its failure-reason series anew on the first failure, so the verdict of the
+  restarted side holds through the restart and the other side's never moves.
+source: alerting design 3.0, sections 3.4 and 4.1 #40
+model: "3.0"
+cluster: {nodes: 7, warmup: 20m, duration: 14m}
+timeline:
+  - {at: 0, event: pair_block, a: n3, b: n5, for: 10m}
+  - {at: 4m, event: agent_crash, node: n3, restart_after: 10s}
+expect:
+  - {alert: PairNetworkDown, labels: {scope: pair, severity: warning, source_node: n3, destination_node: n5}, from: 4m, to: 11m30s}
+expect_records:
+  - {record: "kconmon:pair_down:bool", labels: {source_node: [n3, n5], destination_node: [n3, n5]}, value: 1, from: [30s, 1m30s], to: [10m, 11m]}
+  - {record: "kconmon:pair_down_slow:bool", labels: {source_node: [n3, n5], destination_node: [n3, n5]}, value: 1, from: [1m, 2m30s], to: [10m30s, 11m30s]}
+  - {record: "kconmon:node_episode:bool", labels: {node: all}, value: 0}

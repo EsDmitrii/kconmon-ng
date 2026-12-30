@@ -1,0 +1,118 @@
+rule_files: [RULES_FILE]
+evaluation_interval: 30s
+tests:
+  - name: a joined node raises the armed cluster floor only after all missing pairs recover
+    interval: 30s
+    input_series:
+      - series: kconmon:cluster_down:bool
+        values: '1x20 0x7'
+      - series: 'kconmon:pair_down:bool{source_node="a",destination_node="b"}'
+        values: '0x28'
+      - series: 'kconmon:pair_down:bool{source_node="b",destination_node="c"}'
+        values: '1x20 _x3 0x4'
+      - series: 'kconmon:pair_down:bool{source_node="c",destination_node="a"}'
+        values: '1x20 _x3 0x4'
+      - series: 'kconmon:pair_down:bool{source_node="a",destination_node="d"}'
+        values: '_x24 0x4'
+    promql_expr_test:
+      # One surviving healthy pair cannot establish recovery.
+      - expr: kconmon:cluster_nodes:count
+        eval_time: 11m30s
+        exp_samples: [{labels: 'kconmon:cluster_nodes:count{}', value: 3}]
+      # The membership floor must follow the join before the latch expires.
+      - expr: kconmon:cluster_nodes:count
+        eval_time: 12m30s
+        exp_samples: [{labels: 'kconmon:cluster_nodes:count{}', value: 4}]
+  - name: a stale destination cannot simulate growth once the controller confirms its removal
+    interval: 30s
+    input_series:
+      - series: kconmon:cluster_down:bool
+        values: '1x22 0x4'
+      - series: 'kconmon:pair_down:bool{source_node="a",destination_node="b"}'
+        values: '0x26'
+      - series: 'kconmon:pair_down:bool{source_node="b",destination_node="c"}'
+        values: '0x26'
+      - series: 'kconmon:pair_down:bool{source_node="c",destination_node="a"}'
+        values: '0x26'
+      - series: 'kconmon:pair_down:bool{source_node="a",destination_node="d"}'
+        values: '_x20 1x6'
+      - series: 'kconmon_ng_node_agent{node="d",external="false",state="registered"}'
+        values: '1x9 stale'
+      - series: 'kconmon_ng_node_agent{node="a",external="false",state="registered"}'
+        values: '1x10 stale'
+      - series: 'kconmon_ng_controller_expected_agents'
+        values: '_x22 3x4'
+      - series: 'kconmon_ng_node_schedulable{node="a"}'
+        values: '_x22 1x4'
+      - series: 'kconmon_ng_node_schedulable{node="b"}'
+        values: '_x22 1x4'
+      - series: 'kconmon_ng_node_schedulable{node="c"}'
+        values: '_x23 0 1x2'
+      - series: 'kconmon_ng_node_agent{node="c",external="false",state="registered"}'
+        values: '_x23 1x3'
+    promql_expr_test:
+      # One scrape of skew before controller silence cannot establish deletion.
+      - expr: kconmon:cluster_nodes:count
+        eval_time: 10m
+        exp_samples: [{labels: 'kconmon:cluster_nodes:count{}', value: 3}]
+      # The controller is back but only two of three Nodes are visible.
+      - expr: kconmon:cluster_nodes:count
+        eval_time: 11m
+        exp_samples: [{labels: 'kconmon:cluster_nodes:count{}', value: 3}]
+      # A cordoned Node with a registered agent still contributes to expected_agents.
+      - expr: kconmon:cluster_nodes:count
+        eval_time: 11m30s
+        exp_samples: [{labels: 'kconmon:cluster_nodes:count{}', value: 3}]
+      - expr: kconmon:cluster_nodes:count
+        eval_time: 12m30s
+        exp_samples: [{labels: 'kconmon:cluster_nodes:count{}', value: 4}]
+  - name: a split measured from one side survives a scrape gap but yields to a fresh reverse path
+    interval: 30s
+    input_series:
+      - series: 'kconmon:pair_down:bool{source_node="a",source_zone="x",destination_node="c",destination_zone="y"}'
+        values: '_x2 1 _x4 1x2'
+      - series: 'kconmon:pair_down:bool{source_node="b",source_zone="x",destination_node="d",destination_zone="y"}'
+        values: '_x2 1 _x4 1x2'
+      - series: 'kconmon:pair_down:bool{source_node="c",source_zone="y",destination_node="a",destination_zone="x"}'
+        values: '0 stale _x5 0x2'
+    promql_expr_test:
+      - expr: sum(last_over_time(kconmon:zone_split:bool[6m]))
+        eval_time: 1m30s
+        exp_samples: [{labels: '{}', value: 2}]
+      - expr: sum(last_over_time(kconmon:zone_split:bool[6m]))
+        eval_time: 3m
+        exp_samples: [{labels: '{}', value: 2}]
+      - expr: sum(last_over_time(kconmon:zone_split_hold:bool[6m]))
+        eval_time: 3m
+        exp_samples: [{labels: '{}', value: 2}]
+      - expr: sum(last_over_time(kconmon:zone_split:bool[6m]))
+        eval_time: 4m30s
+        exp_samples: [{labels: '{}', value: 0}]
+      - expr: sum(last_over_time(kconmon:zone_split_hold:bool[6m]))
+        eval_time: 4m30s
+        exp_samples: [{labels: '{}', value: 0}]
+  - name: a partial registry excludes unregistered DNS reporters from the denominator
+    interval: 30s
+    input_series:
+      - {series: 'kconmon_ng_node_agent{node="a",state="registered",external="false"}', values: '1x8'}
+      - {series: 'kconmon_ng_node_agent{node="b",state="registered",external="false"}', values: '1x8'}
+      - &dns_a {series: 'kconmon:dns_failing:state{node="a",host="h",resolver="r"}', values: '2x8'}
+      - &dns_b {series: 'kconmon:dns_failing:state{node="b",host="h",resolver="r"}', values: '2x8'}
+      - &report_a {series: 'kconmon_ng_dns_results_total{source_node="a",host="h",resolver="r"}', values: '0+1x8'}
+      - &report_b {series: 'kconmon_ng_dns_results_total{source_node="b",host="h",resolver="r"}', values: '0+1x8'}
+      - &report_c {series: 'kconmon_ng_dns_results_total{source_node="c",host="h",resolver="r"}', values: '0+1x8'}
+      - &report_d {series: 'kconmon_ng_dns_results_total{source_node="d",host="h",resolver="r"}', values: '0+1x8'}
+      - &report_e {series: 'kconmon_ng_dns_results_total{source_node="e",host="h",resolver="r"}', values: '0+1x8'}
+    promql_expr_test: &two_failing
+      - expr: test:dns_cluster
+        eval_time: 4m
+        exp_samples: [{labels: 'test:dns_cluster{host="h",resolver="r"}', value: 2}]
+  - name: without registry two of five DNS reporters are below quorum
+    interval: 30s
+    input_series: [*dns_a, *dns_b, *report_a, *report_b, *report_c, *report_d, *report_e]
+    promql_expr_test:
+      - {expr: 'test:dns_cluster', eval_time: 4m, exp_samples: []}
+  - name: without registry two of four DNS reporters are exactly at quorum
+    interval: 30s
+    input_series: [*dns_a, *dns_b, *report_a, *report_b, *report_c, *report_d]
+    promql_expr_test: *two_failing

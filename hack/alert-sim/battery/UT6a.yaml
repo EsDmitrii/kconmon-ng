@@ -1,0 +1,118 @@
+# Battery of UT6a (cards/uplink-trace.md T6a: section 4.5 without the AgUnresp term, which Amendment 1 moves to
+# T6b). Cells are the U lines of section 2 that stay with T6a; U2 and U2h became A1 and A18 (T6b). U11 (clean
+# uplink series beside every node, pair and agent scenario) is the readers step: the 3.0 sim exports uplink
+# series by default, so every reader scenario already carries them. The operators perturb U1 and U3 as
+# section 3 places them; the mutants are section 8's rule mutants (the Go ones are T2's and T3's).
+family: degraded
+card: cards/uplink-trace.md
+cells:
+  # U1 (A2's seed, 15s and 60s), U5 @pairs-only, U10 @gw-change, U12 @uplink-off @no-anchors @host, the pair
+  # rule and the 15m bound @tcf, O14's consoleURL @console-url
+  - history/uplink-adm-kuber-10-1111.yaml
+  # U3 (15s and 60s)
+  - node/uplink-segment-loss.yaml
+  # U4 (15s and 60s; with near and far swapped U4 still reads code 4, so U3 alone kills that mutant)
+  - node/uplink-cluster-net.yaml
+  # U6 (with A9's silence)
+  - node/uplink-anchor-down.yaml
+  # U7 (26h of a policed gateway, 60s only)
+  - node/uplink-gateway-policed.yaml@U7
+  # U8 (before NodeUplinkDegraded: nothing pages, code 6 everywhere)
+  - node/uplink-upstream-wide.yaml@U8
+  # U9 (with A11's pages)
+  - node/uplink-node-trouble.yaml
+base:
+  # O1-O10 and O12 on U1, O6-O8 and O11 on U3 (section 3); O9 on U4 is the U4 cell's own run at the stand's
+  # phase, the operator adds the other two.
+  - spec: history/uplink-adm-kuber-10-1111.yaml
+    # U1 section 3 also requires the verdicts group alone to stall.
+    extra_rule_hole_group: kconmon-verdicts
+    # U1 O10 changes history alone. Keep each seeded packet draw aligned with U1.
+    replay_loss_seed: true
+    # U1 O12 repeats the same packet losses at a different wall time.
+    repeat_uplink_draws: true
+    # At 60s the 15m median still contains the first loss. Check the same
+    # re-entry times with the uplink checker disabled.
+    repeat6m_uplink_control: true
+    repeat6m_node_onset:
+      60s:
+        by_node:
+          n10: {prometheus: [4m30s, 4m30s], vmalert: [5m30s, 5m30s]}
+    subject: n10
+    # U1 keeps one page and its locus when the gap ends before repair or starts after it.
+    # U1's subject restart is at or after repair. Its first scrape
+    # sees crashloop, which takes the remaining UDP tail off the node.
+    uplink_crash_at_repair: true
+    uplink_gap_same_page: true
+    # O14: AgUnresp off and the external label; U12 and consoleURL are profiles of the cell.
+    render: {neighbours: [prometheusRule.kconmonAgentUnresponsive.enabled]}
+  - spec: node/uplink-segment-loss.yaml
+    subject: n5
+    # The same segment and scrape grid as D2. A peer restart
+    # changes the neighbours' locus for part of the episode.
+    near_loss_after_restart: [n5, n6, n7]
+    # U3, section 2: compare the repeated loss to the same timeline
+    # without uplink series. At 6m the 15m median still contains the
+    # first loss. Only Prometheus n5 at 15s needs a cold start.
+    # Times are relative to the second onset, before oracle tolerance.
+    repeat6m_uplink_control: true
+    repeat6m_node_onset:
+      base:
+        default: [3m30s, 4m]
+        by_node:
+          n5: {prometheus: [13m, 13m], vmalert: [3m30s, 3m30s]}
+      60s:
+        default: [4m, 5m30s]
+operators: [O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O14]
+readers: [node, pair, agent, degraded]
+mutants:
+  - id: locus-unbounded
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $codeRead := "15m" }}
+    new: |-
+      {{- $codeRead := "1d" }}
+    cell: history/uplink-adm-kuber-10-1111.yaml@tcf
+  - id: anchors-highest
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      max by (node, kind) (%s unless topk by (node, kind) (1, %s)) or max by (node, kind) (%s)
+    new: |-
+      max by (node, kind) (%s)%.0s%.0s
+    cell: node/uplink-anchor-down.yaml
+  - id: floor-only
+    engine_errors:
+      prometheus: "the rules read kconmon:uplink_base:ratio_none, which the 3.0 model never emits"
+      vmalert: "the rules read kconmon:uplink_base:ratio_none, which the 3.0 model never emits"
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $baseSel := "kconmon:uplink_base:ratio" }}
+    new: |-
+      {{- $baseSel := "kconmon:uplink_base:ratio_none" }}
+    cell: node/uplink-gateway-policed.yaml@U7
+  - id: no-wide-guard
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $wideOn := true }}
+    new: |-
+      {{- $wideOn := false }}
+    cell: node/uplink-upstream-wide.yaml@U8
+  - id: near-far-swapped
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{- $near := "near" }}{{ $far := "far" }}
+    new: |-
+      {{- $near := "far" }}{{ $far := "near" }}
+    cell: node/uplink-segment-loss.yaml
+  - id: pair-source-always
+    file: charts/kconmon-ng/templates/_rules_degraded.tpl
+    old: |-
+      {{ if and (not (or (eq $sc 1.0) (eq $sc 2.0))) (or (eq $dc 1.0) (eq $dc 2.0)) }}
+    new: |-
+      {{ if false }}
+    cell: history/uplink-adm-kuber-10-1111.yaml@tcf
+override:
+  uplink-segment-loss.O8-remove-peer.firing:
+    permanent: node/uplink-segment-loss.yaml@drain
+  uplink-segment-loss.60s.O8-remove-peer.firing:
+    permanent: node/uplink-segment-loss.yaml@drain-60s
