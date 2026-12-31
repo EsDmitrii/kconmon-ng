@@ -7,7 +7,7 @@ runs:
     - name: Set up Helm
       uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310  # v5.0.1
       with:
-        version: v4.3.2
+        version: v4.3.3
 
     # Every python3 step of this job, the alert simulator included, runs on this interpreter and
     # the hash-pinned PyYAML rather than on whatever the runner image ships. 3.14 until PyYAML
