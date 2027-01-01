@@ -545,7 +545,7 @@ jobs:
       - name: GoReleaser snapshot
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
-          version: v2.19.0
+          version: v2.20.7
           args: release --snapshot --clean --skip=publish,sign,sbom
 
       # The check the release runs on its pushed images, run here on the snapshot ones so a change to

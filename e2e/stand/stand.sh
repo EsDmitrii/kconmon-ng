@@ -40,13 +40,13 @@ readonly CLUSTER=kconmon-stand
 # The kind CLI must understand the node image's containerd config; move both together (e2e.yaml pins
 # the same pair).
 readonly KIND_NODE_IMAGE=kindest/node:v1.37.0
-readonly CILIUM_VERSION=1.20.4
-readonly CALICO_VERSION=v3.33.0
+readonly CILIUM_VERSION=1.20.6
+readonly CALICO_VERSION=v3.33.1
 # Prometheus Operator v0.94.2 for both stacks: v0.95.1 (kube-prometheus-stack 93.x) publishes an image
 # index with amd64 entries only, so the stand cannot start on arm64.
-readonly KPS_VERSION=92.16.2
+readonly KPS_VERSION=92.22.0
 readonly PROMETHEUS_CRDS_VERSION=32.0.2
-readonly VM_OPERATOR_VERSION=0.68.2
+readonly VM_OPERATOR_VERSION=0.69.0
 
 STATE=${KCONMON_STAND_DIR:-${TMPDIR:-/tmp}/kconmon-stand}
 STATE=${STATE%/}
